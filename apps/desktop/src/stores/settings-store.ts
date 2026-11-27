@@ -158,6 +158,12 @@ interface SettingsState {
   zoteroAutoVault: boolean;
   setZoteroAutoVault: (on: boolean) => void;
   /**
+   * The university library's proxy, put before a paper's address to open it
+   * with the library's access ("https://proxy.uni.edu/login?url=").
+   */
+  libraryProxy: string;
+  setLibraryProxy: (prefix: string) => void;
+  /**
    * Per shared project (by its folder on this computer): the files and
    * folders left out of the sync here, kept in step some other way
    * (lib/collab/sync-choices.ts).
@@ -207,6 +213,8 @@ export const useSettingsStore = create<SettingsState>()(
       setZoteroTagRegistry: (on) => set({ zoteroTagRegistry: on }),
       zoteroAutoVault: false,
       setZoteroAutoVault: (on) => set({ zoteroAutoVault: on }),
+      libraryProxy: "",
+      setLibraryProxy: (prefix) => set({ libraryProxy: prefix }),
       notSynced: {},
       setNotSynced: (projectRoot, paths) =>
         set((state) => {

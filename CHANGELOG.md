@@ -23,6 +23,13 @@ tag.
 
 ### Added
 
+- Reading: lists show which papers are still **To get** (no PDF yet). Right-
+  click one and choose **Get the PDF**: the app finds a free, legal copy
+  (open-access journals, repositories, preprints) and attaches it in
+  Zotero. Click **To get** above the list to see only those, and **Get free
+  PDFs** to fetch them all. With no free copy, **Look for it** opens the
+  paper's page, through your library's proxy if you set one in
+  Settings → Zotero.
 - Planner: tasks can have a time, or a time span, for meetings. Set it
   under the calendar in a task's date, or type it ("Meeting with Joan
   friday 10:00-11:30", "3pm", "a las 12"). The calendar's week shows the
@@ -31,10 +38,13 @@ tag.
 - Planner: extend a deadline instead of just changing it (+1 day, 3 days,
   1 week, 2 weeks, 1 month, or a date), from a task's right-click menu or
   its panel. The task remembers how many times and its first date.
-- Reading: select a reference in a paper and choose Add to read to put the
-  cited paper on a reading list, with a line on why you want to read it.
-  Its title comes from the citation, or from its DOI. A paper's note shows
-  under it in the list; right-click to write or change it.
+- Reading: select a citation in a paper ("(Rossman, 1998)", "[12]") or its
+  reference and choose Add to read to put the cited paper on a reading
+  list, with a line on why you want to read it. The app finds it in the
+  paper's reference list and looks it up online for its exact title,
+  authors and year. With Zotero connected, it goes into Zotero too. A
+  paper's note shows under it in the list; right-click to write or change
+  it.
 - Library: papers show how many pages they have.
 - Vault: links between a paper and a note are thicker the more passages of
   the paper the note quotes, and linked notes are listed by it, with the

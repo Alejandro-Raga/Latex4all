@@ -29,6 +29,8 @@ export interface Paper {
   itemKey?: string;
   /** A link instead: the web, or a PDF on this computer (file://). */
   url?: string;
+  /** Who and when, for a paper not in Zotero ("Rossman, 1998"). */
+  by?: string;
   /** Lines kept under it: why read it, where it was found. */
   notes?: string[];
 }

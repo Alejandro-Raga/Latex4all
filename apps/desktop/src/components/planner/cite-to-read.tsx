@@ -1,26 +1,40 @@
 /**
- * A reference in a paper, added to a reading list: its title told apart
- * from the citation (or found from its DOI), a line on why to read it, and
- * where it was cited.
+ * A reference in a paper, added to a reading list. Selected as cited in the
+ * text ("(Rossman, 1998)", "[12]"), it's found in the paper's reference
+ * list; then the paper is looked up online (its DOI, or Crossref and
+ * OpenAlex) for its exact title, authors and year. Put in Zotero, it gets
+ * its PDF too when there's a free copy.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkPlusIcon } from "lucide-react";
+import { BookmarkPlusIcon, Loader2Icon } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { lookupDoi } from "@/lib/plan/doi";
+import {
+  type FoundPaper,
+  foundByline,
+  identify,
+} from "@/lib/plan/paper-lookup";
 import {
   isProjectKey,
   READING_LIST,
   usePlanLists,
 } from "@/lib/plan/plan-store";
 import { citationGuess } from "@/lib/plan/reading";
+import { type Cite, citeText, inTextCites } from "@/lib/plan/references";
+import { cn } from "@/lib/utils";
 import { useDocumentStore } from "@/stores/document-store";
+import { useZoteroStore } from "@/stores/zotero-store";
+import { attachFreeCopy, putInZotero } from "./get-pdf";
 import { addTo, MY_READING } from "./reading-menu";
+
+const yearOf = (text: string) => /\b(?:1[89]|20)\d{2}\b/.exec(text)?.[0];
 
 export function CiteToRead({
   text,
   from,
   page,
   at,
+  findReference,
   onClose,
 }: {
   /** The citation as selected. */
@@ -29,26 +43,71 @@ export function CiteToRead({
   from: string;
   page?: number;
   at: { left: number; top: number };
+  /** A citation's entry in the paper's reference list, if it's there. */
+  findReference?: (cite: Cite) => Promise<string | null>;
   onClose: () => void;
 }) {
-  const guess = useMemo(() => citationGuess(text), [text]);
-  const [title, setTitle] = useState(guess.title);
-  const [why, setWhy] = useState("");
-  const edited = useRef(false);
-  const [looking, setLooking] = useState(!!guess.doi);
-  // With a DOI, its registered title, unless one was typed meanwhile.
+  const cites = useMemo(() => inTextCites(text), [text]);
+  const [pick, setPick] = useState(0);
+  const cite = cites?.[pick];
+  // The reference as printed: the selection, or the entry it cites
+  // (undefined while it's looked for, null if it isn't there).
+  const [entry, setEntry] = useState<string | null | undefined>(
+    cites ? undefined : text,
+  );
   useEffect(() => {
-    if (!guess.doi) return;
+    if (!cite) return;
+    if (!findReference) {
+      setEntry(null);
+      return;
+    }
     let gone = false;
-    void lookupDoi(guess.doi).then((found) => {
+    setEntry(undefined);
+    void findReference(cite)
+      .catch(() => null)
+      .then((found) => {
+        if (!gone) setEntry(found);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [cite, findReference]);
+
+  const guess = useMemo(() => (entry ? citationGuess(entry) : null), [entry]);
+  const [title, setTitle] = useState("");
+  const edited = useRef(false);
+  useEffect(() => {
+    if (!edited.current) setTitle(guess?.title ?? "");
+  }, [guess]);
+
+  // The paper online: its exact title, authors, year, DOI.
+  const [found, setFound] = useState<FoundPaper | null>(null);
+  const [looking, setLooking] = useState(false);
+  useEffect(() => {
+    setFound(null);
+    if (!entry || !guess) return;
+    let gone = false;
+    setLooking(true);
+    void identify({
+      text: entry,
+      doi: guess.doi,
+      title: guess.title,
+      year: cite?.year?.slice(0, 4) ?? yearOf(entry),
+      author: cite?.surname,
+    }).then((paper) => {
       if (gone) return;
       setLooking(false);
-      if (found && !edited.current) setTitle(found.title);
+      setFound(paper);
+      if (paper && !edited.current) setTitle(paper.title);
     });
     return () => {
       gone = true;
     };
-  }, [guess.doi]);
+  }, [entry, guess, cite]);
+
+  const [why, setWhy] = useState("");
+  const connected = useZoteroStore((s) => s.isAuthenticated);
+  const [toZotero, setToZotero] = useState(true);
 
   const lists = usePlanLists();
   const openRoot = useDocumentStore((s) => s.projectRoot);
@@ -78,19 +137,59 @@ export function CiteToRead({
     return (open ?? choices[0]).list.key;
   });
 
+  const by = found
+    ? foundByline(found)
+    : cite?.surname
+      ? `${cite.surname}, ${cite.year}`
+      : "";
+
   const add = () => {
     const name = title.replace(/\s+/g, " ").trim();
     if (!name) return;
     const list = choices.find((c) => c.list.key === target)?.list;
     if (!list) return;
     const where = `Cited in “${from}”${page ? `, p. ${page}` : ""}`;
+    const notes = [why, where];
+    const doi = found?.doi ?? guess?.doi;
+    onClose();
+    if (connected && toZotero) {
+      void (async () => {
+        try {
+          const paper = found ? { ...found, title: name } : null;
+          const itemKey = await putInZotero(paper, { title: name, doi });
+          await addTo(list, { title: name, itemKey, notes });
+          await attachFreeCopy(itemKey, {
+            doi,
+            title: name,
+            year: found?.year ?? cite?.year?.slice(0, 4),
+            by,
+          });
+        } catch (err) {
+          toast.error(
+            `Couldn't add it to Zotero: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      })();
+      return;
+    }
     void addTo(list, {
       title: name,
-      ...(guess.doi ? { url: `https://doi.org/${guess.doi}` } : {}),
-      notes: [why, where],
+      ...(doi ? { url: `https://doi.org/${doi}` } : {}),
+      ...(by ? { by } : {}),
+      notes,
     });
-    onClose();
   };
+
+  const status =
+    entry === undefined
+      ? "Finding it in the references…"
+      : entry === null
+        ? "Not found in this paper's references. Type its title."
+        : looking
+          ? "Looking it up…"
+          : found
+            ? [by, found.journal].filter(Boolean).join(" · ")
+            : "Not found online. Check the title.";
 
   return (
     <>
@@ -101,10 +200,10 @@ export function CiteToRead({
         onClick={onClose}
       />
       <form
-        className="fixed z-50 w-80 space-y-2 rounded-lg border border-border bg-background p-3 shadow-xl"
+        className="fixed z-50 w-96 space-y-2 rounded-lg border border-border bg-background p-3 shadow-xl"
         style={{
-          left: Math.max(8, Math.min(at.left, window.innerWidth - 336)),
-          top: Math.max(8, Math.min(at.top + 8, window.innerHeight - 300)),
+          left: Math.max(8, Math.min(at.left, window.innerWidth - 400)),
+          top: Math.max(8, Math.min(at.top + 8, window.innerHeight - 380)),
         }}
         onSubmit={(e) => {
           e.preventDefault();
@@ -118,10 +217,30 @@ export function CiteToRead({
           <BookmarkPlusIcon className="size-4" />
           Add to read
         </p>
+        {cites && cites.length > 1 && (
+          <div className="flex flex-wrap gap-1">
+            {cites.map((c, i) => (
+              <button
+                key={citeText(c)}
+                type="button"
+                onClick={() => {
+                  edited.current = false;
+                  setPick(i);
+                }}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-xs",
+                  i === pick
+                    ? "border-primary bg-primary/10"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {citeText(c)}
+              </button>
+            ))}
+          </div>
+        )}
         <label className="block space-y-1 text-xs">
-          <span className="text-muted-foreground">
-            Title{looking ? " (looking up its DOI…)" : ""}
-          </span>
+          <span className="text-muted-foreground">Title</span>
           <textarea
             value={title}
             onChange={(e) => {
@@ -129,9 +248,18 @@ export function CiteToRead({
               setTitle(e.target.value);
             }}
             rows={2}
+            placeholder={entry === undefined ? "" : "The paper's title"}
             className="w-full resize-none rounded-md border border-border bg-transparent px-2 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
           />
         </label>
+        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+          {(entry === undefined || looking) && (
+            <Loader2Icon className="size-3 shrink-0 animate-spin" />
+          )}
+          <span className="truncate" title={entry ?? undefined}>
+            {status}
+          </span>
+        </p>
         <label className="block space-y-1 text-xs">
           <span className="text-muted-foreground">Why read it</span>
           <input
@@ -157,6 +285,16 @@ export function CiteToRead({
             ))}
           </select>
         </label>
+        {connected && (
+          <label className="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={toZotero}
+              onChange={(e) => setToZotero(e.target.checked)}
+            />
+            Add to Zotero, with the PDF if there's a free one
+          </label>
+        )}
         <div className="flex justify-end gap-1.5 pt-1">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
             Cancel

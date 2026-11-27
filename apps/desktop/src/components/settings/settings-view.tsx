@@ -326,8 +326,29 @@ function ZoteroSettings() {
       {authenticated && <ZoteroAppSettings />}
       {authenticated && <ZoteroTagsSettings />}
       {authenticated && <ZoteroOfflineSettings />}
+      <LibraryProxySetting />
       <ZoteroApiKeyDialog open={keyDialog} onOpenChange={setKeyDialog} />
     </div>
+  );
+}
+
+/** Your library's proxy, to open papers with no free copy through it. */
+function LibraryProxySetting() {
+  const proxy = useSettingsStore((s) => s.libraryProxy);
+  const setProxy = useSettingsStore((s) => s.setLibraryProxy);
+  return (
+    <SettingRow
+      label="Library proxy"
+      detail="Papers with no free copy open through it, with your university's access."
+    >
+      <Input
+        value={proxy}
+        onChange={(e) => setProxy(e.target.value)}
+        placeholder="https://proxy.uni.edu/login?url="
+        className="h-7 w-64 text-xs"
+        aria-label="Library proxy"
+      />
+    </SettingRow>
   );
 }
 

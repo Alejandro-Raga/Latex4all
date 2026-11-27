@@ -512,6 +512,84 @@ async fn download_web(
     Ok(bytes.to_vec())
 }
 
+/// A paper's PDF from the open web: a free copy (a repository, a preprint
+/// server, an open-access journal) to add to the library. Done here, not
+/// with the webview's fetch(), whose CSP only lets the app's own services
+/// through. Only a PDF comes back: a page that isn't one (a landing page,
+/// a login) is an error, so the next copy can be tried.
+#[tauri::command]
+pub async fn fetch_pdf(url: String) -> Result<tauri::ipc::Response, String> {
+    const MAX: usize = 200 * 1024 * 1024;
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "Not a link.".to_string())?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return Err("Not a web link.".to_string());
+    }
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".local")
+        || host
+            .parse::<std::net::IpAddr>()
+            .map(|ip| match ip {
+                std::net::IpAddr::V4(v4) => {
+                    v4.is_private() || v4.is_loopback() || v4.is_link_local()
+                }
+                std::net::IpAddr::V6(v6) => v6.is_loopback(),
+            })
+            .unwrap_or(false)
+    {
+        return Err("Not a web link.".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        )
+        .timeout(std::time::Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut response = client
+        .get(parsed)
+        .header("Accept", "application/pdf,*/*;q=0.8")
+        .send()
+        .await
+        .map_err(|_| "Couldn't reach it.".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("It answered {}.", response.status().as_u16()));
+    }
+    if response.content_length().is_some_and(|n| n as usize > MAX) {
+        return Err("It's too large.".to_string());
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut checked = false;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "The download stopped.".to_string())?
+    {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX {
+            return Err("It's too large.".to_string());
+        }
+        if !checked && bytes.len() >= 1024 {
+            checked = true;
+            if !is_pdf(&bytes) {
+                return Err("It isn't a PDF.".to_string());
+            }
+        }
+    }
+    if !is_pdf(&bytes) {
+        return Err("It isn't a PDF.".to_string());
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// A PDF starts with "%PDF", give or take some bytes before it.
+fn is_pdf(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(1024)];
+    head.windows(4).any(|w| w == b"%PDF")
+}
+
 /// The Zotero app's local API (Settings → Advanced → "Allow other applications
 /// on this computer to communicate with Zotero"), which serves the same
 /// requests as zotero.org's API from the library on this computer.

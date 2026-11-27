@@ -61,3 +61,32 @@ describe("a paper added with why", () => {
     );
   });
 });
+
+describe("who and when, for a paper not in Zotero", () => {
+  it("keeps the byline apart from the title", () => {
+    const plan = addReading(parsePlan("# P\n"), {
+      title: "Hollywood and the bias of the market",
+      by: "Rossman, 1998",
+    });
+    const text = serializePlan(plan);
+    expect(text).toContain("[by:: Rossman, 1998]");
+    const [item] = readingItems(parsePlan(text));
+    expect(item.title).toBe("Hollywood and the bias of the market");
+    expect(item.by).toBe("Rossman, 1998");
+  });
+
+  it("doesn't add the same paper by hand twice", () => {
+    const once = addReading(parsePlan("# P\n"), { title: "A paper" });
+    expect(addReading(once, { title: "a  paper" })).toBe(once);
+  });
+});
+
+describe("citationGuess, acronyms", () => {
+  it("ends a title at an acronym's full stop", () => {
+    expect(
+      citationGuess(
+        "Arora, A., Belenzon, S., and Patacconi, A. (2018). The decline of science in corporate R&D. Strategic Management Journal, 39(1):3–32.",
+      ).title,
+    ).toBe("The decline of science in corporate R&D");
+  });
+});

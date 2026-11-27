@@ -6,7 +6,7 @@
  * upload to Zotero's storage, register).
  */
 import { md5 } from "./md5";
-import { createZoteroItems } from "./zotero-api";
+import { createZoteroItems, deleteZoteroItem } from "./zotero-api";
 
 const API = "https://api.zotero.org";
 
@@ -45,12 +45,24 @@ export async function addPdfToZotero(
     { itemType: "document", title: pdf.title },
   ]);
   const itemKey = created(paper);
+  const { attachmentKey } = await attachPdf(apiKey, userID, itemKey, pdf);
+  return { itemKey, attachmentKey };
+}
+
+/** A PDF attached to a paper already in the library, the file uploaded. */
+export async function attachPdf(
+  apiKey: string,
+  userID: string,
+  itemKey: string,
+  pdf: { bytes: Uint8Array; filename: string; mtime?: number; url?: string },
+): Promise<{ attachmentKey: string }> {
   const [attachment] = await createZoteroItems(apiKey, userID, [
     {
       itemType: "attachment",
       parentItem: itemKey,
-      linkMode: "imported_file",
-      title: pdf.filename,
+      linkMode: pdf.url ? "imported_url" : "imported_file",
+      title: pdf.url ? "Full Text PDF" : pdf.filename,
+      ...(pdf.url ? { url: pdf.url } : {}),
       contentType: "application/pdf",
       filename: pdf.filename,
       tags: [],
@@ -58,7 +70,22 @@ export async function addPdfToZotero(
     },
   ]);
   const attachmentKey = created(attachment);
+  try {
+    await upload(apiKey, userID, attachmentKey, pdf);
+  } catch (err) {
+    // No file: not an empty attachment left behind.
+    await deleteZoteroItem(apiKey, userID, attachmentKey).catch(() => {});
+    throw err;
+  }
+  return { attachmentKey };
+}
 
+async function upload(
+  apiKey: string,
+  userID: string,
+  attachmentKey: string,
+  pdf: { bytes: Uint8Array; filename: string; mtime?: number },
+): Promise<void> {
   // Authorise the upload.
   const auth = await form(
     apiKey,
@@ -86,7 +113,7 @@ export async function addPdfToZotero(
         suffix: string;
         uploadKey: string;
       };
-  if ("exists" in plan) return { itemKey, attachmentKey };
+  if ("exists" in plan) return;
 
   // Upload to Zotero's storage: its prefix, the file, its suffix.
   const encode = (s: string) => new TextEncoder().encode(s);
@@ -113,5 +140,4 @@ export async function addPdfToZotero(
   );
   if (!done.ok)
     throw new Error(`Zotero didn't register the file (${done.status}).`);
-  return { itemKey, attachmentKey };
 }

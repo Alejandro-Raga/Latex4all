@@ -9,6 +9,7 @@ import {
   CheckIcon,
   CircleDotIcon,
   ChevronRightIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   LibraryBigIcon,
   Loader2Icon,
@@ -84,10 +85,10 @@ import {
   STATUSES,
   setReadingStatus,
 } from "@/lib/plan/reading";
-import { createZoteroItems } from "@/lib/zotero-api";
 import { cn } from "@/lib/utils";
 import { useZoteroStore } from "@/stores/zotero-store";
 import { openToRead } from "./open-paper";
+import { getPdf, getPdfs, needsPdf, putInZotero } from "./get-pdf";
 import { useLibraryPreview } from "@/components/zotero-pdf-dialog";
 import { useDockStore } from "@/stores/dock-store";
 import { useBack } from "@/stores/back-store";
@@ -233,16 +234,26 @@ function Pill({
   );
 }
 
-/** What's been done with a paper, and whether it's in Zotero. */
+/** What's been done with a paper, whether it's in Zotero, and has a PDF. */
 function Pills({ item }: { item: ReadingItem }) {
+  const mirror = useZoteroLibrary((s) => s.mirror);
+  const toGet = item.status !== "read" && needsPdf(item, mirror);
   return (
     <>
-      {!item.itemKey && (
+      {toGet ? (
         <Pill
-          label="Not in Zotero"
-          color="var(--muted-foreground)"
-          hint="Added by hand. Right-click it to add it to Zotero."
+          label="To get"
+          color="var(--chart-5)"
+          hint="No PDF yet. Right-click it and choose Get the PDF."
         />
+      ) : (
+        !item.itemKey && (
+          <Pill
+            label="Not in Zotero"
+            color="var(--muted-foreground)"
+            hint="Added by hand. Right-click it to add it to Zotero."
+          />
+        )
       )}
       {item.marks.map((m) => (
         <Pill
@@ -294,26 +305,13 @@ async function addToZotero(list: PlanList, item: ReadingItem) {
   try {
     const found = item.doi ? await lookupDoi(item.doi) : null;
     const title = found?.title ?? item.title;
-    const fields: Record<string, unknown> = found
-      ? {
-          itemType: "journalArticle",
-          title,
-          creators: found.authors.map((a) => ({ creatorType: "author", ...a })),
-          publicationTitle: found.journal ?? "",
-          date: found.year ?? "",
-          DOI: item.doi,
-          url: item.url ?? "",
-        }
-      : item.url
-        ? { itemType: "webpage", title, url: item.url }
-        : { itemType: "document", title };
-    const [result] = await createZoteroItems(apiKey, userID, [fields]);
-    if (!result || "error" in result) {
-      throw new Error(
-        result && "error" in result ? result.error : "Zotero didn't save it.",
-      );
-    }
-    await editPlan(list, (p) => linkReading(p, item.ref, result.key, title));
+    // Already in the library by its title: linked to it, not made twice.
+    const key = await putInZotero(found ? { ...found, doi: item.doi } : null, {
+      title,
+      doi: item.doi,
+      url: item.url?.startsWith("file://") ? undefined : item.url,
+    });
+    await editPlan(list, (p) => linkReading(p, item.ref, key, title));
     toast.success(`Added “${title}” to Zotero`, { id });
   } catch (err) {
     toast.error(
@@ -358,6 +356,12 @@ export function ReadingMenu({
               Add to Zotero
             </ContextMenuItem>
           </>
+        )}
+        {needsPdf(item, useZoteroLibrary.getState().mirror) && (
+          <ContextMenuItem onClick={() => void getPdf(list, item)}>
+            <DownloadIcon className="size-3.5" />
+            Get the PDF
+          </ContextMenuItem>
         )}
         <ContextMenuSub>
           <ContextMenuSubTrigger>
@@ -457,11 +461,18 @@ export function byline(creators: string, year: string): string {
 }
 
 /** A paper's byline, from your Zotero library. */
-export function Byline({ itemKey }: { itemKey?: string }) {
+export function Byline({
+  itemKey,
+  fallback,
+}: {
+  itemKey?: string;
+  /** Who and when, kept on the list, for a paper not in the library. */
+  fallback?: string;
+}) {
   const item = useZoteroLibrary((st) =>
     itemKey ? st.mirror?.items[itemKey] : undefined,
   );
-  const text = item ? byline(item.creators, item.year) : "";
+  const text = (item ? byline(item.creators, item.year) : "") || fallback || "";
   if (!text) return null;
   return (
     <span
@@ -535,7 +546,7 @@ export function ReadingRow({
             >
               {item.title}
             </span>
-            <Byline itemKey={item.itemKey} />
+            <Byline itemKey={item.itemKey} fallback={item.by} />
             {why && (
               <span
                 className="block truncate text-[11px] text-muted-foreground italic leading-snug"
@@ -932,6 +943,67 @@ const READING_HELP =
 
 /* ─────────────────────────── A list, and all of them ─────────────────────────── */
 
+type Row = { list: PlanList; item: ReadingItem; context?: TaskContext };
+
+/** The papers still to get (no PDF), unless read. */
+function useToGet(rows: Row[]): Row[] {
+  const mirror = useZoteroLibrary((s) => s.mirror);
+  return useMemo(
+    () =>
+      rows.filter((r) => r.item.status !== "read" && needsPdf(r.item, mirror)),
+    [rows, mirror],
+  );
+}
+
+/** "To get": shows only the papers without a PDF, to get them all at once. */
+function ToGetBar({
+  rows,
+  on,
+  onChange,
+}: {
+  rows: Row[];
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  if (rows.length === 0 && !on) return null;
+  return (
+    <div className="flex items-center gap-2 px-1 pt-3">
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={() => onChange(!on)}
+        className={cn(
+          "flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
+          on
+            ? "border-primary bg-primary/10 text-foreground"
+            : "border-border text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <DownloadIcon className="size-3" />
+        To get
+        <span className="tabular-nums">{rows.length}</span>
+      </button>
+      {on && rows.length > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-2 text-xs"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await getPdfs(rows);
+            setBusy(false);
+          }}
+        >
+          {busy && <Loader2Icon className="size-3 animate-spin" />}
+          Get free PDFs
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** Papers in their groups: Reading now, Up next (numbered), Read. */
 function Grouped({
   rows,
@@ -991,6 +1063,36 @@ export function ReadingView({
   }
   const plan = parsePlan(text ?? newPlanText(list.name));
   const items = readingItems(plan);
+  return (
+    <ReadingViewOf
+      list={list}
+      plan={plan}
+      items={items}
+      mode={mode}
+      inline={inline}
+    />
+  );
+}
+
+function ReadingViewOf({
+  list,
+  plan,
+  items,
+  mode,
+  inline,
+}: {
+  list: PlanList;
+  plan: Plan;
+  items: ReadingItem[];
+  mode: "list" | "board";
+  inline?: boolean;
+}) {
+  const rows = useMemo(
+    () => items.map((item) => ({ list, item })),
+    [items, list],
+  );
+  const toGet = useToGet(rows);
+  const [onlyToGet, setOnlyToGet] = useState(false);
 
   if (mode === "board") {
     return (
@@ -1042,10 +1144,12 @@ export function ReadingView({
         />
       ) : (
         <>
-          <Grouped
-            rows={items.map((item) => ({ list, item }))}
-            plans={{ list, plan }}
-          />
+          <ToGetBar rows={toGet} on={onlyToGet} onChange={setOnlyToGet} />
+          {onlyToGet ? (
+            <Grouped rows={toGet} />
+          ) : (
+            <Grouped rows={rows} plans={{ list, plan }} />
+          )}
           <p className="px-2 pt-4 text-muted-foreground text-xs">
             Drag papers to set your reading order. Click the circle to mark a
             paper as reading or read. Right-click to open it.
@@ -1105,6 +1209,8 @@ export function AllReading({
   /** Your own list, where papers added here go. */
   general?: PlanList;
 }) {
+  const toGet = useToGet(rows);
+  const [onlyToGet, setOnlyToGet] = useState(false);
   return (
     <div className="px-8 py-5">
       {general && (
@@ -1129,7 +1235,10 @@ export function AllReading({
           text={READING_HELP}
         />
       ) : (
-        <Grouped rows={rows} />
+        <>
+          <ToGetBar rows={toGet} on={onlyToGet} onChange={setOnlyToGet} />
+          <Grouped rows={onlyToGet ? toGet : rows} />
+        </>
       )}
     </div>
   );

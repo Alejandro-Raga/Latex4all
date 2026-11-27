@@ -9,6 +9,8 @@ import {
 import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
 import { usePageCounts } from "@/lib/page-counts";
 import { CiteToRead } from "@/components/planner/cite-to-read";
+import { paperLines } from "@/lib/mupdf/paper-lines";
+import { type Cite, findReference } from "@/lib/plan/references";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import { useReaderFull } from "@/stores/reader-full-store";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
@@ -687,6 +689,13 @@ export function PaperReader({
     at: { left: number; top: number };
   } | null>(null);
 
+  // A citation's entry in this paper's own reference list.
+  const findInReferences = useCallback(
+    (cite: Cite) =>
+      paperLines(paper.data).then((lines) => findReference(cite, lines)),
+    [paper.data],
+  );
+
   const actions = useMemo<ToolbarAction[]>(
     () => [
       {
@@ -1182,6 +1191,7 @@ export function PaperReader({
       {citing && (
         <CiteToRead
           text={citing.text}
+          findReference={findInReferences}
           from={paper.label}
           page={citing.pageNumber}
           at={citing.position}

@@ -878,6 +878,7 @@ pub fn run() {
             zotero::zotero_complete_oauth,
             zotero::zotero_cancel_oauth,
             zotero::zotero_download_attachment,
+            zotero::fetch_pdf,
             zotero::zotero_local_request,
             zotero_db::zotero_db_read,
             vault_webdav::vault_webdav_connect,

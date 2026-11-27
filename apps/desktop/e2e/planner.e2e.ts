@@ -182,15 +182,24 @@ test("a reading list apart from tasks, and tasks dragged to another project", as
     .toContain(
       "## Reading list\n\n- [ ] Absorptive capacity #reading/to-read\n",
     );
-  // Typed in by hand: not in Zotero, up next.
-  await expect(main.getByText("Not in Zotero")).toBeVisible();
+  // Typed in by hand: no PDF yet, so to get; up next.
+  await expect(main.getByTitle(/^No PDF yet/)).toBeVisible();
+  await expect(main.getByRole("button", { name: "To get 1" })).toBeVisible();
   await expect(main.getByRole("button", { name: /^Up next/ })).toBeVisible();
-  // A link too, kept with it.
+  // A link too, kept with it: a page, read where it is, nothing to get.
   await main.getByLabel("Add a paper").fill("A talk https://example.org/talk");
   await main.getByLabel("Add a paper").press("Enter");
   await expect
     .poll(() => disk(page, PLAN))
     .toContain("- [ ] [A talk](https://example.org/talk) #reading/to-read");
+  await expect(main.getByText("Not in Zotero")).toBeVisible();
+  await expect(main.getByRole("button", { name: "To get 1" })).toBeVisible();
+  // Only what's to get, then everything again.
+  await main.getByRole("button", { name: "To get 1" }).click();
+  await expect(main.getByText("A talk")).toBeHidden();
+  await expect(main.getByText("Absorptive capacity")).toBeVisible();
+  await main.getByRole("button", { name: "To get 1" }).click();
+  await expect(main.getByText("A talk")).toBeVisible();
   // The marker: a click shows the statuses to pick from.
   await main
     .locator('button[aria-label="To read: change status"]')

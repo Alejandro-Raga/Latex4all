@@ -40,3 +40,54 @@ test("highlighting a draft: a comment straight after, and the highlight opened w
     page.getByRole("button", { name: "Edit comment" }),
   ).toBeVisible();
 });
+
+test("a citation added to read: found in the paper's references, by its title", async ({
+  page,
+}) => {
+  // Offline: the lookups find nothing, so the title is the reference's own.
+  await page.route(/api\.(crossref|openalex)\.org/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ message: { items: [] }, results: [] }),
+    }),
+  );
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await open(page, "scenario=reader&pdf=paper-ieee");
+  const lines = page.locator('[data-page-number="1"] .mupdf-text-layer text');
+  await expect
+    .poll(() => lines.count(), { timeout: 30_000 })
+    .toBeGreaterThan(8);
+  // Just "[4]", as by hand.
+  const target = await page.evaluate(() => {
+    const t = [
+      ...document.querySelectorAll(
+        '[data-page-number="1"] .mupdf-text-layer text',
+      ),
+    ].find((x) =>
+      (x.textContent ?? "").includes("inference attacks [4]"),
+    ) as SVGTextElement;
+    const i = (t.textContent ?? "").indexOf("[4]");
+    const a = t.getExtentOfChar(i);
+    const b = t.getExtentOfChar(i + 2);
+    const m = t.getScreenCTM() as DOMMatrix;
+    const at = (x: number, y: number) => {
+      const p = new DOMPoint(x, y).matrixTransform(m);
+      return { x: p.x, y: p.y };
+    };
+    return {
+      from: at(a.x + 0.5, a.y + a.height / 2),
+      to: at(b.x + b.width - 0.5, b.y + b.height / 2),
+    };
+  });
+  await page.mouse.move(target.from.x, target.from.y);
+  await page.mouse.down();
+  await page.mouse.move(target.to.x, target.to.y, { steps: 6 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Add to read…" }).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
+    "Comprehensive privacy analysis of deep learning",
+  );
+  await expect(
+    page.getByText("Not found online. Check the title."),
+  ).toBeVisible();
+});

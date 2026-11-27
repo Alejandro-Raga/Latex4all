@@ -87,6 +87,7 @@ export const MARK_COLOR: Record<ReadingMark, string> = {
 const TAGS = /\s*#reading\/([a-z-]+)/g;
 const PAGE = /\s*\[page::\s*(\d+)(?:\s*\/\s*(\d+))?\]/;
 const BOOKMARK = /\s*\[bookmark::\s*(\d+)\]/;
+const BY = /\s*\[by::\s*([^\]]*)\]/;
 const LINK =
   /\[([^\]]*)\]\((?:zotero:\/\/select\/library\/items\/([A-Z0-9]+)|((?:https?|file):\/\/[^)\s]+))\)/;
 const DOI = /\b(10\.\d{4,9}\/[^\s"<>]+[^\s"<>.,;)])/i;
@@ -108,6 +109,8 @@ export interface ReadingItem {
   doi?: string;
   /** Its title, as shown. */
   title: string;
+  /** Who and when ("Rossman, 1998"), for a paper not in Zotero. */
+  by?: string;
 }
 
 export const isReadingSection = (title: string | null) =>
@@ -143,10 +146,12 @@ export function readingItem(task: Task, ref: TaskRef): ReadingItem {
   const bookmark = BOOKMARK.exec(task.title);
   const link = LINK.exec(task.title);
   const url = link?.[3];
+  const by = BY.exec(task.title)?.[1].trim();
   const title = task.title
     .replace(TAGS, "")
     .replace(PAGE, "")
     .replace(BOOKMARK, "")
+    .replace(BY, "")
     .replace(LINK, (_, text: string) => text)
     .trim();
   return {
@@ -161,6 +166,7 @@ export function readingItem(task: Task, ref: TaskRef): ReadingItem {
     url,
     doi: url ? DOI.exec(decodeURIComponent(url))?.[1] : undefined,
     title,
+    ...(by ? { by } : {}),
   };
 }
 
@@ -215,6 +221,7 @@ interface Entry {
   page?: number;
   pages?: number;
   bookmark?: number;
+  by?: string;
 }
 
 function entryTitle(item: Entry): string {
@@ -224,8 +231,10 @@ function entryTitle(item: Entry): string {
     : item.url
       ? `[${text}](${item.url})`
       : item.title;
+  const by = item.by?.replace(/[[\]]/g, "").trim();
   const parts = [
     name,
+    ...(by ? [`[by:: ${by}]`] : []),
     `#reading/${item.status}`,
     ...item.marks.map((m) => `#reading/${m}`),
   ];
@@ -273,14 +282,21 @@ export function addReading(
     title: string;
     itemKey?: string;
     url?: string;
+    /** Who and when, for a paper not in Zotero. */
+    by?: string;
     /** Lines to keep under it: why read it, where it was found. */
     notes?: string[];
   },
 ): Plan {
   const items = readingItems(plan);
+  const same = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
   if (
     (paper.itemKey && items.some((r) => r.itemKey === paper.itemKey)) ||
-    (paper.url && items.some((r) => r.url === paper.url))
+    (paper.url && items.some((r) => r.url === paper.url)) ||
+    // A paper added by hand twice, by its title.
+    (!paper.itemKey &&
+      !paper.url &&
+      items.some((r) => same(r.title) === same(paper.title)))
   ) {
     return plan;
   }
@@ -322,7 +338,7 @@ export function citationGuess(text: string): { title: string; doi?: string } {
   if (quoted) return { title: quoted.replace(/[.,]\s*$/, "").trim(), doi };
   // After "(1990)." or ", 1990." comes the title, up to its full stop.
   const after =
-    /\(?\b(1[89]\d{2}|20\d{2})[a-z]?\)?[.,:]\s+(.+?[^A-Z])[.?!](?:\s|$)/.exec(
+    /\(?\b(1[89]\d{2}|20\d{2})[a-z]?\)?[.,:]\s+(.+?(?:[^A-Z]|[A-Z&]{2}))[.?!](?:\s|$)/.exec(
       flat,
     );
   if (after && after[2].length >= 12) return { title: after[2].trim(), doi };
@@ -374,11 +390,21 @@ export function linkReading(
   itemKey: string,
   title?: string,
 ): Plan {
+  return setReadingLink(plan, ref, { itemKey }, title);
+}
+
+/** A paper's link changed: to its Zotero item, or to a file or page. */
+export function setReadingLink(
+  plan: Plan,
+  ref: TaskRef,
+  link: { itemKey: string } | { url: string },
+  title?: string,
+): Plan {
   const item = itemAt(plan, ref);
   return item
     ? rewrite(plan, item, {
-        itemKey,
-        url: undefined,
+        itemKey: "itemKey" in link ? link.itemKey : undefined,
+        url: "url" in link ? link.url : undefined,
         title: title ?? item.title,
       })
     : plan;
