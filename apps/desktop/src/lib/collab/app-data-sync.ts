@@ -18,6 +18,7 @@ import { applyTextChange, textHash } from "./project-doc";
 import { writeTextSafely } from "@/lib/safe-write";
 import { trashFileFromDisk } from "@/lib/tauri/fs";
 import { INBOX, listKey, READING, usePlanStore } from "@/lib/plan/plan-store";
+import { combineLists, dedupeListText } from "@/lib/plan/plan-merge";
 
 /** The folders synced, inside the app's data folder. */
 const FOLDERS = ["planner", "pdf-notes"];
@@ -79,8 +80,8 @@ function parses(path: string, text: string) {
 
 /**
  * Two versions of a file that grew apart before the devices were linked:
- * a list keeps all of its lines (theirs, then this device's lines they
- * lack); highlights keep every note of both.
+ * a list keeps theirs, plus this device's tasks it has nowhere, each in its
+ * section; highlights keep every note of both.
  */
 export function combine(path: string, theirs: string, mine: string): string {
   if (path.endsWith(".json")) {
@@ -99,10 +100,22 @@ export function combine(path: string, theirs: string, mine: string): string {
       return parses(path, mine) ? mine : theirs;
     }
   }
-  const have = new Set(theirs.split("\n"));
-  const extra = mine.split("\n").filter((l) => l.trim() && !have.has(l));
-  if (extra.length === 0) return theirs;
-  return `${theirs.replace(/\n*$/, "\n")}${extra.join("\n")}\n`;
+  return combineLists(theirs, mine);
+}
+
+/** A Planner list (not highlights). */
+const isList = (path: string) => /^planner\/.+\.md$/.test(path);
+
+/**
+ * A list in the document with its repeated tasks made one: both devices
+ * changing one task's line at once leaves both versions in the merge.
+ */
+function tidy(path: string, shared: Y.Text): string {
+  const text = shared.toString();
+  if (!isList(path)) return text;
+  const clean = dedupeListText(text);
+  if (clean !== text) applyTextChange(shared, clean);
+  return clean;
 }
 
 /** The Planner list a file in `planner/` is, to read it again. */
@@ -130,9 +143,19 @@ export async function syncAppData(
   const next: AppKnown = { ...known };
   const written: string[] = [];
 
-  for (const [path, text] of local) {
-    const hash = textHash(text);
+  for (const [path, read] of local) {
     const shared = files.get(path);
+    let text = read;
+    if (shared && isList(path)) {
+      // Repeats already in the file (from earlier merges) made one, and
+      // passed on as a change made here.
+      text = dedupeListText(read);
+      if (text !== read) {
+        await writeLocal(path, text);
+        written.push(path);
+      }
+    }
+    const hash = textHash(text);
     if (!shared) {
       // Deleted on another device, and unchanged here since: deleted here.
       if (known[path] === hash) {
@@ -149,7 +172,7 @@ export async function syncAppData(
     }
     if (known[path] === undefined && shared.toString() !== text) {
       // Both devices had it before they met (each its own Inbox): put
-      // together, nothing of either dropped.
+      // together, a task in both kept once.
       const merged = combine(path, shared.toString(), text);
       applyTextChange(shared, merged);
       await writeLocal(path, merged);
@@ -161,7 +184,7 @@ export async function syncAppData(
       // Changed here: the changed words in, so others' edits stay.
       const before = shared.toString();
       applyTextChange(shared, text);
-      let merged = shared.toString();
+      let merged = tidy(path, shared);
       if (!parses(path, merged)) {
         doc.transact(() => {
           shared.delete(0, shared.length);
@@ -176,7 +199,7 @@ export async function syncAppData(
       if (merged !== before || merged !== text) next[path] = textHash(merged);
       else next[path] = hash;
     } else {
-      const theirs = shared.toString();
+      const theirs = tidy(path, shared);
       if (textHash(theirs) !== hash && parses(path, theirs)) {
         await writeLocal(path, theirs);
         written.push(path);
@@ -193,7 +216,7 @@ export async function syncAppData(
       delete next[path];
       continue;
     }
-    const text = shared.toString();
+    const text = tidy(path, shared);
     if (!parses(path, text)) continue;
     await writeLocal(path, text);
     next[path] = textHash(text);

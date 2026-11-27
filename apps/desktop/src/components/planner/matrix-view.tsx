@@ -80,6 +80,10 @@ export function MatrixView({
   // Shown again when the rules change in Settings.
   useSettingsStore((s) => s.matrixUrgentDays + s.matrixImportantFrom * 100);
   const texts = usePlanTexts(lists.map((l) => l.key));
+  // Several lists at once: each card says which it's from, so a project's
+  // task isn't taken for a copy of one in the Inbox.
+  const from = (list: PlanList, parent?: string) =>
+    lists.length > 1 ? [parent, list.name].filter(Boolean).join(" · ") : parent;
   const plans = new Map<string, Plan>();
   const tasks = lists.flatMap((list) => {
     const text = texts[list.key];
@@ -142,7 +146,7 @@ export function MatrixView({
                   plan={t.plan}
                   task={t.task}
                   taskRef={t.ref}
-                  parentTitle={t.parent}
+                  parentTitle={from(t.list, t.parent)}
                   showSub={(sub) => !(sub.priority > 0 || sub.due)}
                   selected={
                     selected?.list.key === t.list.key &&

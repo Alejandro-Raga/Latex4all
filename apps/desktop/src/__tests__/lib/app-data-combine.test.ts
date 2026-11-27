@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { combine } from "@/lib/collab/app-data-sync";
 
 describe("combine", () => {
-  it("keeps every line of two lists", () => {
+  it("keeps every task of two lists, once", () => {
     const out = combine(
       "planner/Inbox.md",
       "# Inbox\n\n- [ ] a\n",
