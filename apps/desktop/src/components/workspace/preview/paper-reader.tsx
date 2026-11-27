@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
+import { usePageCounts } from "@/lib/page-counts";
+import { CiteToRead } from "@/components/planner/cite-to-read";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import { useReaderFull } from "@/stores/reader-full-store";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
@@ -40,6 +42,7 @@ import {
   MinusIcon,
   PlusIcon,
   NotebookPenIcon,
+  BookmarkPlusIcon,
   Link2Icon,
   PanelRightIcon,
   HistoryIcon,
@@ -665,6 +668,8 @@ export function PaperReader({
     at: { left: number; top: number };
   } | null>(null);
   const [filing, setFiling] = useState<PdfTextSelection | null>(null);
+  // A reference selected in the paper, being added to a reading list.
+  const [citing, setCiting] = useState<PdfTextSelection | null>(null);
   // A highlight right-clicked: its menu, then the idea or topic picker.
   const [highlightMenu, setHighlightMenu] = useState<{
     annotation: PdfAnnotationRect;
@@ -704,6 +709,12 @@ export function PaperReader({
             },
           ]
         : []),
+      // A paper it cites, to read later.
+      {
+        id: "toread",
+        label: "Add to read…",
+        icon: <BookmarkPlusIcon className="size-4" />,
+      },
     ],
     [canHighlight, local],
   );
@@ -1002,6 +1013,9 @@ export function PaperReader({
             } else if (id === "file") {
               setFiling(selection);
               setSelection(null);
+            } else if (id === "toread") {
+              setCiting(selection);
+              setSelection(null);
             }
           }}
           onHighlight={
@@ -1165,6 +1179,18 @@ export function PaperReader({
           onPick={(name) => fileExisting(paper, highlightMenu.annotation, name)}
         />
       )}
+      {citing && (
+        <CiteToRead
+          text={citing.text}
+          from={paper.label}
+          page={citing.pageNumber}
+          at={citing.position}
+          onClose={() => {
+            setCiting(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+        />
+      )}
       {filing && (
         <NotePicker
           anchor={filing.position}
@@ -1241,6 +1267,8 @@ export function PaperReader({
         onLoadSuccess={(pages) => {
           setLoaded(true);
           setPageCount(pages);
+          // Its length, for the library's list.
+          if (itemKey) usePageCounts.getState().remember(itemKey, pages);
         }}
         onCurrentPageChange={setReadingPage}
         onFirstPageSize={(width) => {

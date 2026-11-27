@@ -29,12 +29,15 @@ export interface Paper {
   itemKey?: string;
   /** A link instead: the web, or a PDF on this computer (file://). */
   url?: string;
+  /** Lines kept under it: why read it, where it was found. */
+  notes?: string[];
 }
 
 /** The general reading list's name, for papers that belong to no project. */
 export const MY_READING = "My reading";
 
-function addTo(list: PlanList, paper: Paper) {
+/** Adds a paper to a list's reading list, saying so (or why it couldn't). */
+export function addTo(list: PlanList, paper: Paper) {
   // In turn with the plan's other changes, from what they left.
   return inTurn([list.key], () => addNow(list, paper));
 }

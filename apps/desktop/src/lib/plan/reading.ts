@@ -18,6 +18,7 @@ import {
   addSection,
   addTask,
   allTasks,
+  notesText,
   type Plan,
   type Task,
   type TaskRef,
@@ -268,7 +269,13 @@ export function parsePaperInput(text: string): {
 /** Adds a paper at the end of the list, unless it's there already. */
 export function addReading(
   plan: Plan,
-  paper: { title: string; itemKey?: string; url?: string },
+  paper: {
+    title: string;
+    itemKey?: string;
+    url?: string;
+    /** Lines to keep under it: why read it, where it was found. */
+    notes?: string[];
+  },
 ): Plan {
   const items = readingItems(plan);
   if (
@@ -278,11 +285,52 @@ export function addReading(
     return plan;
   }
   const { plan: withSection, index } = readingSection(plan);
+  const notes = (paper.notes ?? [])
+    .map((n) => n.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .map((n) => `    ${n}`);
   return addTask(
     withSection,
-    { title: entryTitle({ ...paper, status: "to-read", marks: [] }) },
+    {
+      title: entryTitle({ ...paper, status: "to-read", marks: [] }),
+      ...(notes.length ? { notes } : {}),
+    },
     index,
   );
+}
+
+/** Why a paper is on the list: its note, without pins. */
+export const readingWhy = (item: ReadingItem) => notesText(item.task);
+
+/**
+ * A reference as it appears in a paper's bibliography, turned into what to
+ * add: its DOI if it has one, and its title as best it can be told apart
+ * (the part in quotes, or the sentence after the year), else the whole of it.
+ *
+ *   "[12] Cohen, W. M., & Levinthal, D. A. (1990). Absorptive capacity: A new
+ *    perspective on learning and innovation. Administrative Science…"
+ *     → "Absorptive capacity: A new perspective on learning and innovation"
+ */
+export function citationGuess(text: string): { title: string; doi?: string } {
+  const flat = text
+    .replace(/-\n(?=[a-z])/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\[?\d{1,3}[\].)]\s*/, "");
+  const doi = DOI.exec(flat)?.[1];
+  const quoted = /[“"]([^”"]{12,})[”"]/.exec(flat)?.[1];
+  if (quoted) return { title: quoted.replace(/[.,]\s*$/, "").trim(), doi };
+  // After "(1990)." or ", 1990." comes the title, up to its full stop.
+  const after =
+    /\(?\b(1[89]\d{2}|20\d{2})[a-z]?\)?[.,:]\s+(.+?[^A-Z])[.?!](?:\s|$)/.exec(
+      flat,
+    );
+  if (after && after[2].length >= 12) return { title: after[2].trim(), doi };
+  const cut = flat
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/(?:doi:\s*)?10\.\d{4,9}\/\S+/gi, "")
+    .trim();
+  return { title: cut.length > 200 ? `${cut.slice(0, 199)}…` : cut, doi };
 }
 
 function rewrite(

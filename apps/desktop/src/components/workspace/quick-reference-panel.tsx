@@ -119,6 +119,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { CitePlace } from "@/lib/vault/project-note";
 import { itemsIn, pdfOf, useZoteroLibrary } from "@/lib/zotero-library";
+import { usePageCounts, zoteroPageCount } from "@/lib/page-counts";
 import { zoteroPdfBytes } from "@/lib/zotero-pdf-cache";
 import { addPaperToVault } from "@/lib/vault/add-paper";
 import { useVaultStore } from "@/stores/vault-store";
@@ -1961,7 +1962,18 @@ function ZoteroItemRow({
   places?: CitePlace[];
 }) {
   const projectOpen = useDocumentStore((s) => Boolean(s.projectRoot));
-  const subtitle = [item.creators, item.year].filter(Boolean).join(" · ");
+  // Its length: its PDF's pages once opened here, else Zotero's.
+  const counted = usePageCounts((s) => s.counts[item.key]);
+  const listed = useZoteroLibrary((s) => s.mirror?.items[item.key]);
+  const pages =
+    counted ?? zoteroPageCount(listed?.pages, listed?.numPages) ?? undefined;
+  const subtitle = [
+    item.creators,
+    item.year,
+    pages ? `${pages} ${pages === 1 ? "page" : "pages"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const addItemToBib = useZoteroStore((s) => s.addItemToBib);
   const [adding, setAdding] = useState(false);
 

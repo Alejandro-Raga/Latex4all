@@ -3,7 +3,7 @@
  * read. A paper's marker is its status (to read, reading with how far,
  * read), the reader's to set; its pills say what's been done with it.
  */
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   BookOpenIcon,
   CheckIcon,
@@ -12,6 +12,7 @@ import {
   ExternalLinkIcon,
   LibraryBigIcon,
   Loader2Icon,
+  MessageSquareTextIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -38,6 +39,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { lookupDoi } from "@/lib/plan/doi";
 import { itemsIn, useZoteroLibrary } from "@/lib/zotero-library";
 import { searchReferences } from "@/lib/zotero-search";
@@ -45,6 +53,8 @@ import {
   deleteTask,
   moveTask,
   newPlanText,
+  notesLines,
+  pinsOf,
   type Plan,
   parsePlan,
   type TaskRef,
@@ -68,6 +78,7 @@ import {
   type ReadingStatus,
   readingItems,
   readingSection,
+  readingWhy,
   STATUS_COLOR,
   STATUS_LABEL,
   STATUSES,
@@ -317,10 +328,13 @@ export function ReadingMenu({
   list,
   item,
   children,
+  onWhy,
 }: {
   list: PlanList;
   item: ReadingItem;
   children: ReactNode;
+  /** Opens its note: why read it. */
+  onWhy?: () => void;
 }) {
   return (
     <ContextMenu>
@@ -364,6 +378,12 @@ export function ReadingMenu({
             ))}
           </ContextMenuSubContent>
         </ContextMenuSub>
+        {onWhy && (
+          <ContextMenuItem onClick={onWhy}>
+            <MessageSquareTextIcon className="size-3.5" />
+            {readingWhy(item) ? "Edit why…" : "Why read it…"}
+          </ContextMenuItem>
+        )}
         <MoveToMenu
           list={list}
           label="Move to"
@@ -475,71 +495,163 @@ export function ReadingRow({
     { list, ref: item.ref, reading: true, label: item.title },
     { accepts: "reading", onDrop: onDropHere ?? dropOnPaper(list, item) },
   );
+  const [editingWhy, setEditingWhy] = useState(false);
+  const why = readingWhy(item);
   return (
-    <ReadingMenu list={list} item={item}>
-      <div
-        ref={dnd.ref}
-        {...(dnd.handlers as React.HTMLAttributes<HTMLDivElement>)}
-        onDoubleClick={() => open(item)}
-        className={cn(
-          "group relative flex cursor-default items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-muted/70",
-          dnd.dragging && "opacity-30",
-        )}
-      >
-        <DropMarker zone={dnd.over} />
-        {rank !== undefined && (
-          <span className="w-4 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
-            {rank}
-          </span>
-        )}
-        <StatusMarker
-          item={item}
-          onChange={(s) => void setStatus(list, item.ref, s)}
-        />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span
-            className={cn(
-              "truncate text-sm leading-snug",
-              item.status === "read" && "text-muted-foreground",
-            )}
-            title={item.title}
-          >
-            {item.title}
-          </span>
-          <Byline itemKey={item.itemKey} />
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          <Pills item={item} />
-          {(item.bookmark || item.page) && item.status !== "to-read" && (
-            <span className="text-[11px] text-muted-foreground tabular-nums">
-              {pageText(item)}
+    <>
+      <WhyDialog
+        list={list}
+        item={item}
+        open={editingWhy}
+        onClose={() => setEditingWhy(false)}
+      />
+      <ReadingMenu list={list} item={item} onWhy={() => setEditingWhy(true)}>
+        <div
+          ref={dnd.ref}
+          {...(dnd.handlers as React.HTMLAttributes<HTMLDivElement>)}
+          onDoubleClick={() => open(item)}
+          className={cn(
+            "group relative flex cursor-default items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-muted/70",
+            dnd.dragging && "opacity-30",
+          )}
+        >
+          <DropMarker zone={dnd.over} />
+          {rank !== undefined && (
+            <span className="w-4 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+              {rank}
             </span>
           )}
-          {context && (
-            <span className="flex max-w-32 items-center gap-1 text-[11px] text-muted-foreground">
-              {context.icon}
-              <span className="truncate">{context.name}</span>
-            </span>
-          )}
-          {item.status !== "read" && (
+          <StatusMarker
+            item={item}
+            onChange={(s) => void setStatus(list, item.ref, s)}
+          />
+          <span className="flex min-w-0 flex-1 flex-col">
             <span
               className={cn(
-                !item.task.due &&
-                  "opacity-0 focus-within:opacity-100 group-hover:opacity-100",
+                "truncate text-sm leading-snug",
+                item.status === "read" && "text-muted-foreground",
               )}
+              title={item.title}
             >
-              <DueButton
-                due={item.task.due}
-                label="Read by"
-                onChange={(due) =>
-                  void editPlan(list, (p) => updateTask(p, item.ref, { due }))
-                }
-              />
+              {item.title}
             </span>
-          )}
-        </span>
-      </div>
-    </ReadingMenu>
+            <Byline itemKey={item.itemKey} />
+            {why && (
+              <span
+                className="block truncate text-[11px] text-muted-foreground italic leading-snug"
+                title={why}
+              >
+                {why.split("\n")[0]}
+              </span>
+            )}
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <Pills item={item} />
+            {(item.bookmark || item.page) && item.status !== "to-read" && (
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {pageText(item)}
+              </span>
+            )}
+            {context && (
+              <span className="flex max-w-32 items-center gap-1 text-[11px] text-muted-foreground">
+                {context.icon}
+                <span className="truncate">{context.name}</span>
+              </span>
+            )}
+            {item.status !== "read" && (
+              <span
+                className={cn(
+                  !item.task.due &&
+                    "opacity-0 focus-within:opacity-100 group-hover:opacity-100",
+                )}
+              >
+                <DueButton
+                  due={item.task.due}
+                  label="Read by"
+                  onChange={(due) =>
+                    void editPlan(list, (p) => updateTask(p, item.ref, { due }))
+                  }
+                />
+              </span>
+            )}
+          </span>
+        </div>
+      </ReadingMenu>
+    </>
+  );
+}
+
+/** A paper's note: why read it (and where it was found), kept under it. */
+function WhyDialog({
+  list,
+  item,
+  open,
+  onClose,
+}: {
+  list: PlanList;
+  item: ReadingItem;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState("");
+  const current = readingWhy(item);
+  // What it says now, each time it opens.
+  useEffect(() => {
+    if (open) setText(current);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = () => {
+    if (text.trim() !== current) {
+      void editPlan(list, (p) =>
+        updateTask(p, item.ref, {
+          notes: notesLines(
+            text
+              .split("\n")
+              .map((l) => l.trim())
+              .filter(Boolean)
+              .join("\n"),
+            pinsOf(item.task),
+          ),
+        }),
+      );
+    }
+    onClose();
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="truncate">Why read it</DialogTitle>
+        </DialogHeader>
+        <p className="-mt-2 truncate text-muted-foreground text-xs">
+          {item.title}
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+          className="space-y-3"
+        >
+          <textarea
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={4}
+            placeholder="Their measure of…, for chapter 2"
+            aria-label="Why read it"
+            className="w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring"
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm">
+              Save
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

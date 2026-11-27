@@ -34,6 +34,9 @@ export interface LibraryPdf {
 
 export interface LibraryItem extends ZoteroItemSummary {
   collections: string[];
+  /** Zotero's page range ("1477-1492"), or a book's number of pages. */
+  pages?: string;
+  numPages?: string;
   /** Zotero's BibTeX, kept while the database fallback is on (see zotero-db.ts). */
   bibtex?: string;
 }
@@ -52,6 +55,8 @@ export interface LibraryMirror {
   items: Record<string, LibraryItem>;
   attachments: Record<string, Attachment>;
   collections: ZoteroCollection[];
+  /** Read in full since items carry their pages (older copies don't). */
+  withPages?: boolean;
   /**
    * Top-level items that aren't papers (standalone notes and files): the
    * copy leaves them out, and checking it against the library would
@@ -87,6 +92,8 @@ export interface ApiItem {
     linkMode?: string;
     md5?: string | null;
     deleted?: boolean | number;
+    pages?: string;
+    numPages?: string;
   };
 }
 
@@ -125,6 +132,8 @@ export function applyItems(mirror: LibraryMirror, changed: ApiItem[]) {
       date,
       itemType: data.itemType,
       collections: data.collections ?? [],
+      ...(data.pages?.trim() ? { pages: data.pages.trim() } : {}),
+      ...(data.numPages?.trim() ? { numPages: data.numPages.trim() } : {}),
       ...(bibtex?.trim() ? { bibtex: bibtex.trim() } : {}),
     };
   }
@@ -362,6 +371,7 @@ async function syncFrom(
     mirror.attachments = {};
   }
   applyItems(mirror, items);
+  if (since === 0) mirror.withPages = true;
   if (since > 0)
     applyDeleted(mirror, await fetchDeleted(apiKey, userID, since, source));
   mirror.collections = await fetchCollections(apiKey, userID, source);
@@ -384,9 +394,13 @@ export async function loadMirror(userID: string): Promise<LibraryMirror> {
     if (!(await exists(path))) return emptyMirror(userID);
     const mirror = JSON.parse(await readTextFile(path)) as LibraryMirror;
     // An older copy (without item types) is fetched again in full.
-    return mirror.format === 2 && mirror.userID === userID
+    if (mirror.format !== 2 || mirror.userID !== userID)
+      return emptyMirror(userID);
+    // One from before pages were kept: read in full once more (shown as it
+    // is meanwhile), so every paper gets its length.
+    return mirror.withPages
       ? mirror
-      : emptyMirror(userID);
+      : { ...mirror, version: 0, localVersion: 0 };
   } catch {
     return emptyMirror(userID);
   }
