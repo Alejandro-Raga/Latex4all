@@ -168,6 +168,12 @@ Pick a note by its type, or choose **New …** at the end of the list to make on
 
 In Zotero, an idea or topic is a tag, such as `topic: Renewable energy`. Latex4All adds the tag when you file something here.
 
+### Links between notes
+
+- Under **Connections**, the line between a paper and a note is thicker the more of the paper's passages the note quotes, and linked notes are listed by that number, so the papers an idea draws on most come first.
+- **Tree** shows a note's links as a hierarchy: the note on top, the notes it's linked with below it, and theirs below those. **Direct**, **2 steps** and **Whole vault** set how many levels.
+- To unlink two notes, right-click one in the other's list of links, or on its map, and choose **Unlink**. Links written in a sentence stay as plain words. Quoted passages stay too; delete them in the note to unlink the two fully.
+
 ### The vault inside a project
 
 With a project open, the **Vault** panel has two tabs. **Project** shows the papers your document cites and where, the ideas and topics they belong to, and papers from those ideas and topics you haven't cited yet. **All notes** is the whole vault.
@@ -199,6 +205,7 @@ Open **Planner** in the sidebar of the start screen. Each project has its own li
 Type it in the box at the top of a list, the way you would say it: "Draft the intro friday !high". Latex4All reads the date and the priority for you.
 
 - Dates: today, tomorrow, friday, next week, in 3 days, 20 nov. Spanish works too: mañana, el viernes.
+- Times: add "10:00", "10:00-11:30", "3pm" or "a las 12" for a meeting. A time with no date is for today.
 - Priority: add **!high**, **!medium** or **!low**.
 - Repeats: add "every week", "every 2 weeks", "every week on mon and thu" or "weekdays" ("cada semana" also works). For anything else, open the task, click **Repeat** and choose **Custom…**: how often, on which days, and when it ends. When you check off a repeating task, it comes back with its next date.
 - Tags: words like **#writing** group tasks.
@@ -207,7 +214,8 @@ To add a task from anywhere in the app, press ⌘⇧A.
 
 ### Work with tasks
 
-- Click a task to open it on the right. There you can change its date, repeat and priority, write a description, add subtasks, and pin notes to it.
+- Click a task to open it on the right. There you can change its date, repeat and priority, write a description, add subtasks, and pin notes to it. Under the calendar in its date you can give it a time, or a time span.
+- To push a deadline back, click the clock-and-calendar button next to its date, or right-click the task and choose **Extend deadline**: by a day, three days, a week, two weeks, a month, or to a date you pick. The task remembers how many times it was extended and its first date, and its panel says so.
 - Subtasks are tasks too. Click one to open it, with its own date and its own subtasks. The link at the top takes you back to the task it belongs to.
 - Click **Pin a note** to attach a paper, idea, topic or project note from your vault. Click a pinned note to open it. A pinned project has **Open**, which opens the project, and a pinned paper has **Read**.
 - Right-click a task to set its date or priority, move it, make it a subtask of another, turn it into a project, or delete it.
@@ -243,7 +251,7 @@ Switch between **List** and **Board** at the top. On the board, each section is 
 ### Views across all your lists
 
 - **Today**, **Tomorrow** and **Next 7 days** show what is due in every list.
-- **Calendar** shows dated tasks, milestones, sections and deadlines by month or week. Drag something to another day to change its date. Click a day to see everything on it and add a task. **Export to calendar** saves your dates as a file that Apple Calendar, Google Calendar or Outlook can open.
+- **Calendar** shows dated tasks, milestones, sections and deadlines by month or week. Drag something to another day to change its date. Click a day to see everything on it and add a task. The week shows each day by the hour: things without a time on top, timed ones at their time. Drag a task to an hour to give it that time. **Export to calendar** saves your dates as a file that Apple Calendar, Google Calendar or Outlook can open; timed tasks come in at their time.
 - **Eisenhower matrix** puts open tasks in four boxes: urgent and important, important but not urgent, urgent but not important, and neither. By default a task is important if its priority is high or highest, and urgent if it's due within four days or overdue. Change both in **Settings → Planner**. Drag a task to another box to change its priority or date. To keep a task and its subtasks out of the matrix, such as a far-off goal, right-click it and choose **Leave out of the matrix**, or click the grid button in its panel.
 - **Overview** shows each list and project as a card with its sections and what comes next. Click a card's name to open that list.
 - **All tasks** lists everything open, and **Completed** what you've finished.
@@ -259,6 +267,8 @@ Open **Reading** in the Planner's sidebar to keep up your reading.
 - **Up next** is everything still to read, from every list. Drag papers to put them in the order you'll read them.
 - Drag a paper to another group to change its status: **On hold** for one you've set aside, **To re-read** for one to go back to, **Finished lately** once read.
 - **Finished lately** shows what you've read in the last two weeks.
+- To add a paper a paper cites, select its reference and choose **Add to read**. Write why you want to read it and pick the list. The title is taken from the reference, or from its DOI if it has one.
+- A paper's note shows under it in the list. Right-click a paper and choose **Why read it…** to write or change it.
 - Add a paper by its title, DOI or a link, or with **Add from Zotero**. Papers added here are general reading; a project's papers go in its own **Reading** tab. You can also right-click a paper in the Library or the vault and choose **Add to reading list**.
 - The circle next to a paper shows how far you are. Click it to change the status. Hover a paper and click **Read by** to give it a date.
 

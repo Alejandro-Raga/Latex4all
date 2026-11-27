@@ -23,6 +23,26 @@ tag.
 
 ### Added
 
+- Planner: tasks can have a time, or a time span, for meetings. Set it
+  under the calendar in a task's date, or type it ("Meeting with Joan
+  friday 10:00-11:30", "3pm", "a las 12"). The calendar's week shows the
+  day by the hour: drag a task to an hour to move it there. Timed tasks
+  come first in Today and export to your calendar app at their time.
+- Planner: extend a deadline instead of just changing it (+1 day, 3 days,
+  1 week, 2 weeks, 1 month, or a date), from a task's right-click menu or
+  its panel. The task remembers how many times and its first date.
+- Reading: select a reference in a paper and choose Add to read to put the
+  cited paper on a reading list, with a line on why you want to read it.
+  Its title comes from the citation, or from its DOI. A paper's note shows
+  under it in the list; right-click to write or change it.
+- Library: papers show how many pages they have.
+- Vault: links between a paper and a note are thicker the more passages of
+  the paper the note quotes, and linked notes are listed by it, with the
+  count, so the papers an idea draws on most come first.
+- Vault: unlink two notes from the right-click menu of a linked note (in
+  the list or on the map). Links written in a sentence stay as plain words.
+- Vault: a Tree view of a note's links, the note on top and the notes it's
+  linked with below it, level by level.
 - Linked devices: projects arrive with their files and tasks, and their own
   names, without opening them first, and keep syncing in the background. Project cards say "Shared" for projects shared with people
   and "Synced" for those on your devices, with how the last sync went;
