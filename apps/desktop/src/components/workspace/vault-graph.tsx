@@ -38,11 +38,16 @@ export interface GraphNodeInput {
   centre?: boolean;
   /** Steps away from the centre; farther rings are drawn fainter. */
   ring?: number;
+  /** A fixed place (the tree): drawn there, not moved by the forces. */
+  x?: number;
+  y?: number;
 }
 
 export interface GraphLinkInput {
   source: string;
   target: string;
+  /** Passages quoted between the two: the more, the heavier the line. */
+  weight?: number;
 }
 
 interface GNode extends SimulationNodeDatum {
@@ -56,7 +61,15 @@ interface GNode extends SimulationNodeDatum {
   y: number;
 }
 
-type GLink = SimulationLinkDatum<GNode> & { source: GNode; target: GNode };
+type GLink = SimulationLinkDatum<GNode> & {
+  source: GNode;
+  target: GNode;
+  weight: number;
+};
+
+/** A link's thickness on screen for its passages: 1, up to about 4.5. */
+export const linkWidth = (weight: number) =>
+  1 + Math.min(3.5, Math.log2(1 + Math.max(0, weight)) * 1.2);
 
 /**
  * The forces that shape the map.
@@ -227,9 +240,10 @@ export function VaultGraph({
   height: number;
   /**
    * "radial" for a note's neighbourhood: the note in the middle, each step
-   * out on a ring around it. "force" for a whole network.
+   * out on a ring around it. "force" for a whole network. "tree": where
+   * each node's `x` and `y` put it (a hierarchy, top-down).
    */
-  layout?: "radial" | "force";
+  layout?: "radial" | "force" | "tree";
   /** Ids to bring forward (e.g. search matches); others dim. */
   highlight?: Set<string> | null;
   onOpen: (id: string) => void;
@@ -291,8 +305,9 @@ export function VaultGraph({
         const on = lit ? lit.has(l.source.id) && lit.has(l.target.id) : true;
         const touchesHover =
           hover && (l.source.id === hover || l.target.id === hover);
-        ctx.strokeStyle = `rgba(${colors.link},${touchesHover ? 0.9 : on ? 0.35 : 0.07})`;
-        ctx.lineWidth = (touchesHover ? 1.6 : 1) / t.k;
+        const heavy = l.weight > 0;
+        ctx.strokeStyle = `rgba(${colors.link},${touchesHover ? 0.9 : on ? (heavy ? 0.55 : 0.35) : 0.07})`;
+        ctx.lineWidth = (linkWidth(l.weight) * (touchesHover ? 1.6 : 1)) / t.k;
         ctx.beginPath();
         ctx.moveTo(l.source.x, l.source.y);
         ctx.lineTo(l.target.x, l.target.y);
@@ -480,6 +495,13 @@ export function VaultGraph({
           n.color = next.color;
         }
       }
+      // Passages quoted since: the lines' weights, without a new layout.
+      const weights = new Map(
+        linkInput.map((l) => [`${l.source}\u0002${l.target}`, l.weight ?? 0]),
+      );
+      for (const l of linksRef.current) {
+        l.weight = weights.get(`${l.source.id}\u0002${l.target.id}`) ?? 0;
+      }
       redraw();
       return;
     }
@@ -517,7 +539,11 @@ export function VaultGraph({
     });
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const links = linkInput
-      .map((l) => ({ source: byId.get(l.source), target: byId.get(l.target) }))
+      .map((l) => ({
+        source: byId.get(l.source),
+        target: byId.get(l.target),
+        weight: l.weight ?? 0,
+      }))
       .filter((l): l is GLink => Boolean(l.source && l.target));
     const neighbours = new Map<string, Set<string>>();
     for (const l of links) {
@@ -532,6 +558,20 @@ export function VaultGraph({
     fittedRef.current = false;
 
     simRef.current?.stop();
+    // A tree stays where it's laid out: no forces, framed at once.
+    if (layout === "tree") {
+      const placed = new Map(nodeInput.map((n) => [n.id, n]));
+      for (const n of nodes) {
+        n.x = placed.get(n.id)?.x ?? 0;
+        n.y = placed.get(n.id)?.y ?? 0;
+        n.fx = n.x;
+        n.fy = n.y;
+      }
+      simRef.current = null;
+      fittedRef.current = true;
+      fit();
+      return;
+    }
     let ticks = 0;
     const forces = graphLayout(layout, nodes, links, degree);
     const sim = forceSimulation<GNode, GLink>(nodes)

@@ -94,3 +94,68 @@ export function labelAlpha(k: number, fitK = 1, crowded = false): number {
   if (!crowded) return clamp((k - 0.7) / 0.5);
   return clamp((k / fitK - 1.5) / 0.6);
 }
+
+export interface TreeNode {
+  id: string;
+  depth: number;
+  parent: string | null;
+  x: number;
+  y: number;
+}
+
+/**
+ * A note's links as a tree, top-down: the note on top, the notes one link
+ * away below it, the next ones below those, each under the note that
+ * reached it first. Leaves sit side by side `gap` apart; a note centres
+ * over its own; each level is `rowGap` below the last.
+ */
+export function treeLayout(
+  root: string,
+  neighbours: (id: string) => string[],
+  maxDepth: number,
+  gap = 130,
+  rowGap = 90,
+): TreeNode[] {
+  const parent = new Map<string, string | null>([[root, null]]);
+  const depth = new Map<string, number>([[root, 0]]);
+  const children = new Map<string, string[]>([[root, []]]);
+  let frontier = [root];
+  for (let d = 1; d <= maxDepth && frontier.length > 0; d++) {
+    const next: string[] = [];
+    for (const id of frontier) {
+      for (const other of neighbours(id)) {
+        if (parent.has(other)) continue;
+        parent.set(other, id);
+        depth.set(other, d);
+        children.set(other, []);
+        children.get(id)?.push(other);
+        next.push(other);
+      }
+    }
+    frontier = next;
+  }
+  // Leaves left to right; each parent over the middle of its children.
+  const x = new Map<string, number>();
+  let leaf = 0;
+  const place = (id: string): number => {
+    const kids = children.get(id) ?? [];
+    if (kids.length === 0) {
+      x.set(id, leaf * gap);
+      leaf++;
+      return x.get(id) as number;
+    }
+    const xs = kids.map(place);
+    const mid = (xs[0] + xs[xs.length - 1]) / 2;
+    x.set(id, mid);
+    return mid;
+  };
+  place(root);
+  const centre = x.get(root) ?? 0;
+  return [...parent.keys()].map((id) => ({
+    id,
+    depth: depth.get(id) ?? 0,
+    parent: parent.get(id) ?? null,
+    x: (x.get(id) ?? 0) - centre,
+    y: (depth.get(id) ?? 0) * rowGap,
+  }));
+}

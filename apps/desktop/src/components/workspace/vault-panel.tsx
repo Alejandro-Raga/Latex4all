@@ -32,6 +32,7 @@ import {
   SearchIcon,
   ServerIcon,
   SettingsIcon,
+  UnlinkIcon,
   UnplugIcon,
   XIcon,
 } from "lucide-react";
@@ -58,6 +59,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { addCitekeysToVault } from "./citation-check";
@@ -75,7 +77,8 @@ import { ConnectionPills } from "./connection-pills";
 import { groupColor } from "@/lib/vault/group-colors";
 
 export { groupColor };
-import { NoteContextMenu, NoteMenuItems } from "./topic-menu";
+import { NoteContextMenu, NoteMenuItems, unlink } from "./topic-menu";
+import { treeLayout } from "@/lib/vault/graph-view";
 import { kindFolder } from "@/lib/vault/kind-folders";
 import { kindFromTemplate } from "@/lib/vault/new-note";
 import { newGroupNote } from "@/lib/vault/add-passage";
@@ -104,6 +107,7 @@ import {
   findNote,
   neighbourhood,
   PAPERS_GROUP,
+  passagesBetween,
   type NoteKind,
   type VaultIndex,
   type VaultNote,
@@ -1707,7 +1711,10 @@ export function graphFor(index: VaultIndex, name: string, scope: GraphScope) {
   const links: GraphLinkInput[] = [];
   for (const n of members) {
     for (const target of n.outgoing) {
-      if (names.has(target)) links.push({ source: n.name, target });
+      if (!names.has(target)) continue;
+      const other = findNote(index, target);
+      const weight = other ? passagesBetween(n, other) : 0;
+      links.push({ source: n.name, target, ...(weight ? { weight } : {}) });
     }
   }
   // The groups on the map, for its legend and filters.
@@ -1720,9 +1727,62 @@ export function graphFor(index: VaultIndex, name: string, scope: GraphScope) {
   return { nodes, links, groupOf, groups };
 }
 
+/**
+ * The note's links as a hierarchy: the note on top, the notes it's linked
+ * with below, theirs below those, `depth` levels down.
+ */
+export function treeFor(index: VaultIndex, name: string, depth: number) {
+  const centre = findNote(index, name);
+  if (!centre)
+    return { nodes: [], links: [], groupOf: new Map<string, string>() };
+  const order = (a: VaultNote, b: VaultNote) =>
+    a.group.localeCompare(b.group) || a.title.localeCompare(b.title);
+  const neighbours = (id: string) => {
+    const n = findNote(index, id);
+    if (!n) return [];
+    return [...new Set([...n.outgoing, ...n.incoming])]
+      .map((o) => findNote(index, o))
+      .filter((o): o is VaultNote => Boolean(o))
+      .sort(order)
+      .map((o) => o.name);
+  };
+  const tree = treeLayout(centre.name, neighbours, depth);
+  const nodes: GraphNodeInput[] = tree.flatMap((t) => {
+    const n = findNote(index, t.id);
+    return n
+      ? [
+          {
+            id: n.name,
+            label: n.kind === "paper" ? n.name : n.title,
+            color: noteColor(n),
+            centre: t.depth === 0,
+            ring: t.depth,
+            x: t.x,
+            y: t.y,
+          },
+        ]
+      : [];
+  });
+  const links: GraphLinkInput[] = tree.flatMap((t) => {
+    if (!t.parent) return [];
+    const a = findNote(index, t.parent);
+    const b = findNote(index, t.id);
+    const weight = a && b ? passagesBetween(a, b) : 0;
+    return [{ source: t.parent, target: t.id, ...(weight ? { weight } : {}) }];
+  });
+  const groupOf = new Map(
+    tree.map((t) => [t.id, findNote(index, t.id)?.group ?? ""]),
+  );
+  return { nodes, links, groupOf };
+}
+
 /** The map without the groups switched off (the note itself always stays). */
 export function filterGraph(
-  graph: ReturnType<typeof graphFor>,
+  graph: {
+    nodes: GraphNodeInput[];
+    links: GraphLinkInput[];
+    groupOf: Map<string, string>;
+  },
   hidden: Set<string>,
 ): { nodes: GraphNodeInput[]; links: GraphLinkInput[] } {
   if (hidden.size === 0) return graph;
@@ -1906,6 +1966,8 @@ function Connections({
   onOpen: (name: string) => void;
 }) {
   const [scope, setScope] = useState<GraphScope>(1);
+  // A map of links, or the same as a hierarchy from this note down.
+  const [shape, setShape] = useState<"map" | "tree">("map");
   const [query, setQuery] = useState("");
   const wide = useDockSection()?.wide ?? false;
   const allBoth = note.outgoing.filter((n) => note.incoming.includes(n));
@@ -1916,8 +1978,15 @@ function Connections({
   const [linkRow, setLinkRow] = useState<FilterRow>(EMPTY_ROW);
   const [linkFilters, setLinkFilters] = useState(false);
   const linkFiltering = linkQuery.trim() !== "" || rowActive(linkRow);
+  // Passages quoted between this note and each linked one: the papers it
+  // draws on most come first, and say how much.
+  const passages = (name: string) => {
+    const other = findNote(index, name);
+    return other ? passagesBetween(note, other) : 0;
+  };
   const narrow = (names: string[]) => {
-    if (!linkFiltering && linkRow.sort === "relevance") return names;
+    if (!linkFiltering && linkRow.sort === "relevance")
+      return [...names].sort((a, b) => passages(b) - passages(a));
     const notes = names
       .map((n) => findNote(index, n))
       .filter((n): n is VaultNote => Boolean(n));
@@ -1937,9 +2006,16 @@ function Connections({
     () => graphFor(index, note.name, scope),
     [index, note.name, scope],
   );
+  const tree = useMemo(
+    () =>
+      shape === "tree"
+        ? treeFor(index, note.name, scope === "all" ? 6 : scope)
+        : null,
+    [index, note.name, scope, shape],
+  );
   const graph = useMemo(
-    () => filterGraph(fullGraph, hidden),
-    [fullGraph, hidden],
+    () => filterGraph(tree ?? fullGraph, hidden),
+    [tree, fullGraph, hidden],
   );
   // The note a right-click on the map landed on, for its menu.
   const [menuNote, setMenuNote] = useState<string | null>(null);
@@ -1990,6 +2066,33 @@ function Connections({
             {label}
           </button>
         ))}
+        <span className="mx-1 h-3 w-px bg-border" aria-hidden />
+        {(
+          [
+            ["map", "Map"],
+            ["tree", "Tree"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setShape(value)}
+            aria-pressed={shape === value}
+            title={
+              value === "tree"
+                ? "This note on top, the notes it's linked with below, level by level"
+                : "Linked notes around this one"
+            }
+            className={cn(
+              "rounded px-1.5 py-0.5 text-[11px] transition-colors",
+              shape === value
+                ? "bg-muted font-medium"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
         {(scope !== 1 || wide) && (
           <Input
             value={query}
@@ -2008,8 +2111,16 @@ function Connections({
                 onNodeMenu={setMenuNote}
                 nodes={graph.nodes}
                 links={graph.links}
-                height={wide ? 460 : scope === 1 ? 200 : 280}
-                layout={scope === "all" ? "force" : "radial"}
+                height={
+                  wide ? 460 : shape === "tree" ? 300 : scope === 1 ? 200 : 280
+                }
+                layout={
+                  shape === "tree"
+                    ? "tree"
+                    : scope === "all"
+                      ? "force"
+                      : "radial"
+                }
                 onSaveImage={saveMapImage(
                   scope === "all" ? "Vault" : note.name,
                 )}
@@ -2020,7 +2131,22 @@ function Connections({
           </ContextMenuTrigger>
           <ContextMenuContent className="w-52">
             {menuNote ? (
-              <NoteMenuItems noteName={menuNote} />
+              <>
+                <NoteMenuItems noteName={menuNote} />
+                {menuNote !== note.name &&
+                  (note.outgoing.includes(menuNote) ||
+                    note.incoming.includes(menuNote)) && (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onClick={() => void unlink(note.name, menuNote)}
+                      >
+                        <UnlinkIcon className="size-3.5" />
+                        Unlink from this note
+                      </ContextMenuItem>
+                    </>
+                  )}
+              </>
             ) : (
               <ContextMenuItem disabled>Right-click a note</ContextMenuItem>
             )}
@@ -2071,18 +2197,29 @@ function Connections({
           )}
         </div>
       )}
-      <LinkGroup title="Both ways" names={both} index={index} onOpen={onOpen} />
+      <LinkGroup
+        title="Both ways"
+        names={both}
+        index={index}
+        onOpen={onOpen}
+        from={note.name}
+        weightOf={passages}
+      />
       <LinkGroup
         title="Links to"
         names={linksTo}
         index={index}
         onOpen={onOpen}
+        from={note.name}
+        weightOf={passages}
       />
       <LinkGroup
         title="Linked from"
         names={linkedFrom}
         index={index}
         onOpen={onOpen}
+        from={note.name}
+        weightOf={passages}
       />
     </div>
   );
@@ -2093,11 +2230,17 @@ function LinkGroup({
   names,
   index,
   onOpen,
+  from,
+  weightOf,
 }: {
   title: string;
   names: string[];
   index: VaultIndex;
   onOpen: (name: string) => void;
+  /** The note these are linked with, to unlink one from it. */
+  from?: string;
+  /** Passages quoted between it and each one. */
+  weightOf?: (name: string) => number;
 }) {
   if (names.length === 0) return null;
   return (
@@ -2107,8 +2250,9 @@ function LinkGroup({
       </p>
       {names.map((name) => {
         const n = findNote(index, name);
+        const weight = weightOf?.(name) ?? 0;
         return (
-          <NoteContextMenu key={name} noteName={name}>
+          <NoteContextMenu key={name} noteName={name} unlinkFrom={from}>
             <button
               type="button"
               onClick={() => onOpen(name)}
@@ -2121,6 +2265,15 @@ function LinkGroup({
               <span className="min-w-0 flex-1 truncate">
                 {n?.title ?? name}
               </span>
+              {weight > 0 && (
+                <span
+                  className="flex shrink-0 items-center gap-0.5 text-muted-foreground tabular-nums"
+                  title={`${weight} ${weight === 1 ? "passage" : "passages"} quoted between them`}
+                >
+                  <QuoteIcon className="size-3" />
+                  {weight}
+                </span>
+              )}
               {n?.kind === "paper" && (
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   {noteSubtitle(n)}

@@ -316,6 +316,27 @@ export function buildVaultIndex(
   return { notes, list };
 }
 
+/**
+ * Passages quoted between two notes: links from one to a highlight's block
+ * in the other (`[[Paper#^key|…]]`), counted both ways. How much an idea or
+ * topic draws on a paper.
+ */
+export function passagesBetween(a: VaultNote, b: VaultNote): number {
+  const count = (from: VaultNote, to: VaultNote) => {
+    const name = to.name.toLowerCase();
+    let n = 0;
+    for (const l of from.links) {
+      if (
+        l.anchor?.startsWith("^") &&
+        noteName(l.target).toLowerCase() === name
+      )
+        n++;
+    }
+    return n;
+  };
+  return count(a, b) + count(b, a);
+}
+
 export function findNote(
   index: VaultIndex,
   name: string,

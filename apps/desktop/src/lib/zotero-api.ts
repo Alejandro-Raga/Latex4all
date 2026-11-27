@@ -793,6 +793,36 @@ export async function addZoteroTag(
   });
 }
 
+/** Takes a tag off a Zotero item, keeping its others (any case matches). */
+export async function removeZoteroTag(
+  apiKey: string,
+  userID: string,
+  itemKey: string,
+  tag: string,
+): Promise<void> {
+  await withZoteroSource(async (source) => {
+    const current = await zoteroFetch(
+      apiKey,
+      `/users/${userID}/items/${itemKey}`,
+      undefined,
+      source,
+    );
+    const item = (await current.json()) as {
+      version: number;
+      data: { tags?: { tag: string; type?: number }[] };
+    };
+    const tags = item.data.tags ?? [];
+    const kept = tags.filter((t) => t.tag.toLowerCase() !== tag.toLowerCase());
+    if (kept.length === tags.length) return;
+    await zoteroWrite(apiKey, `/users/${userID}/items/${itemKey}`, {
+      method: "PATCH",
+      source,
+      headers: { "If-Unmodified-Since-Version": String(item.version) },
+      body: JSON.stringify({ tags: kept }),
+    });
+  });
+}
+
 /** The item's current version, for a write that mustn't undo another's. */
 async function itemVersion(
   apiKey: string,

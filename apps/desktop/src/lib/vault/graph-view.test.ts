@@ -61,3 +61,38 @@ describe("graph view maths", () => {
     expect(labelAlpha(1.3 * 2.2, 1.3, true)).toBe(1);
   });
 });
+
+describe("treeLayout", () => {
+  it("puts the note on top and its links below, each under who reached it", async () => {
+    const { treeLayout } = await import("./graph-view");
+    const links: Record<string, string[]> = {
+      topic: ["a", "b"],
+      a: ["topic", "a1", "a2", "b"],
+      b: ["topic", "a", "b1"],
+      a1: ["a"],
+      a2: ["a"],
+      b1: ["b"],
+    };
+    const tree = treeLayout("topic", (id) => links[id] ?? [], 2, 100, 50);
+    const at = Object.fromEntries(tree.map((n) => [n.id, n]));
+    expect(at.topic).toMatchObject({ depth: 0, parent: null, x: 0, y: 0 });
+    expect(at.a).toMatchObject({ depth: 1, parent: "topic", y: 50 });
+    expect(at.b).toMatchObject({ depth: 1, parent: "topic" });
+    expect(at.a1).toMatchObject({ depth: 2, parent: "a", y: 100 });
+    expect(at.b1).toMatchObject({ depth: 2, parent: "b" });
+    // Leaves a1, a2, b1 in a row; a over a1–a2, b over b1, topic between.
+    expect(at.a2.x - at.a1.x).toBe(100);
+    expect(at.a.x).toBe((at.a1.x + at.a2.x) / 2);
+    expect(at.b.x).toBe(at.b1.x);
+  });
+
+  it("stops at the depth asked", async () => {
+    const { treeLayout } = await import("./graph-view");
+    const tree = treeLayout(
+      "a",
+      (id) => (id === "a" ? ["b"] : id === "b" ? ["c"] : []),
+      1,
+    );
+    expect(tree.map((n) => n.id)).toEqual(["a", "b"]);
+  });
+});

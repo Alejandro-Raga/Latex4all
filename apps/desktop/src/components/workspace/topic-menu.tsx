@@ -8,11 +8,13 @@ import {
   PlusIcon,
   ShapesIcon,
   Trash2Icon,
+  UnlinkIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { useQuickTask } from "@/components/planner/quick-task";
 import { useRenameNote } from "./rename-note";
+import { disconnectNotes } from "@/lib/vault/disconnect-notes";
 import { AddToReadingMenu } from "@/components/planner/reading-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -292,18 +294,57 @@ export function NoteMenuItems({ noteName }: { noteName: string }) {
 export function NoteContextMenu({
   noteName,
   children,
+  unlinkFrom,
 }: {
   noteName: string;
   children: React.ReactElement;
+  /** The note it's listed as linked with: offers to unlink the two. */
+  unlinkFrom?: string;
 }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-52">
         <NoteMenuItems noteName={noteName} />
+        {unlinkFrom && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => void unlink(unlinkFrom, noteName)}>
+              <UnlinkIcon className="size-3.5" />
+              Unlink
+            </ContextMenuItem>
+          </>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   );
+}
+
+/** Unlinks two notes, after asking; says if quoted passages still link them. */
+export async function unlink(from: string, other: string) {
+  const index = useVaultStore.getState().index;
+  const title = (n: string) => (index && findNote(index, n)?.title) || n;
+  if (
+    !window.confirm(
+      `Unlink “${title(other)}” from “${title(from)}”? Links written in a sentence stay as plain words.`,
+    )
+  )
+    return;
+  const id = toast.loading("Unlinking…");
+  try {
+    const passages = await disconnectNotes(from, other);
+    toast.success(
+      passages
+        ? `Unlinked. ${passages} quoted ${passages === 1 ? "passage still links" : "passages still link"} them; delete ${passages === 1 ? "it" : "them"} in the note to unlink fully.`
+        : "Unlinked",
+      { id },
+    );
+  } catch (err) {
+    toast.error(
+      `Couldn't unlink them: ${err instanceof Error ? err.message : String(err)}`,
+      { id },
+    );
+  }
 }
 
 /** A paper's first author and year, as the vault lists show them. */
