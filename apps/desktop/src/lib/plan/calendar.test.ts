@@ -93,3 +93,53 @@ describe("calendar", () => {
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(3);
   });
 });
+
+describe("timed tasks on the calendar", () => {
+  it("export as events at their time, an hour long without an end", async () => {
+    const { toIcs } = await import("./calendar");
+    const base = {
+      kind: "task" as const,
+      date: "2026-12-09",
+      title: "Meeting Discern",
+      done: false,
+      listKey: "inbox",
+      listName: "Inbox",
+    };
+    const ics = toIcs(
+      [
+        { ...base, time: "12:00-13:30" },
+        { ...base, title: "Call", time: "23:30" },
+        { ...base, title: "All day" },
+      ],
+      new Date(Date.UTC(2026, 10, 27)),
+    );
+    expect(ics).toContain("DTSTART:20261209T120000\r\nDTEND:20261209T133000");
+    expect(ics).toContain("DTSTART:20261209T233000\r\nDTEND:20261209T235900");
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261209");
+  });
+
+  it("lays out overlapping meetings side by side", async () => {
+    const { layOutDay } = await import("./calendar");
+    const out = layOutDay([
+      { id: "a", time: "10:00-11:00" },
+      { id: "b", time: "10:30" },
+      { id: "c", time: "12:00-12:15" },
+      { id: "d" },
+    ]);
+    const by = Object.fromEntries(out.map((o) => [o.entry.id, o]));
+    expect(by.a).toMatchObject({ top: 600, length: 60, column: 0, columns: 2 });
+    expect(by.b).toMatchObject({ top: 630, length: 60, column: 1, columns: 2 });
+    expect(by.c).toMatchObject({ top: 720, length: 30, column: 0, columns: 1 });
+    expect(by.d).toBeUndefined();
+  });
+});
+
+describe("dropping a task on an hour", () => {
+  it("starts it then, keeping how long it lasts", async () => {
+    const { timeAt } = await import("./calendar");
+    expect(timeAt(9)).toBe("09:00");
+    expect(timeAt(9, "14:30")).toBe("09:00");
+    expect(timeAt(9, "14:30-16:00")).toBe("09:00-10:30");
+    expect(timeAt(23, "10:00-12:00")).toBe("23:00-23:59");
+  });
+});

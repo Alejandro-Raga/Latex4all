@@ -3,7 +3,7 @@
  * deadlines), a month or a week at a time. Things drag from day to day; a
  * day picked shows all it holds and takes new tasks.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpenIcon,
   CalendarArrowUpIcon,
@@ -19,8 +19,10 @@ import { useDraggable } from "@dnd-kit/core";
 import {
   type CalendarEntry,
   calendarEntries,
+  layOutDay,
   monthDays,
   shiftMonth,
+  timeAt,
   toIcs,
   weekDays,
 } from "@/lib/plan/calendar";
@@ -29,6 +31,8 @@ import {
   addTask,
   parsePlan,
   type TaskRef,
+  taskAt,
+  timeParts,
   today,
   toggleTask,
   updateTask,
@@ -61,11 +65,14 @@ function Chip({
   entry,
   lists,
   wide,
+  block,
 }: {
   entry: CalendarEntry;
   lists: PlanList[];
   /** In the day's list: all of it, not a chip. */
   wide?: boolean;
+  /** In the week's hours: a block as long as it lasts. */
+  block?: boolean;
 }) {
   const list = listOf(lists, entry.listKey);
   const movable = entry.kind !== "deadline" && !!entry.ref && !!list;
@@ -94,18 +101,28 @@ function Chip({
       ref={draggable.setNodeRef}
       {...draggable.listeners}
       {...draggable.attributes}
-      title={`${entry.title.replace(/\s#\S+/g, "")} · ${entry.listName}`}
+      title={`${entry.time ? `${entry.time.replace("-", "–")} ` : ""}${entry.title.replace(/\s#\S+/g, "")} · ${entry.listName}`}
       className={cn(
         "flex min-w-0 items-center gap-1.5 rounded-md",
-        wide
-          ? "px-2 py-1.5 hover:bg-muted/70"
-          : "px-1 py-0.5 text-[11px] hover:bg-muted",
+        block
+          ? "h-full items-start overflow-hidden border-l-2 px-1.5 py-0.5 text-[11px]"
+          : wide
+            ? "px-2 py-1.5 hover:bg-muted/70"
+            : "px-1 py-0.5 text-[11px] hover:bg-muted",
         entry.done && "opacity-50",
         draggable.isDragging && "opacity-30",
         drag && "cursor-grab",
       )}
+      style={
+        block
+          ? {
+              borderLeftColor: color,
+              backgroundColor: `color-mix(in srgb, ${color} 16%, var(--background))`,
+            }
+          : undefined
+      }
     >
-      {entry.kind === "deadline" ? (
+      {block ? null : entry.kind === "deadline" ? (
         <FlagIcon className="size-3 shrink-0 text-destructive" />
       ) : entry.kind === "reading" ? (
         <BookOpenIcon
@@ -126,14 +143,25 @@ function Chip({
           style={{ backgroundColor: color }}
         />
       )}
+      {entry.time && !block && (
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          {timeParts(entry.time).start}
+        </span>
+      )}
       <span
         className={cn(
-          "min-w-0 flex-1 truncate",
+          "min-w-0 flex-1",
+          block ? "leading-tight" : "truncate",
           wide && "text-sm",
           entry.done && "line-through",
           entry.kind === "deadline" && "font-medium",
         )}
       >
+        {block && entry.time && (
+          <span className="block text-[10px] text-muted-foreground tabular-nums">
+            {entry.time.replace("-", "–")}
+          </span>
+        )}
         <TitleText title={entry.title} />
       </span>
       {wide && (
@@ -210,6 +238,174 @@ function Day({
   );
 }
 
+/** An hour's height in the week's grid, in pixels. */
+const HOUR_PX = 44;
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const clock = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+/** An hour of a day in the week: a task dropped here starts then. */
+function HourCell({ day, hour }: { day: string; hour: number }) {
+  const drop = useDropArea(`hour:${day}:${hour}`, {
+    accepts: "tasks",
+    onDrop: (d) => {
+      const ref: TaskRef = d.ref;
+      void editPlan(d.list, (p) =>
+        updateTask(p, ref, {
+          due: day,
+          time: timeAt(hour, taskAt(p, ref)?.time),
+        }),
+      );
+    },
+  });
+  return (
+    <div
+      ref={drop.ref}
+      className={cn("border-border/60 border-b", drop.over && "bg-primary/10")}
+      style={{ height: HOUR_PX }}
+    />
+  );
+}
+
+/** A day's column of hours, its timed things placed at their times. */
+function HourColumn({
+  day,
+  entries,
+  lists,
+  selected,
+  onSelect,
+}: {
+  day: string;
+  entries: CalendarEntry[];
+  lists: PlanList[];
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const placed = layOutDay(entries);
+  const isToday = daysUntil(day) === 0;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!isToday) return;
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, [isToday]);
+  return (
+    <div
+      onClick={onSelect}
+      className={cn(
+        "relative border-border border-r",
+        selected && "bg-accent/30",
+      )}
+    >
+      {HOURS.map((h) => (
+        <HourCell key={h} day={day} hour={h} />
+      ))}
+      {placed.map(({ entry, top, length, column, columns }) => (
+        <div
+          key={`${entry.listKey}-${entry.ref?.section}-${entry.ref?.item}-${(entry.ref?.path ?? []).join(".")}-${entry.title}`}
+          className="absolute px-px"
+          style={{
+            top: (top / 60) * HOUR_PX,
+            height: (length / 60) * HOUR_PX - 1,
+            left: `${(column / columns) * 100}%`,
+            width: `${100 / columns}%`,
+          }}
+        >
+          <Chip entry={entry} lists={lists} block />
+        </div>
+      ))}
+      {isToday && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 z-10 h-px bg-destructive"
+          style={{
+            top: ((now.getHours() * 60 + now.getMinutes()) / 60) * HOUR_PX,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A week by the hour: each day's untimed things on top, the timed ones in
+ * the hours below (from 7:00, scrolling for the rest of the day).
+ */
+function WeekGrid({
+  days,
+  byDay,
+  lists,
+  picked,
+  onSelect,
+}: {
+  days: string[];
+  byDay: Map<string, CalendarEntry[]>;
+  lists: PlanList[];
+  picked: string;
+  onSelect: (day: string) => void;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 7 * HOUR_PX;
+  }, []);
+  const cols = "grid grid-cols-[3rem_repeat(7,minmax(0,1fr))]";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className={cn(cols, "border-border border-y")}>
+        <span />
+        {days.map((day, i) => (
+          <span
+            key={day}
+            className="px-2 py-1 text-right text-[11px] text-muted-foreground uppercase"
+          >
+            {WEEKDAYS[i]}
+          </span>
+        ))}
+      </div>
+      <div className={cn(cols, "max-h-[40%] shrink-0 overflow-y-auto")}>
+        <span className="border-border border-b px-1 pt-1 text-right text-[10px] text-muted-foreground">
+          All day
+        </span>
+        {days.map((day) => (
+          <Day
+            key={day}
+            day={day}
+            entries={(byDay.get(day) ?? []).filter((e) => !e.time)}
+            lists={lists}
+            inMonth
+            selected={day === picked}
+            onSelect={() => onSelect(day)}
+          />
+        ))}
+      </div>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn(cols, "border-border border-t")}>
+          <div className="relative">
+            {HOURS.map((h) => (
+              <span
+                key={h}
+                className="block pr-1.5 text-right text-[10px] text-muted-foreground tabular-nums"
+                style={{ height: HOUR_PX }}
+              >
+                {h === 0 ? "" : clock(h)}
+              </span>
+            ))}
+          </div>
+          {days.map((day) => (
+            <HourColumn
+              key={day}
+              day={day}
+              entries={(byDay.get(day) ?? []).filter((e) => !!e.time)}
+              lists={lists}
+              selected={day === picked}
+              onSelect={() => onSelect(day)}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const DAY_ORDER: Record<CalendarEntry["kind"], number> = {
   deadline: 0,
   milestone: 1,
@@ -248,6 +444,7 @@ export function CalendarView({ lists }: { lists: PlanList[] }) {
       list.sort(
         (a, b) =>
           DAY_ORDER[a.kind] - DAY_ORDER[b.kind] ||
+          (a.time ?? "99").localeCompare(b.time ?? "99") ||
           Number(a.done) - Number(b.done),
       );
     }
@@ -355,35 +552,41 @@ export function CalendarView({ lists }: { lists: PlanList[] }) {
             Export to calendar
           </button>
         </div>
-        <div className="grid grid-cols-7 border-border border-y px-px">
-          {WEEKDAYS.map((d) => (
-            <span
-              key={d}
-              className="px-2 py-1 text-right text-[11px] text-muted-foreground uppercase"
-            >
-              {d}
-            </span>
-          ))}
-        </div>
-        <div
-          className={cn(
-            "grid min-h-0 flex-1 grid-cols-7 border-border border-l",
-            span === "month" ? "grid-rows-6" : "grid-rows-1",
-          )}
-        >
-          {days.map((day) => (
-            <Day
-              key={day}
-              day={day}
-              entries={byDay.get(day) ?? []}
-              lists={lists}
-              inMonth={span === "week" || Number(day.slice(5, 7)) === m}
-              selected={day === picked}
-              tall={span === "week"}
-              onSelect={() => setPicked(day)}
-            />
-          ))}
-        </div>
+        {span === "week" ? (
+          <WeekGrid
+            days={days}
+            byDay={byDay}
+            lists={lists}
+            picked={picked}
+            onSelect={setPicked}
+          />
+        ) : (
+          <>
+            <div className="grid grid-cols-7 border-border border-y px-px">
+              {WEEKDAYS.map((d) => (
+                <span
+                  key={d}
+                  className="px-2 py-1 text-right text-[11px] text-muted-foreground uppercase"
+                >
+                  {d}
+                </span>
+              ))}
+            </div>
+            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 border-border border-l">
+              {days.map((day) => (
+                <Day
+                  key={day}
+                  day={day}
+                  entries={byDay.get(day) ?? []}
+                  lists={lists}
+                  inMonth={Number(day.slice(5, 7)) === m}
+                  selected={day === picked}
+                  onSelect={() => setPicked(day)}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </div>
       <aside className="flex w-72 shrink-0 flex-col border-border border-l">
         <div className="px-4 pt-4 pb-2">

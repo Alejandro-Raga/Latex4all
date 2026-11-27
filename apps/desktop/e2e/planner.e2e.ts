@@ -477,6 +477,67 @@ test("the calendar: a task added on a day, dragged to the next", async ({
   expect(errors).toEqual([]);
 });
 
+test("a meeting at a time: in the week's hours, moved to another hour", async ({
+  page,
+  errors,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page, "scenario=planner");
+  await page
+    .getByRole("navigation", { name: "Lists" })
+    .getByRole("button", { name: /^Calendar/ })
+    .click();
+  const main = page.getByRole("main");
+  await main.getByLabel("Add a task").fill("Meeting with Joan 10:00-11:30");
+  await main.getByLabel("Add a task").press("Enter");
+  await expect
+    .poll(() => disk(page, "/appdata/planner/Inbox.md"))
+    .toMatch(
+      /- \[ \] Meeting with Joan \[time:: 10:00-11:30\] 📅 \d{4}-\d{2}-\d{2}/,
+    );
+  await main.getByRole("radio", { name: "Week" }).click();
+  // A block in the hours, its time on it.
+  const block = main.getByText("10:00–11:30").first();
+  await expect(block).toBeVisible();
+  // Dropped two hours later the same day (clear of the grid's edges, where
+  // it scrolls): it starts then, as long as it was.
+  const box = await block.boundingBox();
+  if (!box) throw new Error("no block");
+  await page.mouse.move(box.x + box.width / 2, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 80, { steps: 12 });
+  await page.waitForTimeout(150);
+  await page.mouse.move(box.x + box.width / 2, box.y + 92, { steps: 2 });
+  await page.mouse.up();
+  await expect
+    .poll(() => disk(page, "/appdata/planner/Inbox.md"))
+    .toMatch(/Meeting with Joan \[time:: 12:00-13:30\]/);
+  expect(errors).toEqual([]);
+});
+
+test("a deadline extended: the date moves on, and the task remembers", async ({
+  page,
+  errors,
+}) => {
+  await open(page, "scenario=planner");
+  const main = page.getByRole("main");
+  await main.getByLabel("Add a task").fill("Finish the dataset today");
+  await main.getByLabel("Add a task").press("Enter");
+  await expect
+    .poll(() => disk(page, "/appdata/planner/Inbox.md"))
+    .toMatch(/- \[ \] Finish the dataset 📅 (\d{4}-\d{2}-\d{2})/);
+  const first = /Finish the dataset 📅 (\S+)/.exec(
+    await disk(page, "/appdata/planner/Inbox.md"),
+  )?.[1];
+  await main.getByText("Finish the dataset").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Extend deadline" }).click();
+  await page.getByRole("menuitem", { name: /^1 week/ }).click();
+  await expect
+    .poll(() => disk(page, "/appdata/planner/Inbox.md"))
+    .toContain(`Finish the dataset [extended:: 1 from ${first}] 📅`);
+  expect(errors).toEqual([]);
+});
+
 test("a project's timeline: milestones on the way to its deadline", async ({
   page,
   errors,

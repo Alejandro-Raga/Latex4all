@@ -49,6 +49,16 @@ export interface Task {
   priority: Priority;
   /** How it repeats: "every day", "every week"… (Obsidian Tasks' 🔁). */
   repeat?: Repeat;
+  /**
+   * Its time on its day, "HH:MM" or "HH:MM-HH:MM" (a meeting): written
+   * `[time:: 10:00-11:00]`, a field Obsidian leaves alone.
+   */
+  time?: string;
+  /**
+   * Its deadline moved later on purpose: how many times, and the date it
+   * first had. Written `[extended:: 2 from 2026-11-22]`.
+   */
+  extended?: Extended;
   subtasks: Task[];
   /** Indented lines under it that aren't subtasks, as written. */
   notes: string[];
@@ -98,6 +108,43 @@ export type Repeat = string;
 const DONE = new RegExp(`\\s*✅\\s*${DATE}`);
 const PRIORITY = /\s*([🔺⏫🔼🔽])️?/u;
 
+export interface Extended {
+  times: number;
+  /** YYYY-MM-DD: the deadline before the first extension. */
+  from: string;
+}
+
+const CLOCK = "(\\d{1,2}):(\\d{2})";
+const TIME = new RegExp(
+  `\\s*\\[time::\\s*${CLOCK}(?:\\s*[-–]\\s*${CLOCK})?\\s*\\]`,
+  "i",
+);
+const EXTENDED = new RegExp(
+  `\\s*\\[extended::\\s*(\\d+)\\s+from\\s+${DATE}\\s*\\]`,
+  "i",
+);
+
+/** "9:5" → null, "9:05" → "09:05", "24:00" → null: a clock time, or none. */
+export function clockTime(h: string | number, m: string | number) {
+  const hh = Number(h);
+  const mm = Number(m);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm)) return null;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/** A task's time as written: "10:00", or "10:00-11:00" (end after start). */
+export function timeText(start: string, end?: string): string {
+  return end && end > start ? `${start}-${end}` : start;
+}
+
+/** A task's time apart: its start, and its end if it has one. */
+export function timeParts(time?: string): { start?: string; end?: string } {
+  if (!time) return {};
+  const [start, end] = time.split("-");
+  return { start, ...(end ? { end } : {}) };
+}
+
 /** A task's line, after the checkbox. */
 function parseTaskText(done: boolean, text: string): Task {
   let rest = text;
@@ -111,6 +158,24 @@ function parseTaskText(done: boolean, text: string): Task {
   const start = take(START);
   const doneOn = take(DONE);
   const mark = take(PRIORITY);
+  // The time and an extension: fields, taken out of the title.
+  let time: string | undefined;
+  const clock = TIME.exec(rest);
+  if (clock) {
+    const start = clockTime(clock[1], clock[2]);
+    const end = clock[3] ? clockTime(clock[3], clock[4]) : null;
+    if (start) {
+      time = timeText(start, end ?? undefined);
+      rest =
+        rest.slice(0, clock.index) + rest.slice(clock.index + clock[0].length);
+    }
+  }
+  let extended: Extended | undefined;
+  const ext = EXTENDED.exec(rest);
+  if (ext && Number(ext[1]) > 0) {
+    extended = { times: Number(ext[1]), from: ext[2] };
+    rest = rest.slice(0, ext.index) + rest.slice(ext.index + ext[0].length);
+  }
   const ruleMatch = REPEAT.exec(rest);
   const every =
     ruleMatch && parseRule(ruleMatch[1])
@@ -129,6 +194,8 @@ function parseTaskText(done: boolean, text: string): Task {
     doneOn,
     priority: mark ? MARK_PRIORITY[mark] : 0,
     ...(every ? { repeat: every } : {}),
+    ...(time ? { time } : {}),
+    ...(extended ? { extended } : {}),
     subtasks: [],
     notes: [],
   };
@@ -204,6 +271,12 @@ function taskLine(task: Task, indent = ""): string {
     }
   }
   const parts = [`${indent}- [${task.done ? "x" : " "}] ${task.title}`];
+  // Fields before the marks: Obsidian's Tasks reads its marks from the end.
+  if (task.time) parts.push(`[time:: ${task.time}]`);
+  if (task.extended)
+    parts.push(
+      `[extended:: ${task.extended.times} from ${task.extended.from}]`,
+    );
   if (task.priority) parts.push(PRIORITY_MARK[task.priority]);
   if (task.repeat) parts.push(`🔁 ${task.repeat}`);
   if (task.start) parts.push(`🛫 ${task.start}`);
@@ -222,6 +295,8 @@ const canonical = (t: Task) =>
     t.start ?? "",
     t.due ?? "",
     t.done ? (t.doneOn ?? "") : "",
+    t.time ?? "",
+    t.extended ? `${t.extended.times} ${t.extended.from}` : "",
   ]);
 
 export function serializePlan(plan: Plan): string {
@@ -412,6 +487,8 @@ export function toggleTask(plan: Plan, ref: TaskRef, now = new Date()): Plan {
     ...detached(task),
     done: false,
     doneOn: undefined,
+    // Next time starts on time: at the same hour, not extended.
+    extended: undefined,
     due,
     subtasks: task.subtasks.map((s) => ({
       ...detached(s),

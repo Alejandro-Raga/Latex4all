@@ -20,6 +20,7 @@ import {
   usePlanLists,
 } from "@/lib/plan/plan-store";
 import { parseQuickAdd } from "@/lib/plan/quick-add";
+import { dayFromToday } from "@/lib/plan/dates";
 import { useDocumentStore } from "@/stores/document-store";
 import { editPlan } from "./plan-actions";
 
@@ -79,6 +80,8 @@ export function QuickTask() {
     await editPlan(list, (p) =>
       addTask(p, {
         ...parsed,
+        // A time needs a day: today, if none was said.
+        ...(parsed.time && !parsed.due ? { due: dayFromToday(0) } : {}),
         notes: pin ? notesLines("", [pin.name]) : [],
       }),
     );

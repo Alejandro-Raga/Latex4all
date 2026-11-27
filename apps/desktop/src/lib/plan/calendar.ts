@@ -7,6 +7,8 @@ import { milestones } from "./milestones";
 import {
   type Plan,
   projectDue,
+  timeParts,
+  timeText,
   sectionDue,
   sectionName,
   type TaskRef,
@@ -32,6 +34,8 @@ export interface CalendarEntry {
   listName: string;
   /** The task or milestone, to change it (not for deadlines). */
   ref?: TaskRef;
+  /** A task's time on the day: "HH:MM" or "HH:MM-HH:MM". */
+  time?: string;
 }
 
 /** Everything dated in these plans. */
@@ -50,6 +54,7 @@ export function calendarEntries(
         listKey: key,
         listName: name,
         ref: t.ref,
+        ...(t.task.time ? { time: t.task.time } : {}),
       });
     }
     for (const r of readingItems(plan)) {
@@ -183,6 +188,91 @@ const plainTitle = (title: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** An hour after "HH:MM", up to the day's last minute. */
+function hourAfter(start: string): string {
+  const [h, m] = start.split(":").map(Number);
+  return h >= 23
+    ? "23:59"
+    : `${String(h + 1).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * A task's time moved to start at `hour` o'clock, keeping how long it
+ * lasts; one without a time (or an end) starts then, with no end.
+ */
+export function timeAt(hour: number, was?: string): string {
+  const start = `${pad(hour)}:00`;
+  const { start: s0, end: e0 } = timeParts(was);
+  if (!s0 || !e0) return start;
+  const end = Math.min(hour * 60 + minutesOf(e0) - minutesOf(s0), 23 * 60 + 59);
+  return timeText(start, `${pad(Math.floor(end / 60))}:${pad(end % 60)}`);
+}
+
+/** Minutes since midnight of "HH:MM". */
+export const minutesOf = (clock: string) => {
+  const [h, m] = clock.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/**
+ * Timed entries of a day side by side where they overlap: each one's
+ * column, and how many columns its overlapping group needs.
+ */
+export function layOutDay<E extends { time?: string }>(
+  entries: E[],
+  minimum = 30,
+): {
+  entry: E;
+  top: number;
+  length: number;
+  column: number;
+  columns: number;
+}[] {
+  const timed = entries
+    .map((entry) => {
+      const { start, end } = timeParts(entry.time);
+      if (!start) return null;
+      const top = minutesOf(start);
+      const stop = end && end > start ? minutesOf(end) : top + 60;
+      return { entry, top, length: Math.max(stop - top, minimum) };
+    })
+    .filter((x): x is { entry: E; top: number; length: number } => !!x)
+    .sort((a, b) => a.top - b.top || b.length - a.length);
+  const out: {
+    entry: E;
+    top: number;
+    length: number;
+    column: number;
+    columns: number;
+  }[] = [];
+  let group: typeof out = [];
+  let groupEnd = -1;
+  const close = () => {
+    const columns = Math.max(1, ...group.map((g) => g.column + 1));
+    for (const g of group) g.columns = columns;
+    out.push(...group);
+    group = [];
+  };
+  for (const t of timed) {
+    if (t.top >= groupEnd) {
+      close();
+      groupEnd = -1;
+    }
+    // The first column free at its start.
+    const busy = new Set(
+      group.filter((g) => g.top + g.length > t.top).map((g) => g.column),
+    );
+    let column = 0;
+    while (busy.has(column)) column++;
+    group.push({ ...t, column, columns: 1 });
+    groupEnd = Math.max(groupEnd, t.top + t.length);
+  }
+  close();
+  return out;
+}
+
 /** All-day events for the entries not done, as an .ics calendar. */
 export function toIcs(entries: CalendarEntry[], now = new Date()): string {
   const stamp = now
@@ -200,6 +290,17 @@ export function toIcs(entries: CalendarEntry[], now = new Date()): string {
     if (e.done) continue;
     const start = e.date.replace(/-/g, "");
     const end = addDays(e.date, 1).replace(/-/g, "");
+    const at = timeParts(e.time);
+    // A task with a time: an event at that time (an hour if it has no end),
+    // in the computer's own time zone, and busy.
+    const until = at.start && (at.end ?? hourAfter(at.start));
+    const timed =
+      at.start && until
+        ? [
+            `DTSTART:${start}T${at.start.replace(":", "")}00`,
+            `DTEND:${start}T${until.replace(":", "")}00`,
+          ]
+        : null;
     const what =
       e.kind === "deadline"
         ? plainTitle(e.title)
@@ -212,11 +313,10 @@ export function toIcs(entries: CalendarEntry[], now = new Date()): string {
       "BEGIN:VEVENT",
       `UID:${uid(e)}`,
       `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${start}`,
-      `DTEND;VALUE=DATE:${end}`,
+      ...(timed ?? [`DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${end}`]),
       fold(`SUMMARY:${icsText(what)}`),
       `CATEGORIES:${{ task: "Task", milestone: "Milestone", deadline: "Deadline", reading: "Reading" }[e.kind]}`,
-      "TRANSP:TRANSPARENT",
+      timed ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT",
       "END:VEVENT",
     );
   }

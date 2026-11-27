@@ -8,6 +8,7 @@ import {
   FolderPlusIcon,
   ArrowUpFromLineIcon,
   CalendarIcon,
+  CalendarClockIcon,
   CheckCircle2Icon,
   CheckIcon,
   ChevronRightIcon,
@@ -39,7 +40,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { daysUntil, dayFromToday } from "@/lib/plan/dates";
+import { daysUntil, dayFromToday, dueLabel } from "@/lib/plan/dates";
+import {
+  dueChange,
+  extendedText,
+  extendTo,
+  extensionChoices,
+} from "@/lib/plan/extend";
 import {
   detached,
   childRef,
@@ -292,7 +299,7 @@ function TaskMenu({
             {task.due && (
               <ContextMenuItem
                 onClick={() =>
-                  edit((p) => updateTask(p, taskRef, { due: undefined }))
+                  edit((p) => updateTask(p, taskRef, dueChange(undefined)))
                 }
               >
                 No date
@@ -300,6 +307,34 @@ function TaskMenu({
             )}
           </ContextMenuSubContent>
         </ContextMenuSub>
+        {task.due && !task.done && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              <CalendarClockIcon className="size-3.5" />
+              Extend deadline
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-52">
+              {extensionChoices(task.due).map((c) => (
+                <ContextMenuItem
+                  key={c.label}
+                  onClick={() =>
+                    edit((p) => updateTask(p, taskRef, extendTo(task, c.to)))
+                  }
+                >
+                  {c.label}
+                  <span className="ml-auto text-muted-foreground text-xs">
+                    {dueLabel(c.to).label}
+                  </span>
+                </ContextMenuItem>
+              ))}
+              {task.extended && (
+                <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
+                  {extendedText(task)}
+                </p>
+              )}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <FlagIcon className="size-3.5" />
@@ -474,7 +509,7 @@ function SubtaskRow({
               <TitleText title={sub.title} />
             </span>
             {sub.subtasks.length > 0 && <Progress subtasks={sub.subtasks} />}
-            {sub.due && !sub.done && <DueBadge due={sub.due} />}
+            {sub.due && !sub.done && <DueBadge due={sub.due} time={sub.time} />}
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-48">
@@ -1231,7 +1266,7 @@ export function TaskCard({
               {task.repeat && (
                 <RepeatIcon className="size-3 text-muted-foreground" />
               )}
-              {task.due && <DueBadge due={task.due} icon />}
+              {task.due && <DueBadge due={task.due} time={task.time} icon />}
               <Tags title={task.title} />
             </div>
           )}
@@ -1595,6 +1630,8 @@ export function SmartView({
     filter === "completed"
       ? (b.task.doneOn ?? "").localeCompare(a.task.doneOn ?? "")
       : (a.task.due ?? "9999").localeCompare(b.task.due ?? "9999") ||
+        // On a day: by the clock first (meetings), then the rest.
+        (a.task.time ?? "99").localeCompare(b.task.time ?? "99") ||
         b.task.priority - a.task.priority,
   );
   for (const t of sorted) {

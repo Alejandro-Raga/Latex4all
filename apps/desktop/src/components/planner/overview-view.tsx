@@ -121,7 +121,9 @@ export function OverviewView({
                     <span className="min-w-0 flex-1 truncate">
                       <TitleText title={t.task.title} />
                     </span>
-                    {t.task.due && <DueBadge due={t.task.due} />}
+                    {t.task.due && (
+                      <DueBadge due={t.task.due} time={t.task.time} />
+                    )}
                   </p>
                 ))}
                 {s.tasks.length > SHOWN && (

@@ -7,6 +7,7 @@ import {
   PinIcon,
   ChevronLeftIcon,
   CalendarIcon,
+  CalendarClockIcon,
   CheckIcon,
   FlagIcon,
   ChevronRightIcon,
@@ -41,8 +42,16 @@ import {
   type Task,
   sectionName,
   pinsOf,
+  timeParts,
+  timeText,
   withPins,
 } from "@/lib/plan/plan-file";
+import {
+  dueChange,
+  extendedText,
+  extendTo,
+  extensionChoices,
+} from "@/lib/plan/extend";
 import { parseQuickAdd, type QuickTask } from "@/lib/plan/quick-add";
 import { cn } from "@/lib/utils";
 import { DatePicker } from "./date-picker";
@@ -173,11 +182,14 @@ export function DueBadge({
   due,
   icon,
   plain,
+  time,
 }: {
   due: string;
   icon?: boolean;
   /** Not a deadline (a start date): no warning colors. */
   plain?: boolean;
+  /** Its time on the day ("10:00" or "10:00-11:00"), shown after it. */
+  time?: string;
 }) {
   const { label, tone } = dueLabel(due);
   return (
@@ -186,10 +198,142 @@ export function DueBadge({
         "inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums",
         plain ? "text-muted-foreground" : TONE_CLASS[tone],
       )}
+      title={time ? `${label}, ${time.replace("-", "–")}` : undefined}
     >
       {icon && <CalendarIcon className="size-3" />}
       {label}
+      {time && <span>{timeParts(time).start}</span>}
     </span>
+  );
+}
+
+/** A task's time: from, and to if it has an end; cleared with ×. */
+function TimeFields({
+  time,
+  onChange,
+}: {
+  time?: string;
+  onChange: (time?: string) => void;
+}) {
+  const { start, end } = timeParts(time);
+  const field =
+    "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs tabular-nums outline-none focus-visible:ring-1 focus-visible:ring-ring";
+  return (
+    <div className="mt-2 flex items-center gap-1.5 border-border border-t pt-2 text-xs">
+      <span className="text-muted-foreground">Time</span>
+      <input
+        type="time"
+        aria-label="Starts at"
+        value={start ?? ""}
+        onChange={(e) =>
+          onChange(e.target.value ? timeText(e.target.value, end) : undefined)
+        }
+        className={field}
+      />
+      <span className="text-muted-foreground" aria-hidden>
+        –
+      </span>
+      <input
+        type="time"
+        aria-label="Ends at"
+        value={end ?? ""}
+        disabled={!start}
+        onChange={(e) =>
+          start && onChange(timeText(start, e.target.value || undefined))
+        }
+        className={cn(field, !start && "opacity-50")}
+      />
+      {time && (
+        <button
+          type="button"
+          onClick={() => onChange(undefined)}
+          aria-label="No time"
+          title="No time"
+          className="ml-auto flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <XIcon className="size-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Moving a deadline later on purpose: a few steps from the current date, or
+ * one picked. The task keeps count, and its first date.
+ */
+export function ExtendButton({
+  task,
+  onChange,
+}: {
+  task: Task;
+  onChange: (change: Partial<Task>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  if (!task.due || task.done) return null;
+  const due = task.due;
+  const extend = (to: string) => {
+    onChange(extendTo(task, to));
+    setOpen(false);
+    setPicking(false);
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setPicking(false);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title={extendedText(task) ?? "Extend the deadline"}
+          aria-label="Extend the deadline"
+          className={cn(
+            "flex size-7 items-center justify-center rounded-md hover:bg-muted",
+            task.extended ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <CalendarClockIcon className="size-4" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-auto p-2">
+        {picking ? (
+          <DatePicker value={due} onPick={(d) => d && extend(d)} />
+        ) : (
+          <div className="w-52">
+            <p className="px-2 pb-1 font-medium text-xs">Extend by</p>
+            {extensionChoices(due).map((c) => (
+              <button
+                key={c.label}
+                type="button"
+                onClick={() => extend(c.to)}
+                className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
+              >
+                {c.label}
+                <span className="text-muted-foreground">
+                  {dueLabel(c.to).label}
+                </span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              className="w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
+            >
+              Pick a date…
+            </button>
+            {task.extended && (
+              <p className="border-border border-t px-2 pt-1.5 text-[11px] text-muted-foreground">
+                {extendedText(task)}
+              </p>
+            )}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -336,7 +480,7 @@ export function TaskRow({
             aria-label={`Repeats ${task.repeat}`}
           />
         )}
-        {task.due && !task.done && <DueBadge due={task.due} />}
+        {task.due && !task.done && <DueBadge due={task.due} time={task.time} />}
       </span>
     </div>
   );
@@ -367,11 +511,16 @@ export function DueButton({
   onOpenChange,
   quiet,
   plain,
+  time,
+  onTimeChange,
 }: {
   /** Not a deadline (a start date): no warning colors. */
   plain?: boolean;
   due?: string;
   onChange: (due?: string) => void;
+  /** A time on the day, set under the calendar (a task's; not a deadline's). */
+  time?: string;
+  onTimeChange?: (time?: string) => void;
   /** What it says when there's none ("Date", "Deadline"). */
   label?: string;
   /** Its name for screen readers, if not its label's. */
@@ -412,7 +561,7 @@ export function DueButton({
               {label !== "Date" && (
                 <span className="text-muted-foreground">{label}</span>
               )}
-              <DueBadge due={due} icon plain={plain} />
+              <DueBadge due={due} icon plain={plain} time={time} />
             </>
           ) : (
             <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -424,6 +573,8 @@ export function DueButton({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto p-2">
         <DatePicker value={due} onPick={pick} />
+        {/* The time, then the day: a day picked closes it, as always. */}
+        {onTimeChange && <TimeFields time={time} onChange={onTimeChange} />}
       </PopoverContent>
     </Popover>
   );
@@ -524,7 +675,18 @@ export function TaskDetails({
           onToggle={actions.toggle}
         />
         <span className="mx-1 h-4 w-px bg-border" />
-        <DueButton due={task.due} onChange={(due) => actions.change({ due })} />
+        <DueButton
+          due={task.due}
+          onChange={(due) => actions.change(dueChange(due))}
+          time={task.time}
+          // A time needs a day: today, if it has none yet.
+          onTimeChange={(time) =>
+            actions.change(
+              time && !task.due ? { time, due: dayFromToday(0) } : { time },
+            )
+          }
+        />
+        <ExtendButton task={task} onChange={actions.change} />
         <RepeatButton
           repeat={task.repeat}
           due={task.due}
@@ -605,6 +767,11 @@ export function TaskDetails({
             task.done && "text-muted-foreground line-through",
           )}
         />
+        {task.extended && (
+          <p className="-mt-2 text-[11px] text-muted-foreground">
+            {extendedText(task)}
+          </p>
+        )}
         <Grow
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
@@ -642,7 +809,7 @@ export function TaskDetails({
                 <TitleText title={s.title} />
               </button>
               {s.subtasks.length > 0 && <Progress subtasks={s.subtasks} />}
-              {s.due && !s.done && <DueBadge due={s.due} />}
+              {s.due && !s.done && <DueBadge due={s.due} time={s.time} />}
               <button
                 type="button"
                 onClick={() =>
@@ -740,7 +907,11 @@ export function QuickAdd({
 }) {
   const [text, setText] = useState("");
   const parsed = text.trim() ? parseQuickAdd(text) : null;
-  const due = parsed?.due ?? defaults?.due;
+  // A time needs a day: the one said, the list's, or today.
+  const due =
+    parsed?.due ??
+    defaults?.due ??
+    (parsed?.time ? dayFromToday(0) : undefined);
   return (
     <form
       onSubmit={async (e) => {

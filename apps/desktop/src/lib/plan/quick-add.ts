@@ -9,8 +9,15 @@
  * "in 3 days" / "in 2 weeks", "nov 20" / "20 november", 2026-11-20; with
  * "on", "by" or "due" before them or not. Spanish too: hoy, mañana, viernes.
  * Priority: !high !medium !low !urgent, or !!! !! !.
+ * Time: 10:00, 10:00-11:30, 3pm, 9:30am, "at 10", "a las 10".
  */
-import { type Priority, type Repeat, today } from "./plan-file";
+import {
+  clockTime,
+  type Priority,
+  type Repeat,
+  timeText,
+  today,
+} from "./plan-file";
 import { parseRule, ruleText } from "./repeat";
 
 export interface QuickTask {
@@ -18,6 +25,49 @@ export interface QuickTask {
   due?: string;
   priority: Priority;
   repeat?: Repeat;
+  /** "HH:MM" or "HH:MM-HH:MM". */
+  time?: string;
+}
+
+/** "10", "10:30", "3pm", "9:30am": a clock time, or null. */
+function clockOf(h: string, m?: string, half?: string): string | null {
+  let hour = Number(h);
+  if (half) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (half.toLowerCase() === "pm" ? 12 : 0);
+  }
+  return clockTime(hour, m ?? "0");
+}
+
+const CLOCK = "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?";
+/** A time, or a span of time, with what may lead it ("at", "a las"). */
+const TIME_PHRASE = new RegExp(
+  `\\s(?:(?:at|@|a\\s+las?)\\s+)?${CLOCK}(?:\\s*(?:-|–|to|a)\\s*${CLOCK})?(?=\\s)`,
+  "gi",
+);
+
+/**
+ * The time in the words, taken out: written as a clock (10:00, 3pm), or a
+ * bare hour after "a las" or "@" ("at 3 papers" and "de 2 autores" aren't
+ * times, so a bare number elsewhere never is).
+ */
+function takeTime(rest: string): { rest: string; time?: string } {
+  for (const m of rest.matchAll(TIME_PHRASE)) {
+    const led = /^\s(?:@|a\s+las?)\s/i.test(m[0]);
+    const clockLike = (min?: string, half?: string) => !!min || !!half;
+    if (!led && !clockLike(m[2], m[3])) continue;
+    const start = clockOf(m[1], m[2], m[3] ?? m[6]);
+    if (!start) continue;
+    const end = m[4] ? clockOf(m[4], m[5], m[6]) : null;
+    // A span whose end isn't a time ("10:00-25:00"): not taken.
+    if (m[4] && !end) continue;
+    const at = m.index ?? 0;
+    return {
+      rest: `${rest.slice(0, at)} ${rest.slice(at + m[0].length)}`,
+      time: timeText(start, end ?? undefined),
+    };
+  }
+  return { rest };
 }
 
 /** "every week", "daily", "cada semana"…: how it repeats. */
@@ -182,6 +232,9 @@ const PHRASES: [RegExp, (m: RegExpExecArray, now: Date) => Date | null][] = [
 
 export function parseQuickAdd(text: string, now = new Date()): QuickTask {
   let rest = ` ${text.trim()} `;
+  const timed = takeTime(rest);
+  rest = timed.rest;
+  const time = timed.time;
   let priority: Priority = 0;
   rest = rest.replace(/\s(!+[a-z]*)(?=\s)/gi, (all, mark: string) => {
     const p = PRIORITIES[mark.toLowerCase()];
@@ -239,12 +292,14 @@ export function parseQuickAdd(text: string, now = new Date()): QuickTask {
       break search;
     }
   }
-  // Repeating with no date: from today.
+  // Repeating with no date: from today. (A time with no date is left
+  // undated here: the list it's added to may have a day of its own.)
   if (repeat && !due) due = today(now);
   return {
     title: rest.replace(/\s+/g, " ").trim(),
     due,
     priority,
     ...(repeat ? { repeat } : {}),
+    ...(time ? { time } : {}),
   };
 }
