@@ -1146,40 +1146,48 @@ function MilestoneRow({
           >
             {shownTitle(m.task.title)}
           </button>
-          {m.task.due && !m.task.done && daysUntil(m.task.due) > 0 && (
-            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-              in {daysUntil(m.task.due)} days
+          {/* Each in a slot of its own width, so they line up from row to
+              row whatever the others show. */}
+          <span className="w-20 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+            {m.task.due && !m.task.done && daysUntil(m.task.due) > 0
+              ? `in ${daysUntil(m.task.due)} days`
+              : null}
+          </span>
+          <span className="flex w-16 shrink-0 justify-end">
+            <SectionPicker list={list} plan={plan} m={m} />
+          </span>
+          <span className="flex w-40 shrink-0 items-center justify-end gap-1">
+            <span
+              className={cn(
+                "flex items-center",
+                !m.task.start &&
+                  "opacity-0 focus-within:opacity-100 group-hover:opacity-100",
+              )}
+            >
+              <DueButton
+                plain
+                due={m.task.start}
+                label="Start"
+                ariaLabel="Start date"
+                onChange={(start) =>
+                  void editPlan(list, (p) => updateTask(p, ref, { start }))
+                }
+              />
             </span>
-          )}
-          <SectionPicker list={list} plan={plan} m={m} />
-          <span
-            className={cn(
-              "flex items-center",
-              !m.task.start &&
-                "opacity-0 focus-within:opacity-100 group-hover:opacity-100",
+            {m.task.start && (
+              <span className="text-muted-foreground text-xs" aria-hidden>
+                –
+              </span>
             )}
-          >
+          </span>
+          <span className="flex w-32 shrink-0 justify-end">
             <DueButton
-              plain
-              due={m.task.start}
-              label="Start"
-              ariaLabel="Start date"
-              onChange={(start) =>
-                void editPlan(list, (p) => updateTask(p, ref, { start }))
+              due={m.task.due}
+              onChange={(due) =>
+                void editPlan(list, (p) => updateTask(p, ref, { due }))
               }
             />
           </span>
-          {m.task.start && (
-            <span className="text-muted-foreground text-xs" aria-hidden>
-              –
-            </span>
-          )}
-          <DueButton
-            due={m.task.due}
-            onChange={(due) =>
-              void editPlan(list, (p) => updateTask(p, ref, { due }))
-            }
-          />
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-52">

@@ -793,8 +793,8 @@ function NoteList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-1 px-2.5 pt-2.5 pb-1.5">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-1 px-2.5 pt-2.5 pb-1.5">
+        <div className="relative min-w-32 flex-1">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}

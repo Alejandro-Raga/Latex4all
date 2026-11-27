@@ -515,7 +515,9 @@ export function TaskDetails({
   };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-1 border-border border-b px-3 py-2">
+      {/* A task with a date fills the row: priority and Close then go
+          under, on the right, instead of past the panel's edge. */}
+      <div className="flex flex-wrap items-center gap-1 border-border border-b px-3 py-2">
         <Check
           done={task.done}
           priority={task.priority}
@@ -557,22 +559,23 @@ export function TaskDetails({
             <Grid2x2Icon className="size-4" />
           )}
         </button>
-        <span className="flex-1" />
-        <PriorityButtons
-          priority={task.priority}
-          onChange={(priority) => actions.change({ priority })}
-        />
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            title="Close"
-            aria-label="Close"
-            className="ml-1 flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <XIcon className="size-4" />
-          </button>
-        )}
+        <div className="ml-auto flex items-center">
+          <PriorityButtons
+            priority={task.priority}
+            onChange={(priority) => actions.change({ priority })}
+          />
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close"
+              aria-label="Close"
+              className="ml-1 flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <XIcon className="size-4" />
+            </button>
+          )}
+        </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
         {parent && (

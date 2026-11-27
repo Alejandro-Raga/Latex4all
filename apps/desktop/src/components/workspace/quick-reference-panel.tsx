@@ -1004,8 +1004,10 @@ export function QuickReferencePanel({
                     </button>
                   ) : (
                     <div className="flex flex-col gap-0.5">
-                      <div className="mb-1 flex items-center gap-1.5 px-2">
-                        <div className="relative min-w-0 flex-1">
+                      {/* Narrow sidebar: the order and filters wrap under
+                          the search box instead of squeezing it shut. */}
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2">
+                        <div className="relative min-w-32 flex-1">
                           <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                           <Input
                             value={zoteroQuery}

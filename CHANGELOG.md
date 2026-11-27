@@ -316,6 +316,16 @@ tag.
 
 ### Fixed
 
+- Planner lists no longer show the same task twice after syncing between
+  your devices, and a task deleted on one device no longer comes back when
+  they're first linked. Repeats already in a list are cleaned up.
+- In the Eisenhower matrix with several lists, each card says which list
+  it's from.
+- The task panel's priority flags and Close button no longer get cut off
+  when the task has a date.
+- Milestone dates line up in columns in the timeline's list.
+- The Zotero and Vault search boxes no longer shrink to nothing in a narrow
+  sidebar.
 - Signing in to Claude with the browser works again, on Windows too. The app
   opens the sign-in page itself, shows its link in case the browser doesn't
   open, and has a box for the code the page shows. Signing in can also be
