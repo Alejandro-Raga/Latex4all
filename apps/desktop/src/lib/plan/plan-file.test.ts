@@ -343,6 +343,43 @@ describe("pins", () => {
   });
 });
 
+describe("task notes", () => {
+  const TEXT = "# L\n\n## A\n\n- [ ] Parent\n    - [ ] Sub\n- [ ] Other\n";
+  const ref = { section: 1, item: 1 };
+
+  it("keep their paragraphs when saved and read back", async () => {
+    const { notesLines, notesText, updateTask } = await import("./plan-file");
+    const saved = serializePlan(
+      updateTask(parsePlan(TEXT), ref, {
+        notes: notesLines("First part.\n\nSecond part."),
+      }),
+    );
+    const task = taskAt(parsePlan(saved), ref);
+    expect(task && notesText(task)).toBe("First part.\n\nSecond part.");
+    expect(serializePlan(parsePlan(saved))).toBe(saved);
+  });
+
+  it("stay on a subtask, not its parent", async () => {
+    const { notesLines, notesText, updateTask } = await import("./plan-file");
+    const sub = { ...ref, path: [0] };
+    const saved = serializePlan(
+      updateTask(parsePlan(TEXT), sub, { notes: notesLines("On the sub.") }),
+    );
+    const plan = parsePlan(saved);
+    expect(notesText(taskAt(plan, sub) as never)).toBe("On the sub.");
+    expect(notesText(taskAt(plan, ref) as never)).toBe("");
+    expect(serializePlan(plan)).toBe(saved);
+  });
+
+  it("don't take a subtask past a blank line", () => {
+    const text = "# L\n\n- [ ] A\n\n    - [ ] Loose\n- [ ] B\n";
+    expect(taskAt(parsePlan(text), { section: 0, item: 2 })?.subtasks).toEqual(
+      [],
+    );
+    expect(serializePlan(parsePlan(text))).toBe(text);
+  });
+});
+
 describe("repeating tasks", () => {
   it("come back, due next time, when checked off", async () => {
     const { nextDate } = await import("./plan-file");

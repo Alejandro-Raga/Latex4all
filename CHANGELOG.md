@@ -346,6 +346,8 @@ tag.
 
 ### Fixed
 
+- A task's notes no longer lose everything after a blank line once you
+  finish writing them, and notes on a subtask stay on the subtask.
 - Planner lists no longer show the same task twice after syncing between
   your devices, and a task deleted on one device no longer comes back when
   they're first linked. Repeats already in a list are cleaned up.

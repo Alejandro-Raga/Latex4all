@@ -210,7 +210,26 @@ export function parsePlan(text: string): Plan {
   let current = sections[0];
   let last: Task | null = null;
   let stack: { indent: number; task: Task }[] = [];
+  // Blank lines after a task, held until the next line says whose they are:
+  // a paragraph break in its notes if that line is indented, else loose.
+  let blanks: string[] = [];
+  const looseBlanks = () => {
+    for (const b of blanks) current.items.push({ kind: "line", line: b });
+    blanks = [];
+  };
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    if (last && line.trim() === "") {
+      blanks.push(line);
+      continue;
+    }
+    if (
+      blanks.length &&
+      !(last && /^\s+\S/.test(line) && !SUBTASK.exec(line))
+    ) {
+      // As before: past a blank line, a subtask isn't the task's any more.
+      looseBlanks();
+      last = null;
+    }
     const heading = /^## (.*)$/.exec(line);
     if (heading) {
       current = { title: heading[1].trim(), items: [] };
@@ -237,12 +256,16 @@ export function parsePlan(text: string): Plan {
         const child = { ...parseTaskText(sub[1] !== " ", sub[2]), raw: line };
         parent.subtasks.push(child);
         stack.push({ indent, task: child });
-      } else parent.notes.push(line);
+      } else {
+        parent.notes.push(...blanks, line);
+        blanks = [];
+      }
       continue;
     }
     last = null;
     current.items.push({ kind: "line", line });
   }
+  looseBlanks();
   // The split leaves one empty line for a final newline: not an item.
   const tail = sections[sections.length - 1].items;
   const end = tail[tail.length - 1];
@@ -311,7 +334,7 @@ export function serializePlan(plan: Plan): string {
       const emit = (task: Task, depth: number) => {
         lines.push(taskLine(task, "    ".repeat(depth)));
         for (const sub of task.subtasks) emit(sub, depth + 1);
-        lines.push(...task.notes);
+        lines.push(...notesUnder(task.notes, depth));
       };
       emit(item.task, 0);
     }
@@ -575,13 +598,39 @@ export function renameSection(plan: Plan, index: number, title: string): Plan {
 /** A task's description: its note lines, without their indent. */
 const PIN = /^\s*📌\s*\[\[([^\]|]+)(?:\|[^\]]*)?\]\]\s*$/;
 
+/** The least indent of the lines with text in them. */
+const leastIndent = (lines: string[]) =>
+  Math.min(
+    ...lines.filter((l) => l.trim()).map((l) => indentOf(l)),
+    Number.POSITIVE_INFINITY,
+  );
+
+/**
+ * A task's notes as written under it at this depth: moved right as a block
+ * when they sit no deeper than its line (a subtask's notes would otherwise
+ * be read back as its parent's).
+ */
+function notesUnder(notes: string[], depth: number): string[] {
+  const shift = 4 * (depth + 1) - leastIndent(notes);
+  if (!(shift > 0) || !Number.isFinite(shift)) return notes;
+  const pad = " ".repeat(shift);
+  return notes.map((n) => (n.trim() ? pad + n : n));
+}
+
 /** A task's description: its note lines (pins apart), without their indent. */
-export const notesText = (task: Task) =>
-  task.notes
-    .filter((n) => !PIN.test(n))
-    .map((n) => n.replace(/^\s{1,4}/, ""))
+export const notesText = (task: Task) => {
+  const lines = task.notes.filter((n) => !PIN.test(n));
+  const least = leastIndent(lines);
+  return lines
+    .map((n) => {
+      const flat = n.replace(/^\s+/, (s) => s.replace(/\t/g, "    "));
+      return Number.isFinite(least)
+        ? flat.slice(Math.min(least, indentOf(flat)))
+        : "";
+    })
     .join("\n")
     .trim();
+};
 
 /** Description text as note lines under the task, its pins kept after. */
 export const notesLines = (text: string, pins: string[] = []) => [
