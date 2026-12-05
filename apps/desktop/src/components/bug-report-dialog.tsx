@@ -149,7 +149,7 @@ export function BugReportDialog() {
         images: shots.map(({ type, data }) => ({ type, data })),
       };
       await invoke<string>("send_bug_report", { report });
-      toast.success("Report sent. Thank you!");
+      toast.success("Report sent. Thanks.");
       setText("");
       setContact("");
       setShots([]);

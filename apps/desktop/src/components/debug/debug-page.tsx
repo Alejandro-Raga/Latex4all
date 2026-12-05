@@ -115,7 +115,7 @@ export function DebugPage() {
           ) : (
             <CopyIcon className="size-3.5" />
           )}
-          {copied ? "Copied!" : "Copy bug report"}
+          {copied ? "Copied" : "Copy bug report"}
         </button>
       </div>
 

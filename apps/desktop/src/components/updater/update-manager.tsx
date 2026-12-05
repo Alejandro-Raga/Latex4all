@@ -73,7 +73,7 @@ export function UpdateManager() {
                 <DownloadIcon className="size-4" />
                 {status.isDowngrade
                   ? `Roll back to ${status.version}`
-                  : `Update available — ${status.version}`}
+                  : `Update available: ${status.version}`}
               </DialogTitle>
               <DialogDescription>
                 {status.isDowngrade

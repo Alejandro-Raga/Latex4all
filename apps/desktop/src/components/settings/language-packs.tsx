@@ -43,7 +43,7 @@ function describe(pack: LanguagePack): string {
     if (pack.offersThesaurus && !pack.hasThesaurus) missing.push("synonyms");
     if (pack.offersDefinitions && !pack.hasDefinitions)
       missing.push("definitions");
-    return `Update available — adds ${missing.join(" and ")}`;
+    return `Update available: adds ${missing.join(" and ")}`;
   }
   if (pack.installed) {
     const listed = contents(pack, true);
@@ -57,10 +57,10 @@ function describe(pack: LanguagePack): string {
     return "Spelling handled by your system";
   }
   const extras = pack.systemSupported
-    ? `Your system handles spelling — adds ${contents(pack, false)
+    ? `Your system checks spelling. This adds ${contents(pack, false)
         .replace(/^spelling(, )?/, "")
         .replace(/^and /, "")}`
-    : `Not checked — adds ${contents(pack, false)}`;
+    : `Not checked. This adds ${contents(pack, false)}`;
   return `${extras} (${formatSize(pack.approxBytes)})`;
 }
 

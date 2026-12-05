@@ -209,16 +209,16 @@ export function BibCleanupPanel({
           <li key={k.key} className="rounded-md px-2 py-1.5 hover:bg-muted/60">
             <div className="text-xs">
               <span className="font-mono">{k.key}</span> is written{" "}
-              {k.entries.length} times
+              {k.entries.length} times.
               {k.identical ? (
                 <span className="text-muted-foreground">
                   {" "}
-                  — identical copies.
+                  The copies are identical.
                 </span>
               ) : (
                 <span className="text-amber-700 dark:text-amber-400">
                   {" "}
-                  — the copies differ. Choose one to keep.
+                  The copies differ. Choose one to keep.
                 </span>
               )}
             </div>

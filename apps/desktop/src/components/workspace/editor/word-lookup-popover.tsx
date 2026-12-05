@@ -306,7 +306,7 @@ export function WordLookupPopover({
           <div className="mb-3">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <p className="font-medium text-destructive text-xs uppercase tracking-wide">
-                Possibly misspelled — click to fix
+                Possibly misspelled. Click a suggestion to fix it.
               </p>
               <button
                 onClick={() => onIgnore(term)}
@@ -332,7 +332,7 @@ export function WordLookupPopover({
         {!loading && synonyms.length > 0 && (
           <div className="mb-3">
             <p className="mb-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
-              Synonyms — click to replace "{term}"
+              Synonyms: click one to replace "{term}"
             </p>
             <div className="flex flex-wrap gap-1.5">
               {synonyms.map((syn) => (

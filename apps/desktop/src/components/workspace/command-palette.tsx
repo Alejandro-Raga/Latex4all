@@ -369,7 +369,7 @@ export function CommandPalette() {
                     key={n.path}
                     icon={NotebookTextIcon}
                     label={
-                      n.title === n.name ? n.name : `${n.name} — ${n.title}`
+                      n.title === n.name ? n.name : `${n.name} · ${n.title}`
                     }
                     value={`${n.name} ${n.title} note`}
                     onSelect={() => run(() => openNote(n.name))}

@@ -215,7 +215,7 @@ const STATUS = {
   syncing: { label: "Updating…", dot: "animate-pulse bg-amber-500" },
   synced: { label: "Up to date", dot: "bg-green-500" },
   offline: {
-    label: "Offline — changes sync when you reconnect",
+    label: "Offline. Changes sync when you reconnect.",
     dot: "bg-muted-foreground",
   },
   gone: { label: "No longer shared", dot: "bg-red-500" },

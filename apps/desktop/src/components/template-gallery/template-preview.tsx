@@ -480,9 +480,9 @@ export function TemplatePreview() {
                 <div className="min-w-0 flex-1">
                   <DialogTitle className="text-sm">{template.name}</DialogTitle>
                   <DialogDescription className="mt-0.5 truncate text-xs">
-                    {template.description} — {template.documentClass}
+                    {template.description} · {template.documentClass}
                     {template.packages.length > 0 &&
-                      ` — ${template.packages.length} packages`}
+                      ` · ${template.packages.length} packages`}
                   </DialogDescription>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">

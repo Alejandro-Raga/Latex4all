@@ -462,7 +462,7 @@ async function relocateOpenProject(
   await state.saveAllFiles();
   const dirtyFiles = get().files.filter((f) => f.isDirty && f.content != null);
   if (dirtyFiles.length > 0) {
-    throw new Error("Save failed. Please save changes first.");
+    throw new Error("Save your changes first.");
   }
 
   clearPdfBytesCache();

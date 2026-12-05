@@ -2011,7 +2011,7 @@ export function LatexEditor() {
                   ) : collabStatus === "outdated" ? (
                     "Update Latex4All to sync"
                   ) : (
-                    "Offline — your changes will sync when you reconnect"
+                    "Offline. Your changes sync when you reconnect."
                   )}
                 </div>
               )}

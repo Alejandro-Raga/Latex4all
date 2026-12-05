@@ -480,7 +480,7 @@ const UserMessage: FC<{ message: ClaudeStreamMessage }> = ({ message }) => {
           ? { message: m[3], location: `${m[1]}:${m[2]}` }
           : { message: line.replace(/^- /, "") };
       });
-    return renderErrorBlock(`Lint Errors — ${fileName}`, errors, prompt);
+    return renderErrorBlock(`Lint errors in ${fileName}`, errors, prompt);
   }
 
   if (compileErrorMatch) {

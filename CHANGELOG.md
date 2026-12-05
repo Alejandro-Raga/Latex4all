@@ -456,16 +456,15 @@ tag.
   vault notes go to the Trash. Restoring a snapshot from History first
   keeps the current state as a snapshot, so a restore can be undone.
 
-- Sync safety:
-  - A file another program has open is never synced as emptied or
-    deleted; syncing waits until it can be read.
-  - Many files missing from a folder at once (a cloud app catching up) are
-    not deleted for everyone; the deletion waits 10 minutes.
-  - Files removed by a sync (deleted on another computer) go to the Trash.
-  - A project's saved sync state is only used for that project.
-  - A project deleted or stopped on one computer isn't fetched back there.
-  - Linked computers no longer overwrite each other's record of where a
-    project is, and a folder that is another project is never relinked.
+- Sync: a file another program has open is never synced as emptied or
+  deleted; syncing waits until it can be read.
+- Sync: many files missing from a folder at once (a cloud app catching up) are
+  not deleted for everyone; the deletion waits 10 minutes.
+- Sync: files removed by a sync (deleted on another computer) go to the Trash.
+- Sync: a project's saved sync state is only used for that project.
+- Sync: a project deleted or stopped on one computer isn't fetched back there.
+- Sync: linked computers no longer overwrite each other's record of where a
+  project is, and a folder that is another project is never relinked.
 
 - Linked devices: two projects syncing in the background at the same time
   could write one project's files into the other. Background syncs now run
@@ -492,21 +491,20 @@ tag.
   when the timeline isn't zoomed in.
 - Timeline: papers to read show their titles under the line (not their
   link and tags), and more of the dates there are named.
-- Your work is safer:
-  - Edits made in the last seconds are saved when you open another
-    project, close one, close the window or quit.
-  - A file, plan or list that can't be read for a moment (a sync app
-    holding it) is never taken for empty and written over.
-  - Two quick changes to a plan can't undo each other.
-  - Highlights, lists and where you left off are written whole, so a
-    crash can't leave them cut short.
-  - A note half edited in the vault is saved when you quit.
-  - Deleting a task, section or milestone can be undone from the notice
-    that follows.
-  - A copy of a shared project's folder (made outside the app) doesn't
-    sync, so it can't overwrite the original.
-  - A project's settings, comments or vault note that changed elsewhere,
-    or can't be read, aren't written over.
+- Saving: edits made in the last seconds are saved when you open another
+  project, close one, close the window or quit.
+- Saving: a file, plan or list that can't be read for a moment (a sync app
+  holding it) is never taken for empty and written over.
+- Saving: two quick changes to a plan can't undo each other.
+- Saving: highlights, lists and where you left off are written whole, so a
+  crash can't leave them cut short.
+- Saving: a note half edited in the vault is saved when you quit.
+- Saving: deleting a task, section or milestone can be undone from the notice
+  that follows.
+- Saving: a copy of a shared project's folder (made outside the app) doesn't
+  sync, so it can't overwrite the original.
+- Saving: a project's settings, comments or vault note that changed elsewhere,
+  or can't be read, aren't written over.
 - Shared projects: switching to another project while a shared one was
   open could send the new project's files (its Plan.md) to the shared one,
   replacing them there and on collaborators' computers.

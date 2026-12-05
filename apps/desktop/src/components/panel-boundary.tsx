@@ -10,7 +10,7 @@ const log = createLogger("panel");
 function details(name: string, error: unknown): string {
   const e = error instanceof Error ? error : new Error(String(error));
   return [
-    `Latex4All — ${name} stopped working`,
+    `Latex4All: ${name} stopped working`,
     `${e.name}: ${e.message}`,
     e.stack ?? "",
     `(${navigator.userAgent})`,

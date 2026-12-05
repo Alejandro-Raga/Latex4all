@@ -2429,7 +2429,7 @@ function FilePreview({
       <div className="h-full overflow-auto p-3">
         {preview.truncated && (
           <p className="mb-2 text-amber-600 text-xs dark:text-amber-500">
-            File is large — showing the first part only.
+            Large file: only the first part is shown.
           </p>
         )}
         <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
