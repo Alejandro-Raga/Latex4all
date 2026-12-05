@@ -13,6 +13,7 @@ import {
   ExternalLinkIcon,
   XIcon,
   HighlighterIcon,
+  SpellCheckIcon,
   EyeOffIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
@@ -367,28 +368,20 @@ export function EditorToolbar({
   }
 
   return (
-    <div className="pane-header flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] min-w-0 items-center gap-1 border-b px-2 pt-[var(--titlebar-height)]">
-      <div className="flex min-w-0 max-w-[min(18rem,35vw)] shrink items-center gap-1.5">
-        <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span
-          className="min-w-0 truncate font-medium text-muted-foreground text-sm"
-          title={activeFilePath ?? fileName}
-        >
-          {fileName}
-        </span>
-      </div>
-      <div className="mx-2 h-4 w-px shrink-0 bg-border" />
-      {/* Scrolls sideways when the pane is narrow, fading out where it's cut
-          off so it never looks fused with the buttons after it. */}
-      <div
-        data-scroll-sideways
-        className="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto pr-5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] [&>*]:shrink-0"
-      >
-        <LatexRibbon editorView={editorView} />
-        <div className="mx-2 h-4 w-px bg-border" />
+    <div className="shrink-0">
+      <div className="pane-header flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] min-w-0 items-center gap-1 border-b px-2 pt-[var(--titlebar-height)]">
+        <div className="flex min-w-0 max-w-[min(18rem,35vw)] shrink items-center gap-1.5">
+          <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span
+            className="min-w-0 truncate font-medium text-muted-foreground text-sm"
+            title={activeFilePath ?? fileName}
+          >
+            {fileName}
+          </span>
+        </div>
+        <div data-tauri-drag-region className="flex-1 self-stretch" />
         {/* Vim keys change what a click and typing do, so they're switched
-            on in Settings, not by a button beside the ribbon's; when on,
-            this says so, and turns them off. */}
+          on in Settings; when on, this says so, and turns them off. */}
         {vimMode && (
           <Button
             variant="default"
@@ -400,76 +393,90 @@ export function EditorToolbar({
             Vim on ×
           </Button>
         )}
-        <Button
-          variant={grammarCheckEnabled ? "default" : "ghost"}
-          size="sm"
-          className="h-6 px-2 font-mono text-xs"
-          onClick={toggleGrammarCheck}
-          title={
-            grammarStatus === "ready"
-              ? "Toggle grammar checking (LanguageTool server running locally)"
-              : "Toggle grammar checking — runs a LanguageTool server on your machine, downloaded on first use"
-          }
-        >
-          GRAMMAR
-        </Button>
-        <Select value={checkLanguage} onValueChange={setCheckLanguage}>
-          <SelectTrigger
-            size="sm"
-            className="h-6! w-auto text-xs"
-            title="Spelling & grammar check language"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {CHECK_LANGUAGES.map((lang) => (
-              <SelectItem key={lang.code} value={lang.code}>
-                {lang.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {languageUnchecked && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 gap-1 px-2 text-amber-600 text-xs hover:text-amber-600 dark:text-amber-500"
-            onClick={downloadActiveLanguage}
-            disabled={languagePackInstalling !== null}
-            title={`Nothing on this machine can spell check ${activePack?.label ?? checkLanguage}. Download a dictionary for it.`}
-          >
-            {languagePackInstalling === activePack?.code ? (
-              <Loader2Icon className="size-3 animate-spin" />
-            ) : (
-              <AlertTriangleIcon className="size-3" />
-            )}
-            Not checked
-          </Button>
-        )}
         <Popover>
           <PopoverTrigger asChild>
             <Button
-              variant="ghost"
+              variant={grammarCheckEnabled ? "secondary" : "ghost"}
               size="sm"
-              className="h-6 px-2 font-mono text-xs"
-              title="Words marked as not-a-typo"
+              className="relative h-6 shrink-0 gap-1 px-1.5 text-xs"
+              title="Spelling and grammar"
+              aria-label="Spelling and grammar"
             >
-              IGNORED
-              {ignoredWords.length > 0 ? ` (${ignoredWords.length})` : ""}
+              <SpellCheckIcon className="size-3.5" />
+              {languageUnchecked && (
+                <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500" />
+              )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-64 p-0">
+          <PopoverContent align="end" className="w-72 p-0">
+            <div className="space-y-2 border-border border-b px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm">Grammar</span>
+                <Button
+                  variant={grammarCheckEnabled ? "default" : "outline"}
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={toggleGrammarCheck}
+                  aria-pressed={grammarCheckEnabled}
+                  title={
+                    grammarStatus === "ready"
+                      ? "LanguageTool runs on this computer"
+                      : "Runs LanguageTool on this computer; downloaded the first time"
+                  }
+                >
+                  {grammarCheckEnabled ? "On" : "Off"}
+                </Button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm">Language</span>
+                <Select value={checkLanguage} onValueChange={setCheckLanguage}>
+                  <SelectTrigger
+                    size="sm"
+                    className="h-7! w-auto text-xs"
+                    aria-label="Spelling and grammar language"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CHECK_LANGUAGES.map((lang) => (
+                      <SelectItem key={lang.code} value={lang.code}>
+                        {lang.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {languageUnchecked && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 w-full gap-1.5 text-amber-600 text-xs hover:text-amber-600 dark:text-amber-500"
+                  onClick={downloadActiveLanguage}
+                  disabled={languagePackInstalling !== null}
+                >
+                  {languagePackInstalling === activePack?.code ? (
+                    <Loader2Icon className="size-3 animate-spin" />
+                  ) : (
+                    <AlertTriangleIcon className="size-3" />
+                  )}
+                  No dictionary for {activePack?.label ?? checkLanguage}:
+                  download one
+                </Button>
+              )}
+            </div>
             <div className="border-border border-b px-3 py-2">
-              <p className="font-medium text-sm">Ignored words</p>
+              <p className="font-medium text-sm">
+                Ignored words
+                {ignoredWords.length > 0 ? ` (${ignoredWords.length})` : ""}
+              </p>
               <p className="text-muted-foreground text-xs">
-                Won't be flagged as spelling mistakes.
+                Not marked as spelling mistakes.
               </p>
             </div>
             <div className="max-h-64 overflow-y-auto p-1.5">
               {ignoredWords.length === 0 ? (
                 <p className="px-1.5 py-2 text-muted-foreground text-xs">
-                  No ignored words yet. Right-click a misspelled word and choose
-                  Ignore.
+                  None yet. Right-click a misspelled word and choose Ignore.
                 </p>
               ) : (
                 ignoredWords.map((word) => (
@@ -479,9 +486,10 @@ export function EditorToolbar({
                   >
                     <span className="truncate">{word}</span>
                     <button
+                      type="button"
                       aria-label={`Stop ignoring "${word}"`}
                       onClick={() => handleRemoveIgnoredWord(word)}
-                      className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
                     >
                       <XIcon className="size-3.5" />
                     </button>
@@ -491,90 +499,99 @@ export function EditorToolbar({
             </div>
           </PopoverContent>
         </Popover>
-      </div>
-      <div data-tauri-drag-region className="flex-1 self-stretch" />
-      <div className="mx-1 h-4 w-px shrink-0 bg-divider" />
-      <TooltipIconButton
-        tooltip={
-          showAnnotations
-            ? "Hide highlights and notes"
-            : "Show highlights and notes"
-        }
-        onClick={() => setShowAnnotations(!showAnnotations)}
-        className={cn(
-          "shrink-0",
-          !showAnnotations && "text-muted-foreground/60",
-        )}
-      >
-        {showAnnotations ? (
-          <HighlighterIcon className="size-4" />
-        ) : (
-          <EyeOffIcon className="size-4" />
-        )}
-      </TooltipIconButton>
-      <Button
-        variant={notesOpen && !showingChat ? "secondary" : "ghost"}
-        size="sm"
-        className="h-6 shrink-0 gap-1 px-1.5 text-xs"
-        onClick={() => togglePanel("notes")}
-        title="Notes"
-        aria-label="Notes"
-      >
-        <MessageSquareIcon className="size-3.5" />
-        {openNotes > 0 && <span>{openNotes}</span>}
-      </Button>
-      {chatDays > 0 && (
-        <Button
-          variant={showingChat ? "secondary" : "ghost"}
-          size="sm"
-          className="relative h-6 shrink-0 gap-1 px-1.5 text-xs"
-          onClick={() => togglePanel("chat")}
-          title="Chat"
-          aria-label="Chat"
-        >
-          <MessagesSquareIcon className="size-3.5" />
-          {unreadChat > 0 && !showingChat && (
-            <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
-              {unreadChat}
-            </span>
-          )}
-        </Button>
-      )}
-      <ZoteroButton />
-      <CollabButton />
-      {editors.length === 1 && (
+        <div className="mx-1 h-4 w-px shrink-0 bg-divider" />
         <TooltipIconButton
-          tooltip={`Open in ${editors[0].name}`}
-          onClick={() => openInEditor(editors[0].id)}
-          className={getOpenEditorButtonClassName(editors[0])}
+          tooltip={
+            showAnnotations
+              ? "Hide highlights and notes"
+              : "Show highlights and notes"
+          }
+          onClick={() => setShowAnnotations(!showAnnotations)}
+          className={cn(
+            "shrink-0",
+            !showAnnotations && "text-muted-foreground/60",
+          )}
         >
-          <OpenEditorIcon editor={editors[0]} />
+          {showAnnotations ? (
+            <HighlighterIcon className="size-4" />
+          ) : (
+            <EyeOffIcon className="size-4" />
+          )}
         </TooltipIconButton>
-      )}
-      {editors.length > 1 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6 p-1"
-              title="Open in editor"
-            >
-              <ExternalLinkIcon className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {editors.map((editor) => (
-              <DropdownMenuItem
-                key={editor.id}
-                onClick={() => openInEditor(editor.id)}
+        <Button
+          variant={notesOpen && !showingChat ? "secondary" : "ghost"}
+          size="sm"
+          className="h-6 shrink-0 gap-1 px-1.5 text-xs"
+          onClick={() => togglePanel("notes")}
+          title="Notes"
+          aria-label="Notes"
+        >
+          <MessageSquareIcon className="size-3.5" />
+          {openNotes > 0 && <span>{openNotes}</span>}
+        </Button>
+        {chatDays > 0 && (
+          <Button
+            variant={showingChat ? "secondary" : "ghost"}
+            size="sm"
+            className="relative h-6 shrink-0 gap-1 px-1.5 text-xs"
+            onClick={() => togglePanel("chat")}
+            title="Chat"
+            aria-label="Chat"
+          >
+            <MessagesSquareIcon className="size-3.5" />
+            {unreadChat > 0 && !showingChat && (
+              <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
+                {unreadChat}
+              </span>
+            )}
+          </Button>
+        )}
+        <ZoteroButton />
+        <CollabButton />
+        {editors.length === 1 && (
+          <TooltipIconButton
+            tooltip={`Open in ${editors[0].name}`}
+            onClick={() => openInEditor(editors[0].id)}
+            className={getOpenEditorButtonClassName(editors[0])}
+          >
+            <OpenEditorIcon editor={editors[0]} />
+          </TooltipIconButton>
+        )}
+        {editors.length > 1 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 p-1"
+                title="Open in editor"
               >
-                {editor.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+                <ExternalLinkIcon className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {editors.map((editor) => (
+                <DropdownMenuItem
+                  key={editor.id}
+                  onClick={() => openInEditor(editor.id)}
+                >
+                  {editor.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      {/* The ribbon: a row of its own, all the pane's width. Scrolls sideways
+        when narrow, fading out where it's cut off. */}
+      <div
+        data-scroll-sideways
+        role="toolbar"
+        aria-label="Formatting"
+        className="scrollbar-none flex h-9 min-w-0 items-center gap-1 overflow-x-auto border-b px-2 pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] [&>*]:shrink-0 [&_button]:h-7 [&_button]:min-w-7"
+      >
+        <LatexRibbon editorView={editorView} />
+      </div>
     </div>
   );
 }

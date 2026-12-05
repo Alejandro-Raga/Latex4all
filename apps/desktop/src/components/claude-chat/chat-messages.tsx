@@ -214,6 +214,36 @@ export const ChatMessages: FC = () => {
     });
   }, [messages]);
 
+  // Your last message, pinned at the top once it scrolls out of sight.
+  const lastUser = useMemo(() => {
+    for (let i = displayMessages.length - 1; i >= 0; i--) {
+      const text = userMessageText(displayMessages[i]);
+      if (text) return { index: i, text };
+    }
+    return null;
+  }, [displayMessages]);
+  const lastUserRef = useRef<HTMLDivElement>(null);
+  const [lastUserAbove, setLastUserAbove] = useState(false);
+  useEffect(() => {
+    const el = lastUserRef.current;
+    const root = viewportRef.current;
+    if (!el || !root) {
+      setLastUserAbove(false);
+      return;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        const top = entry.rootBounds?.top ?? 0;
+        setLastUserAbove(
+          !entry.isIntersecting && entry.boundingClientRect.top < top,
+        );
+      },
+      { root },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [lastUser?.index]);
+
   // Auto-scroll to bottom (only if user hasn't scrolled up)
   useEffect(() => {
     if (shouldAutoScrollRef.current && viewportRef.current) {
@@ -260,8 +290,35 @@ export const ChatMessages: FC = () => {
           </div>
         )}
 
+      {lastUser && lastUserAbove && (
+        <div className="sticky top-0 z-10 h-0">
+          <button
+            type="button"
+            onClick={() =>
+              lastUserRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              })
+            }
+            title="Go to your message"
+            className={cn(
+              "absolute inset-x-0 top-0 mx-auto block w-full rounded-lg border border-border bg-muted/95 px-3 py-1.5 text-left text-foreground text-xs shadow-sm backdrop-blur hover:bg-muted",
+              THREAD_MAX_WIDTH,
+            )}
+          >
+            <span className="line-clamp-2 whitespace-pre-wrap">
+              {lastUser.text}
+            </span>
+          </button>
+        </div>
+      )}
+
       {displayMessages.map((msg, idx) => (
-        <div key={idx} className={cn("mx-auto w-full", THREAD_MAX_WIDTH)}>
+        <div
+          key={idx}
+          ref={idx === lastUser?.index ? lastUserRef : undefined}
+          className={cn("mx-auto w-full", THREAD_MAX_WIDTH)}
+        >
           <MessageBubble message={msg} toolResultMap={toolResultMap} />
         </div>
       ))}
@@ -306,6 +363,27 @@ const MessageBubble: FC<{
 });
 
 // ─── User Message ───
+
+/** What you wrote in a message, without the context line above it. */
+function userMessageText(message: ClaudeStreamMessage): string {
+  if (message.type !== "user") return "";
+  const raw = message.message?.content;
+  const text = Array.isArray(raw)
+    ? raw
+        .filter((b) => b.type === "text")
+        .map((b) => b.text)
+        .join("\n")
+    : typeof raw === "string"
+      ? raw
+      : "";
+  const m = text.match(/^([^\n]+)\n([\s\S]*)$/);
+  const first = m?.[1]?.trim() ?? "";
+  const labelled =
+    first.startsWith("@") ||
+    first.startsWith("~@") ||
+    /^Pasted image(?: \d+)?(?:, Pasted image(?: \d+)?)*$/.test(first);
+  return (labelled && m ? m[2] : text).trim();
+}
 
 const UserMessage: FC<{ message: ClaudeStreamMessage }> = ({ message }) => {
   const rawContent = message.message?.content;

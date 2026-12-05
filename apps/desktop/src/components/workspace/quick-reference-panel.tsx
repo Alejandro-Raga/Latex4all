@@ -920,6 +920,7 @@ export function QuickReferencePanel({
         <PanelGroup
           key={direction}
           direction={direction}
+          autoSaveId={`reference-browse-${direction}`}
           className="min-h-0 flex-1"
         >
           {!fullPreview && (
@@ -1212,6 +1213,7 @@ export function QuickReferencePanel({
         <PanelGroup
           key={direction}
           direction={direction}
+          autoSaveId={`reference-project-${direction}`}
           className="min-h-0 flex-1"
         >
           {!fullPreview && (

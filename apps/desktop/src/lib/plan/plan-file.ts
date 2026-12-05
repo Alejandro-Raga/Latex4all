@@ -59,6 +59,11 @@ export interface Task {
    * first had. Written `[extended:: 2 from 2026-11-22]`.
    */
   extended?: Extended;
+  /**
+   * How a closed task ended, when not simply done: written
+   * `[outcome:: dropped]`; its box stays checked, so Obsidian sees it closed.
+   */
+  outcome?: Outcome;
   subtasks: Task[];
   /** Indented lines under it that aren't subtasks, as written. */
   notes: string[];
@@ -107,6 +112,32 @@ const REPEAT =
 export type Repeat = string;
 const DONE = new RegExp(`\\s*✅\\s*${DATE}`);
 const PRIORITY = /\s*([🔺⏫🔼🔽])️?/u;
+
+/** How a closed task ended, besides done. */
+export type Outcome = "delegated" | "superseded" | "dropped";
+
+export const OUTCOMES: { value: Outcome | undefined; label: string }[] = [
+  { value: undefined, label: "Done" },
+  { value: "delegated", label: "Delegated" },
+  { value: "superseded", label: "Superseded" },
+  { value: "dropped", label: "Dropped" },
+];
+
+const OUTCOME = /\s*\[outcome::\s*(delegated|superseded|dropped)\s*\]/i;
+
+/**
+ * How many days after its due date a task was closed (0: on time or early,
+ * or no due date or close date to tell).
+ */
+export function daysLate(task: Task): number {
+  if (!task.done || !task.due || !task.doneOn) return 0;
+  const day = (d: string) =>
+    Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  return Math.max(
+    0,
+    Math.round((day(task.doneOn) - day(task.due)) / 86_400_000),
+  );
+}
 
 export interface Extended {
   times: number;
@@ -170,6 +201,7 @@ function parseTaskText(done: boolean, text: string): Task {
         rest.slice(0, clock.index) + rest.slice(clock.index + clock[0].length);
     }
   }
+  const outcomeText = take(OUTCOME)?.toLowerCase() as Outcome | undefined;
   let extended: Extended | undefined;
   const ext = EXTENDED.exec(rest);
   if (ext && Number(ext[1]) > 0) {
@@ -196,6 +228,7 @@ function parseTaskText(done: boolean, text: string): Task {
     ...(every ? { repeat: every } : {}),
     ...(time ? { time } : {}),
     ...(extended ? { extended } : {}),
+    ...(outcomeText ? { outcome: outcomeText } : {}),
     subtasks: [],
     notes: [],
   };
@@ -288,7 +321,10 @@ function taskLine(task: Task, indent = ""): string {
           /- \[[ xX]\]/,
           `- [${task.done ? "x" : " "}]`,
         );
-        const bare = box.replace(DONE, "");
+        // Open again: its outcome goes with its done date.
+        const bare = task.done
+          ? box.replace(DONE, "")
+          : box.replace(DONE, "").replace(OUTCOME, "");
         return task.done && task.doneOn ? `${bare} ✅ ${task.doneOn}` : bare;
       }
     }
@@ -300,6 +336,7 @@ function taskLine(task: Task, indent = ""): string {
     parts.push(
       `[extended:: ${task.extended.times} from ${task.extended.from}]`,
     );
+  if (task.done && task.outcome) parts.push(`[outcome:: ${task.outcome}]`);
   if (task.priority) parts.push(PRIORITY_MARK[task.priority]);
   if (task.repeat) parts.push(`🔁 ${task.repeat}`);
   if (task.start) parts.push(`🛫 ${task.start}`);
@@ -320,6 +357,7 @@ const canonical = (t: Task) =>
     t.done ? (t.doneOn ?? "") : "",
     t.time ?? "",
     t.extended ? `${t.extended.times} ${t.extended.from}` : "",
+    t.done ? (t.outcome ?? "") : "",
   ]);
 
 export function serializePlan(plan: Plan): string {
@@ -501,6 +539,8 @@ export function toggleTask(plan: Plan, ref: TaskRef, now = new Date()): Plan {
   const checked = updateTask(plan, ref, {
     done: !task.done,
     doneOn: task.done ? undefined : today(now),
+    // Open again: no longer ended any way.
+    ...(task.done ? { outcome: undefined } : {}),
   });
   if (task.done || !task.repeat || ref.path?.length) return checked;
   const due = nextDate(task.due ?? today(now), task.repeat);
@@ -512,6 +552,7 @@ export function toggleTask(plan: Plan, ref: TaskRef, now = new Date()): Plan {
     doneOn: undefined,
     // Next time starts on time: at the same hour, not extended.
     extended: undefined,
+    outcome: undefined,
     due,
     subtasks: task.subtasks.map((s) => ({
       ...detached(s),

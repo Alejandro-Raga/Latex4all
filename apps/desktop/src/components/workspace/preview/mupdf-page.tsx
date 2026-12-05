@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, useCallback, memo } from "react";
 import { mergeLineRects } from "@/lib/pdf-line-rects";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
+import { toast } from "sonner";
 import { createLogger } from "@/lib/debug/logger";
 import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
 import type { StructuredTextData, LinkData } from "@/lib/mupdf/types";
 import type { PdfAnnotationRect } from "./pdf-viewer";
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+
+/** Documents already told their pages have no text to select. */
+const toldNoText = new Set<number>();
 
 const log = createLogger("mupdf-page");
 const RENDER_SCALE_DEBOUNCE_MS = 260;
@@ -161,11 +165,36 @@ export const MupdfPage = memo(function MupdfPage({
       );
   }, [docId, pageIndex, scale, isVisible, renderPage]);
 
+  // A page with next to no text (a scan): dragging over it selects
+  // nothing, so say why, once per document.
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  const textChars =
+    textData?.blocks.reduce(
+      (n, b) => n + b.lines.reduce((m, l) => m + l.text.trim().length, 0),
+      0,
+    ) ?? null;
+  const noText = textChars !== null && textChars < 120;
+
   return (
     <div
       className="mupdf-page relative mb-4 shadow-lg"
       data-page-number={pageIndex + 1}
       style={{ width: cssW, height: cssH }}
+      onPointerDown={(e) => {
+        pressedAt.current = noText ? { x: e.clientX, y: e.clientY } : null;
+      }}
+      onPointerUp={(e) => {
+        const from = pressedAt.current;
+        pressedAt.current = null;
+        if (!from || toldNoText.has(docId)) return;
+        const moved = Math.hypot(e.clientX - from.x, e.clientY - from.y);
+        if (moved < 8 || !window.getSelection()?.isCollapsed) return;
+        toldNoText.add(docId);
+        toast("This page has no text to select", {
+          description:
+            "It's a scanned image, so it can't be highlighted. OCR the PDF (Acrobat or ocrmypdf can) to add its text.",
+        });
+      }}
     >
       <canvas
         ref={canvasRef}

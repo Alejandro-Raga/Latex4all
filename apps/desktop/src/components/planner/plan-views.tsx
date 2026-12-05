@@ -52,6 +52,7 @@ import {
   childRef,
   addSection,
   addTask,
+  daysLate,
   deleteSection,
   deleteTask,
   moveTask,
@@ -1494,6 +1495,34 @@ const dayTitle = (iso: string) => {
   });
 };
 
+/**
+ * Of the finished tasks that had a due date: how many were on time, and by
+ * how much the late ones were late. Dropped and superseded ones don't count.
+ */
+function LatenessSummary({ tasks }: { tasks: Task[] }) {
+  const dated = tasks.filter(
+    (t) =>
+      t.done &&
+      t.due &&
+      t.doneOn &&
+      t.outcome !== "dropped" &&
+      t.outcome !== "superseded",
+  );
+  if (dated.length === 0) return null;
+  const late = dated.map(daysLate).filter((n) => n > 0);
+  const onTime = dated.length - late.length;
+  const average = late.length
+    ? Math.round((late.reduce((a, b) => a + b, 0) / late.length) * 10) / 10
+    : 0;
+  return (
+    <p className="mb-4 text-muted-foreground text-xs">
+      On time: {onTime} of {dated.length}
+      {late.length > 0 &&
+        ` · the late ones by ${average} ${average === 1 ? "day" : "days"} on average`}
+    </p>
+  );
+}
+
 function Group({
   title,
   count,
@@ -1660,6 +1689,9 @@ export function SmartView({
         : undefined;
   return (
     <div className="px-8 py-5">
+      {filter === "completed" && (
+        <LatenessSummary tasks={shown.map((t) => t.task)} />
+      )}
       {inbox && filter !== "completed" && (
         <QuickAdd
           autoFocus

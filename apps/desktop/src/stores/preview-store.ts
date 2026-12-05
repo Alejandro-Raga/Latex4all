@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { loadPaneLayout } from "@/lib/pane-layout";
 
 interface PreviewState {
   visible: boolean;
@@ -7,7 +8,7 @@ interface PreviewState {
 }
 
 export const usePreviewStore = create<PreviewState>((set) => ({
-  visible: true,
+  visible: loadPaneLayout().pdf,
   toggle: () => set((s) => ({ visible: !s.visible })),
   setVisible: (v) => set({ visible: v }),
 }));

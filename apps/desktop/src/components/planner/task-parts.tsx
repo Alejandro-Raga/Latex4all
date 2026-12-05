@@ -36,8 +36,10 @@ import {
 } from "@/components/ui/popover";
 import { dayFromToday, dueLabel } from "@/lib/plan/dates";
 import {
+  daysLate,
   notesLines,
   notesText,
+  OUTCOMES,
   type Priority,
   type Task,
   sectionName,
@@ -337,6 +339,60 @@ export function ExtendButton({
   );
 }
 
+/** "3 days late", for a task closed after its due date. */
+export const lateText = (task: Task) => {
+  const n = daysLate(task);
+  return n === 0 ? null : n === 1 ? "1 day late" : `${n} days late`;
+};
+
+/** How a closed task ended (unless simply done) and how late. */
+export function ClosedBadge({ task }: { task: Task }) {
+  if (!task.done) return null;
+  const how = task.outcome
+    ? OUTCOMES.find((o) => o.value === task.outcome)?.label
+    : null;
+  const late = lateText(task);
+  if (!how && !late) return null;
+  return (
+    <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      {how && <span className="rounded bg-muted px-1.5 py-px">{how}</span>}
+      {late && (
+        <span className="text-amber-600 dark:text-amber-400">{late}</span>
+      )}
+    </span>
+  );
+}
+
+/** For a closed task: how it ended (done, delegated, superseded, dropped). */
+function OutcomePicker({
+  task,
+  onChange,
+}: {
+  task: Task;
+  onChange: (change: Partial<Task>) => void;
+}) {
+  if (!task.done) return null;
+  return (
+    <select
+      value={task.outcome ?? ""}
+      onChange={(e) =>
+        onChange({
+          outcome: (e.target.value || undefined) as Task["outcome"],
+        })
+      }
+      title="How it ended"
+      aria-label="How it ended"
+      className="h-7 rounded-md border-0 bg-transparent px-1.5 text-xs hover:bg-muted"
+    >
+      {OUTCOMES.map((o) => (
+        <option key={o.label} value={o.value ?? ""}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** Subtasks done, as a count and a thin bar. */
 export function Progress({ subtasks }: { subtasks: Task[] }) {
   if (subtasks.length === 0) return null;
@@ -481,6 +537,7 @@ export function TaskRow({
           />
         )}
         {task.due && !task.done && <DueBadge due={task.due} time={task.time} />}
+        <ClosedBadge task={task} />
       </span>
     </div>
   );
@@ -674,6 +731,12 @@ export function TaskDetails({
           priority={task.priority}
           onToggle={actions.toggle}
         />
+        <OutcomePicker task={task} onChange={actions.change} />
+        {task.done && lateText(task) && (
+          <span className="text-[11px] text-amber-600 dark:text-amber-400">
+            {lateText(task)}
+          </span>
+        )}
         <span className="mx-1 h-4 w-px bg-border" />
         <DueButton
           due={task.due}

@@ -23,6 +23,11 @@ tag.
 
 ### Added
 
+- Chat: your last message stays pinned at the top while you scroll
+  through the reply. Click it to go back to it.
+- Planner: finished tasks can be marked Delegated, Superseded or Dropped,
+  and say how many days late they were. Completed shows how many were on
+  time.
 - Reading: lists show which papers are still **To get** (no PDF yet). Right-
   click one and choose **Get the PDF**: the app finds a free, legal copy
   (open-access journals, repositories, preprints) and attaches it in
@@ -322,6 +327,9 @@ tag.
 
 ### Changed
 
+- The window remembers your panel widths and which panes you closed.
+- Writing toolbar: formatting has a row of its own, and spelling, grammar
+  and ignored words are in one menu.
 - Menus say the same things everywhere: Read for papers and PDFs, Open
   project for projects. The daily summary's Open Planner opens the
   Planner itself.
@@ -346,6 +354,7 @@ tag.
 
 ### Fixed
 
+- Dragging over a scanned PDF page now says why nothing gets selected.
 - A task's notes no longer lose everything after a blank line once you
   finish writing them, and notes on a subtask stay on the subtask.
 - Planner lists no longer show the same task twice after syncing between

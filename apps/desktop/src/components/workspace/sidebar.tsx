@@ -1388,7 +1388,11 @@ export function Sidebar({
           {projectRoot && <ProjectStrip root={projectRoot} />}
 
           {/* Resizable sections */}
-          <PanelGroup direction="vertical" className="min-h-0 flex-1">
+          <PanelGroup
+            direction="vertical"
+            autoSaveId="sidebar-files-outline"
+            className="min-h-0 flex-1"
+          >
             {/* Files */}
             <Panel defaultSize={70} minSize={15}>
               <div

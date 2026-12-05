@@ -380,6 +380,38 @@ describe("task notes", () => {
   });
 });
 
+describe("closed tasks", () => {
+  it("keep how they ended, and are written back as they were", async () => {
+    const { daysLate } = await import("./plan-file");
+    const text =
+      "# L\n\n- [x] Old plan [outcome:: superseded] 📅 2026-11-20 ✅ 2026-11-23\n";
+    const plan = parsePlan(text);
+    const task = taskAt(plan, { section: 0, item: 2 });
+    expect(task?.outcome).toBe("superseded");
+    expect(task?.title).toBe("Old plan");
+    expect(task && daysLate(task)).toBe(3);
+    expect(serializePlan(plan)).toBe(text);
+  });
+
+  it("lose their outcome when opened again", async () => {
+    const { toggleTask } = await import("./plan-file");
+    const plan = parsePlan(
+      "# L\n\n- [x] Call [outcome:: dropped] ✅ 2026-11-23\n",
+    );
+    const reopened = toggleTask(plan, { section: 0, item: 2 });
+    expect(serializePlan(reopened)).toBe("# L\n\n- [ ] Call\n");
+  });
+
+  it("are on time when closed by their due date", async () => {
+    const { daysLate } = await import("./plan-file");
+    const t = taskAt(
+      parsePlan("# L\n\n- [x] A 📅 2026-11-20 ✅ 2026-11-19\n"),
+      { section: 0, item: 2 },
+    );
+    expect(t && daysLate(t)).toBe(0);
+  });
+});
+
 describe("repeating tasks", () => {
   it("come back, due next time, when checked off", async () => {
     const { nextDate } = await import("./plan-file");

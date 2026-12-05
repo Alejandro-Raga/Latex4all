@@ -31,6 +31,7 @@ import {
 import { useDocumentStore } from "@/stores/document-store";
 import { usePreviewStore } from "@/stores/preview-store";
 import { setEditorFull, useEditorFull } from "@/stores/reader-full-store";
+import { loadPaneLayout, savePaneLayout } from "@/lib/pane-layout";
 
 const SIDEBAR_DEFAULT_SIZE = 18;
 const SIDEBAR_MIN_SIZE = 12;
@@ -60,11 +61,21 @@ export function WorkspaceLayout() {
   const sidebarAnimationFrameRef = useRef<number | null>(null);
   const sidebarAnimatingRef = useRef(false);
   const expandedSidebarSizeRef = useRef(SIDEBAR_DEFAULT_SIZE);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // As the window was left: panes shown, sidebar folded or not.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => loadPaneLayout().sidebarFolded,
+  );
   const [sidebarCollapsedSize, setSidebarCollapsedSize] = useState(
     SIDEBAR_COLLAPSED_SIZE_FALLBACK,
   );
-  const [codeVisible, setCodeVisible] = useState(true);
+  const [codeVisible, setCodeVisible] = useState(() => loadPaneLayout().code);
+  useEffect(() => {
+    savePaneLayout({
+      code: codeVisible,
+      pdf: previewVisible,
+      sidebarFolded: sidebarCollapsed,
+    });
+  }, [codeVisible, previewVisible, sidebarCollapsed]);
   const dockPanels = useOpenDockPanels();
   const editorFull = useEditorFull((st) => st.on);
   // ⌘⇧F (Ctrl+Shift+F) in and out; Esc out. Off on leaving the project.
@@ -233,13 +244,22 @@ export function WorkspaceLayout() {
 
   return (
     <div ref={workspaceRef} className="app-shell flex h-full">
-      <PanelGroup direction="horizontal" className="h-full min-w-0 flex-1">
+      {/* Widths kept between sessions, for each set of panes shown. */}
+      <PanelGroup
+        direction="horizontal"
+        autoSaveId="workspace-panes"
+        className="h-full min-w-0 flex-1"
+      >
         {/* Reading across the window: the PDF pane alone (in its place,
             so it keeps its page). */}
         {!editorFull && (
           <Panel
+            id="sidebar"
+            order={1}
             ref={sidebarPanelRef}
-            defaultSize={SIDEBAR_DEFAULT_SIZE}
+            defaultSize={
+              sidebarCollapsed ? sidebarCollapsedSize : SIDEBAR_DEFAULT_SIZE
+            }
             minSize={SIDEBAR_MIN_SIZE}
             maxSize={25}
             collapsible
@@ -277,6 +297,8 @@ export function WorkspaceLayout() {
 
         {codeVisible && !editorFull && (
           <Panel
+            id="code"
+            order={2}
             defaultSize={previewVisible ? 42.5 : 85}
             minSize={25}
             className="inset-panel min-w-0"
@@ -289,6 +311,8 @@ export function WorkspaceLayout() {
 
         {(previewVisible || editorFull) && (
           <Panel
+            id="pdf"
+            order={3}
             defaultSize={codeVisible ? 42.5 : 85}
             minSize={25}
             className="inset-panel min-w-0"
@@ -301,6 +325,8 @@ export function WorkspaceLayout() {
 
         {dockedPanels.length > 0 && !editorFull && (
           <Panel
+            id="dock"
+            order={4}
             defaultSize={26}
             minSize={16}
             maxSize={45}
