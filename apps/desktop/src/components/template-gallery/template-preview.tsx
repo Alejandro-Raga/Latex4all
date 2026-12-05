@@ -445,7 +445,7 @@ export function TemplatePreview() {
       closePreview();
     } catch (err) {
       console.error("Failed to create project:", err);
-      toast.error("Failed to create project", {
+      toast.error("Couldn't create the project", {
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {

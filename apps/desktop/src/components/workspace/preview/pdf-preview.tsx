@@ -936,10 +936,8 @@ export function PdfPreview() {
     if (pdfError) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-8">
-          <AlertCircleIcon className="mb-4 size-12 text-destructive" />
-          <h2 className="mb-2 font-medium text-destructive text-lg">
-            PDF Load Error
-          </h2>
+          <AlertCircleIcon className="mb-3 size-8 text-destructive" />
+          <h2 className="mb-1 font-medium text-sm">Couldn't open the PDF</h2>
           <p className="max-w-md text-center text-muted-foreground text-sm">
             {pdfError}
           </p>
@@ -1113,7 +1111,9 @@ export function PdfPreview() {
         </div>
         <div data-tauri-drag-region className="min-w-2 flex-1 self-stretch" />
         <div className="ml-auto flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1">
-          {pdfData && (
+          {/* Pages and zoom once there are pages (not "1 / 0" on a PDF
+              that couldn't be read). */}
+          {pdfData && numPages > 0 && (
             <>
               <Button
                 variant="ghost"

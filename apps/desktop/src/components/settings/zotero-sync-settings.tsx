@@ -1,4 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Loader2Icon, PlusIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -764,22 +771,27 @@ function TagsDialog({
                           </Button>
                         </>
                       ) : kind ? (
-                        <select
+                        <Select
                           value={kind}
-                          onChange={(e) =>
-                            setPicked((m) =>
-                              new Map(m).set(r.tag, e.target.value),
-                            )
+                          onValueChange={(v) =>
+                            setPicked((m) => new Map(m).set(r.tag, v))
                           }
-                          className="h-7 w-full rounded-md border border-input bg-background px-1.5 text-xs"
-                          aria-label={`Kind of note for ${r.tag}`}
                         >
-                          {types.map((t) => (
-                            <option key={t.kind} value={t.kind}>
-                              Pair with {article(t.label)}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            size="sm"
+                            className="h-7! w-full text-xs"
+                            aria-label={`Kind of note for ${r.tag}`}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {types.map((t) => (
+                              <SelectItem key={t.kind} value={t.kind}>
+                                Pair with {article(t.label)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       ) : null}
                     </span>
                   </li>

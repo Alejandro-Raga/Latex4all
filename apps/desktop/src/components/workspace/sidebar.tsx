@@ -1702,7 +1702,7 @@ export function Sidebar({
                   onClick={handleProjectRename}
                   disabled={!projectRenameValue.trim() || isRenamingProject}
                 >
-                  {isRenamingProject ? "Renaming..." : "Rename"}
+                  {isRenamingProject ? "Renaming…" : "Rename"}
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -1805,7 +1805,7 @@ export function Sidebar({
                   onClick={() => void confirmDeleteSelection()}
                   disabled={!pendingDeleteItems || isDeletingSelection}
                 >
-                  {isDeletingSelection ? "Deleting..." : "Delete"}
+                  {isDeletingSelection ? "Deleting…" : "Delete"}
                 </Button>
               </DialogFooter>
             </DialogContent>

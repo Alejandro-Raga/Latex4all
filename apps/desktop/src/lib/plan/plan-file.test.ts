@@ -393,6 +393,21 @@ describe("closed tasks", () => {
     expect(serializePlan(plan)).toBe(text);
   });
 
+  it("take an outcome picked after they were checked off", async () => {
+    const { updateTask } = await import("./plan-file");
+    const plan = parsePlan(
+      "# L\n\n- [x] Draft #writing 📅 2026-11-20 ✅ 2026-11-23\n",
+    );
+    const ref = { section: 0, item: 2 };
+    const text = serializePlan(updateTask(plan, ref, { outcome: "dropped" }));
+    expect(text).toContain("[outcome:: dropped]");
+    expect(taskAt(parsePlan(text), ref)?.outcome).toBe("dropped");
+    const back = serializePlan(
+      updateTask(parsePlan(text), ref, { outcome: undefined }),
+    );
+    expect(back).not.toContain("outcome");
+  });
+
   it("lose their outcome when opened again", async () => {
     const { toggleTask } = await import("./plan-file");
     const plan = parsePlan(

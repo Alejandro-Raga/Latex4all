@@ -1,4 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { getVersion } from "@tauri-apps/api/app";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -45,6 +52,7 @@ import {
 import { useVaultStore } from "@/stores/vault-store";
 import { useZoteroStore } from "@/stores/zotero-store";
 import { cn } from "@/lib/utils";
+import { Segmented } from "@/components/ui/segmented";
 import { useZoteroLibrary } from "@/lib/zotero-library";
 import { clearPdfCache, pdfCacheSize } from "@/lib/zotero-pdf-cache";
 import { ZoteroSourceControls } from "@/components/zotero-source-controls";
@@ -151,29 +159,12 @@ function PlannerSettings() {
           label="Important"
           detail="Tasks at this priority or higher."
         >
-          <div
-            role="radiogroup"
-            aria-label="Important from"
-            className="flex rounded-md border border-border p-0.5"
-          >
-            {IMPORTANT_FROM.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={importantFrom === o.value}
-                onClick={() => setImportantFrom(o.value)}
-                className={cn(
-                  "rounded px-2 py-0.5 text-xs",
-                  importantFrom === o.value
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Important from"
+            value={importantFrom}
+            options={IMPORTANT_FROM}
+            onChange={setImportantFrom}
+          />
         </SettingRow>
       </div>
     </div>
@@ -235,18 +226,18 @@ function ThemeSelect({
   label: string;
 }) {
   return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value as PdfTheme)}
-      aria-label={label}
-      className="h-7 rounded-md border border-input bg-background px-2 text-xs"
-    >
-      {PDF_THEMES.map((t) => (
-        <option key={t.id} value={t.id}>
-          {t.label}
-        </option>
-      ))}
-    </select>
+    <Select value={value} onValueChange={(v) => onChange(v as PdfTheme)}>
+      <SelectTrigger size="sm" className="h-7! w-32 text-xs" aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {PDF_THEMES.map((t) => (
+          <SelectItem key={t.id} value={t.id}>
+            {t.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -514,19 +505,25 @@ function VaultSettings() {
         detail="Obsidian Sync, iCloud, Dropbox, Syncthing, Git…"
       >
         {vaults.length > 0 && (
-          <select
+          <Select
             value={source?.kind === "local" ? (vaultPath ?? "") : ""}
-            onChange={(e) => e.target.value && useLocalFolder(e.target.value)}
-            aria-label="Obsidian vaults on this computer"
-            className="h-7 max-w-44 rounded-md border border-input bg-background px-2 text-xs"
+            onValueChange={(v) => v && useLocalFolder(v)}
           >
-            <option value="">Obsidian's vaults…</option>
-            {vaults.map((v) => (
-              <option key={v.path} value={v.path}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              size="sm"
+              className="h-7! max-w-44 text-xs"
+              aria-label="Obsidian vaults on this computer"
+            >
+              <SelectValue placeholder="Obsidian's vaults…" />
+            </SelectTrigger>
+            <SelectContent>
+              {vaults.map((v) => (
+                <SelectItem key={v.path} value={v.path}>
+                  {v.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
         <Button variant="outline" size="sm" onClick={chooseFolder}>
           <FolderOpenIcon className="size-3.5" />
@@ -610,8 +607,9 @@ export function SettingsView({
   const vim = useSettingsStore((s) => s.vimMode);
   const { theme = "system" } = useTheme();
   const pdfTheme = useSettingsStore((s) => s.pdfThemeMain);
+  // Connected without a name (a key alone) still reads "Connected".
   const zoteroUser = useZoteroStore((s) =>
-    s.isAuthenticated ? s.username : null,
+    s.isAuthenticated ? s.username || "Connected" : null,
   );
   const vaultKind = useVaultStore((s) => s.source?.kind ?? null);
   const zoteroSync = useSettingsStore((s) => s.zoteroAutoVault);
@@ -738,7 +736,7 @@ export function SettingsView({
     {
       id: "environment",
       label: "Tools",
-      meta: "Python, LaTeX, grammar",
+      meta: "Python, grammar",
       icon: CheckCircle2Icon,
       body: <EnvironmentStatus appVersion={appVersion} />,
       flush: true,
@@ -756,9 +754,7 @@ export function SettingsView({
     {
       id: "planner",
       label: "Planner",
-      meta: readingGoal
-        ? `Matrix, ${readingGoal} papers a week`
-        : "Daily summary, reading, matrix",
+      meta: readingGoal ? `${readingGoal} papers a week` : "Summary, matrix",
       icon: ListTodoIcon,
       body: <PlannerSettings />,
       flush: true,
@@ -774,7 +770,7 @@ export function SettingsView({
     {
       id: "memory",
       label: "General",
-      meta: memoryFresh ? "Start fresh" : "Resume where you left off",
+      meta: memoryFresh ? "Start fresh" : "Where you left off",
       icon: SlidersHorizontalIcon,
       body: <MemorySettings />,
       flush: true,

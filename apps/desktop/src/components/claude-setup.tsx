@@ -1045,8 +1045,8 @@ export function ClaudeSetup({
             )}
             {isSavingApiKey
               ? selectedProvider === "openai-compatible"
-                ? "Verifying..."
-                : "Saving..."
+                ? "Verifying…"
+                : "Saving…"
               : selectedProvider === "openai-compatible"
                 ? apiKeyOptional
                   ? "Verify and use local provider"

@@ -169,7 +169,7 @@ export function DebugPage() {
               </select>
               <input
                 type="text"
-                placeholder="Search..."
+                placeholder="Search…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="flex-1 rounded border bg-background px-2 py-1 text-xs"

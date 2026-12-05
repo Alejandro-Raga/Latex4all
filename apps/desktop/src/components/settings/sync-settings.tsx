@@ -360,6 +360,7 @@ export function LinkedDevices() {
                   >
                     <input
                       type="checkbox"
+                      className="size-3.5 shrink-0 accent-primary"
                       checked={!p.removed}
                       onChange={(e) => lib.setOnDevices(p.id, e.target.checked)}
                     />

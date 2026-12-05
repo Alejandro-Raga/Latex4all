@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { BookMarkedIcon, Loader2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/settings/settings-parts";
+import { Segmented } from "@/components/ui/segmented";
 import {
   Popover,
   PopoverContent,
@@ -123,28 +125,16 @@ export function ZoteroSourceControls() {
         <div className="font-medium text-foreground text-sm">
           Zotero on this computer
         </div>
-        <div className="flex rounded-md border p-0.5">
-          {MODES.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              aria-pressed={mode === m.value}
-              onClick={() => {
-                setMode(m.value);
-                forgetZoteroApp();
-                zoteroAppStatus(true);
-              }}
-              className={cn(
-                "flex-1 rounded px-2 py-1 transition-colors",
-                mode === m.value
-                  ? "bg-secondary font-medium text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Zotero on this computer"
+          value={mode}
+          options={MODES}
+          onChange={(m) => {
+            setMode(m);
+            forgetZoteroApp();
+            zoteroAppStatus(true);
+          }}
+        />
         <p className="text-muted-foreground">
           {MODES.find((m) => m.value === mode)?.detail}
         </p>
@@ -162,13 +152,14 @@ export function ZoteroSourceControls() {
       </div>
 
       <div className="space-y-1.5">
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            className="size-3.5 accent-primary"
+        <div className="flex items-center justify-between gap-4">
+          <span className="font-medium text-foreground text-sm">
+            Use Zotero's database as a fallback
+          </span>
+          <Toggle
             checked={database}
-            onChange={(e) => {
-              const on = e.target.checked;
+            label="Use Zotero's database as a fallback"
+            onChange={(on) => {
               setDatabase(on);
               // BibTeX is kept with the library from now on: fetch it all.
               if (on && apiKey && userID) {
@@ -176,10 +167,7 @@ export function ZoteroSourceControls() {
               }
             }}
           />
-          <span className="font-medium text-foreground text-sm">
-            Use Zotero's database as a fallback
-          </span>
-        </label>
+        </div>
         <p className="text-muted-foreground">
           When neither the Zotero app nor zotero.org can be reached.
         </p>

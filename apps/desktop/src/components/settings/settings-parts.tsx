@@ -134,7 +134,7 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
 
   const runDictionaryInstall = useCallback(() => {
     toast.promise(installDictionary(), {
-      loading: "Downloading the dictionary database...",
+      loading: "Downloading the dictionary database…",
       success: "Dictionary installed.",
       error: (err) => `Could not install the dictionary: ${err}`,
     });
@@ -142,7 +142,7 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
 
   const runGrammarInstall = useCallback(() => {
     toast.promise(installGrammar(), {
-      loading: "Downloading LanguageTool...",
+      loading: "Downloading LanguageTool…",
       success: "Grammar checking is ready.",
       error: (err) => `Setup failed: ${err}`,
     });
@@ -200,18 +200,18 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           label="Python (uv)"
           detail={
             uvInstalling
-              ? "Installing..."
+              ? "Installing…"
               : uvStatus === "ready"
                 ? (uvVersion ?? "Installed")
                 : uvStatus === "checking"
-                  ? "Checking..."
+                  ? "Checking…"
                   : "Not installed"
           }
           action={
             uvStatus === "not-installed" && !uvInstalling
               ? { label: "Install", onClick: installUv }
               : uvInstalling
-                ? { label: "Installing...", loading: true }
+                ? { label: "Installing…", loading: true }
                 : undefined
           }
         />
@@ -222,7 +222,7 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           label="Scientific skills"
           detail={
             skillsInstalling
-              ? "Installing..."
+              ? "Installing…"
               : skillsStatus?.installed
                 ? `${skillsStatus.skill_count} skills`
                 : "Not installed"
@@ -238,7 +238,7 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           }
           action={
             skillsInstalling
-              ? { label: "Installing...", loading: true }
+              ? { label: "Installing…", loading: true }
               : {
                   label: skillsStatus?.installed ? "Manage" : "Install",
                   onClick: () => setShowSkillsOnboarding(true),
@@ -253,9 +253,9 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           label="Dictionary"
           detail={
             dictionaryInstalling
-              ? (dictionaryProgress?.message ?? "Downloading...")
+              ? (dictionaryProgress?.message ?? "Downloading…")
               : dictionaryStatus === "checking"
-                ? "Checking..."
+                ? "Checking…"
                 : dictionaryStatus === "ready"
                   ? dictionarySource === "user"
                     ? `WordNet ${dictionaryVersion ?? ""} (downloaded)`.trim()
@@ -275,7 +275,7 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           }
           action={
             dictionaryInstalling
-              ? { label: "Installing...", loading: true }
+              ? { label: "Installing…", loading: true }
               : dictionaryStatus === "ready"
                 ? { label: "Check", icon: "refresh", onClick: checkDictionary }
                 : { label: "Install", onClick: runDictionaryInstall }
@@ -288,11 +288,11 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           label="Grammar checker"
           detail={
             grammarInstalling
-              ? (grammarProgress?.message ?? "Downloading...")
+              ? (grammarProgress?.message ?? "Downloading…")
               : grammarStarting
-                ? "Starting server..."
+                ? "Starting server…"
                 : grammarStatus === "checking"
-                  ? "Checking..."
+                  ? "Checking…"
                   : grammarStatus === "ready"
                     ? grammarExternal
                       ? "Running (started outside Latex4All)"
@@ -312,9 +312,9 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
           }
           action={
             grammarInstalling
-              ? { label: "Installing...", loading: true }
+              ? { label: "Installing…", loading: true }
               : grammarStarting
-                ? { label: "Starting...", loading: true }
+                ? { label: "Starting…", loading: true }
                 : grammarStatus === "ready"
                   ? { label: "Check", icon: "refresh", onClick: checkGrammar }
                   : grammarStatus === "stopped"
@@ -326,7 +326,7 @@ export function EnvironmentStatus({ appVersion }: { appVersion: string }) {
         <StatusRow
           ok={true}
           label="Latex4All"
-          detail={appVersion ? `v${appVersion}` : "Checking..."}
+          detail={appVersion ? `v${appVersion}` : "Checking…"}
         />
       </div>
 

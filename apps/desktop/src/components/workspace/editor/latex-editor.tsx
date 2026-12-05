@@ -673,7 +673,7 @@ export function LatexEditor() {
     e.preventDefault();
 
     // A right-click should show just the dictionary lookup — dismiss any
-    // lingering "Enter prompt..." toolbar from a prior drag-selection so the
+    // lingering "Enter prompt…" toolbar from a prior drag-selection so the
     // two floating panels never overlap.
     toolbarStickyRef.current = false;
     setSelectionCoords(null);

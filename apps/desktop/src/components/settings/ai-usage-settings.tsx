@@ -245,6 +245,7 @@ function Fallback() {
           <div key={c.id} className="flex items-center gap-2 py-0.5 text-sm">
             <input
               type="checkbox"
+              className="size-3.5 shrink-0 accent-primary"
               checked={i >= 0}
               onChange={(e) =>
                 setOrder(
@@ -609,14 +610,19 @@ export function AiUsageSettings() {
             value={model}
             onValueChange={(v) => setModel(v as typeof model)}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label="Model">
+            {/* The closed box shows the name only; details in the list. */}
+            <SelectTrigger
+              size="sm"
+              className="w-44 [&_.model-detail]:hidden"
+              aria-label="Model"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {MODELS.map((m) => (
                 <SelectItem key={m.id} value={m.id}>
                   {m.label}
-                  <span className="text-muted-foreground text-xs">
+                  <span className="model-detail text-muted-foreground text-xs">
                     {m.detail}
                   </span>
                 </SelectItem>

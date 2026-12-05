@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useBugReport } from "@/components/bug-report-dialog";
 import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/settings/settings-parts";
 import { useSettingsStore, type UpdateChannel } from "@/stores/settings-store";
 import { useUpdater } from "@/hooks/use-updater";
 
@@ -71,15 +72,14 @@ export function UpdateSettings({ appVersion }: { appVersion?: string }) {
         </div>
       </div>
 
-      <label className="flex items-center gap-2.5">
-        <input
-          type="checkbox"
-          checked={autoCheck}
-          onChange={(e) => setAutoCheck(e.target.checked)}
-          className="size-3.5 accent-primary"
-        />
+      <div className="flex items-center justify-between gap-4">
         <span className="text-sm">Check for updates on launch</span>
-      </label>
+        <Toggle
+          checked={autoCheck}
+          onChange={setAutoCheck}
+          label="Check for updates on launch"
+        />
+      </div>
 
       <div className="flex items-center gap-3 border-border/60 border-t pt-4">
         <Button

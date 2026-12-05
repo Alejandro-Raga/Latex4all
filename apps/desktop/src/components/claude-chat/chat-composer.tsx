@@ -2036,10 +2036,10 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
               isStreaming
                 ? narrow
                   ? "Add guidance…"
-                  : "Add guidance for the next turn..."
+                  : "Add guidance for the next turn…"
                 : narrow
-                  ? "Ask anything…"
-                  : "Ask me anything (/ for commands, @ to mention)"
+                  ? "Ask about your document…"
+                  : "Ask about your document. / for commands, @ to mention"
             }
             className="max-h-32 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base outline-none placeholder:text-muted-foreground/80"
             rows={1}

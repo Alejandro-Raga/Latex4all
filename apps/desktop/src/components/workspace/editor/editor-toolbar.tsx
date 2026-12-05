@@ -166,7 +166,7 @@ export function EditorToolbar({
 
     if (status === "stopped") {
       toast.promise(startGrammarServer(), {
-        loading: "Starting the grammar server...",
+        loading: "Starting the grammar server…",
         success: "Grammar checking is ready.",
         error: (err) => `Could not start the grammar server: ${err}`,
       });
@@ -181,7 +181,7 @@ export function EditorToolbar({
         label: "Download",
         onClick: () => {
           toast.promise(installGrammarServer(), {
-            loading: "Downloading LanguageTool...",
+            loading: "Downloading LanguageTool…",
             success: "Grammar checking is ready.",
             error: (err) => `Setup failed: ${err}`,
           });

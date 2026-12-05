@@ -1,49 +1,10 @@
-import { cn } from "@/lib/utils";
+import { Segmented as Choice } from "@/components/ui/segmented";
 import {
   DEFAULT_MEMORY,
   type MemorySettings as Memory,
   useSettingsStore,
 } from "@/stores/settings-store";
 import { SettingRow, Toggle } from "./settings-parts";
-
-/** A few choices side by side. */
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="flex rounded-md border border-border p-0.5"
-    >
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "rounded px-2 py-0.5 text-xs",
-            value === o.value
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 const FRESH: Memory = {
   start: "home",

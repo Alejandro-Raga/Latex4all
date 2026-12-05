@@ -769,6 +769,45 @@ if (scenario === "composer") {
   );
 }
 
+if (scenario === "chat") {
+  // A chat with a long reply to the last message, to scroll through.
+  Promise.all([
+    import("@/stores/claude-chat-store"),
+    import("@/components/claude-chat/chat-messages"),
+  ]).then(([{ useClaudeChatStore }, { ChatMessages }]) => {
+    const user = (text: string) => ({
+      type: "user",
+      message: { role: "user", content: [{ type: "text", text }] },
+    });
+    const reply = (text: string) => ({
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "text", text }] },
+    });
+    const long = Array.from(
+      { length: 40 },
+      (_, i) => `Paragraph ${i + 1} of the answer, long enough to scroll.`,
+    ).join("\n\n");
+    useClaudeChatStore.setState({
+      messages: [
+        user("First question"),
+        reply("A short answer."),
+        user("Explain absorptive capacity in detail"),
+        reply(long),
+      ],
+    } as never);
+    root.render(
+      <ThemeProvider attribute="class" themes={THEME_IDS}>
+        <div
+          data-testid="chat"
+          style={{ position: "relative", width: 480, height: 600 }}
+        >
+          <ChatMessages />
+        </div>
+      </ThemeProvider>,
+    );
+  });
+}
+
 if (scenario === "library") {
   // Zotero and the vault side by side, no project open; with ?vault=1, a
   // small linked vault (papers, topics, ideas) for the map.

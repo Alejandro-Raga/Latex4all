@@ -81,7 +81,7 @@ export function ZoteroApiKeyDialog({
             onClick={handleConnect}
             disabled={!apiKey.trim() || isValidating}
           >
-            {isValidating ? "Validating..." : "Connect"}
+            {isValidating ? "Validating…" : "Connect"}
           </Button>
         </DialogFooter>
       </DialogContent>

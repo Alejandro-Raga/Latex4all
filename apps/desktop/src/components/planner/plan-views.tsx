@@ -1518,7 +1518,7 @@ function LatenessSummary({ tasks }: { tasks: Task[] }) {
     <p className="mb-4 text-muted-foreground text-xs">
       On time: {onTime} of {dated.length}
       {late.length > 0 &&
-        ` · the late ones by ${average} ${average === 1 ? "day" : "days"} on average`}
+        ` · Average delay: ${average} ${average === 1 ? "day" : "days"}`}
     </p>
   );
 }

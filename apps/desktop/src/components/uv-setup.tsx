@@ -89,7 +89,7 @@ export function UvSetupDialog({ open, onClose }: UvSetupDialogProps) {
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="font-medium text-sm">
                 {status === "checking"
-                  ? "Checking uv..."
+                  ? "Checking uv…"
                   : status === "not-installed"
                     ? "uv not installed"
                     : status === "ready"

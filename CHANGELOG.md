@@ -329,6 +329,9 @@ tag.
 
 ### Changed
 
+- Settings: switches, choices and menus look and work the same on every
+  page, and the labels in its sidebar are no longer cut off.
+- Error messages say plainly what went wrong ("Couldn't open the PDF").
 - The window remembers your panel widths and which panes you closed.
 - Writing toolbar: formatting has a row of its own, and spelling, grammar
   and ignored words are in one menu.
@@ -356,6 +359,8 @@ tag.
 
 ### Fixed
 
+- Settings said Zotero wasn't connected when it was connected with a key.
+- A PDF that couldn't be opened showed "1 / 0" pages.
 - Dragging over a scanned PDF page now says why nothing gets selected.
 - A task's notes no longer lose everything after a blank line once you
   finish writing them, and notes on a subtask stay on the subtask.

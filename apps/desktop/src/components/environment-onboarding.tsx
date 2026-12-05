@@ -323,9 +323,9 @@ export function EnvironmentOnboarding() {
                 title="Claude Code"
                 detail={
                   isClaudeInstalling
-                    ? "Installing..."
+                    ? "Installing…"
                     : claudeStatus === "checking"
-                      ? "Checking..."
+                      ? "Checking…"
                       : claudeStatus === "missing-git"
                         ? "Git for Windows is required first"
                         : claudeStatus === "not-installed"
@@ -375,9 +375,9 @@ export function EnvironmentOnboarding() {
                 title="Python (uv)"
                 detail={
                   isUvInstalling
-                    ? "Installing..."
+                    ? "Installing…"
                     : uvStatus === "checking"
-                      ? "Checking..."
+                      ? "Checking…"
                       : uvStatus === "not-installed"
                         ? "Required for Python workflows"
                         : uvStatus === "error"
@@ -442,7 +442,7 @@ export function EnvironmentOnboarding() {
                 title="Scientific skills"
                 detail={
                   skillsChecking
-                    ? "Checking..."
+                    ? "Checking…"
                     : skillsError
                       ? skillsError
                       : isSkillsReady
@@ -482,11 +482,11 @@ export function EnvironmentOnboarding() {
                 title="Grammar checker"
                 detail={
                   isGrammarInstalling
-                    ? (grammarProgress?.message ?? "Downloading...")
+                    ? (grammarProgress?.message ?? "Downloading…")
                     : isGrammarStarting
-                      ? "Starting server..."
+                      ? "Starting server…"
                       : grammarStatus === "checking"
-                        ? "Checking..."
+                        ? "Checking…"
                         : grammarStatus === "error"
                           ? (grammarError ?? "Setup needs attention")
                           : grammarStatus === "ready"
@@ -537,9 +537,9 @@ export function EnvironmentOnboarding() {
                 title="Dictionary"
                 detail={
                   isDictionaryInstalling
-                    ? (dictionaryProgress?.message ?? "Downloading...")
+                    ? (dictionaryProgress?.message ?? "Downloading…")
                     : dictionaryStatus === "checking"
-                      ? "Checking..."
+                      ? "Checking…"
                       : dictionaryStatus === "error"
                         ? (dictionaryError ?? "Setup needs attention")
                         : dictionaryStatus === "ready"
@@ -589,7 +589,7 @@ export function EnvironmentOnboarding() {
                 title="Zotero"
                 detail={
                   zoteroValidating
-                    ? "Waiting for authorization in your browser..."
+                    ? "Waiting for authorization in your browser…"
                     : zoteroError
                       ? zoteroError
                       : zoteroConnected

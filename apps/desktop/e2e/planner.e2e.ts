@@ -510,13 +510,24 @@ test("a meeting at a time: in the week's hours, moved to another hour", async ({
   await expect(block).toBeVisible();
   // Dropped two hours later the same day (clear of the grid's edges, where
   // it scrolls): it starts then, as long as it was.
-  const box = await block.boundingBox();
+  // The week scrolls to the hour on opening: measured once it's still.
+  let box = await block.boundingBox();
+  await expect
+    .poll(async () => {
+      const now = await block.boundingBox();
+      const still = !!now && !!box && now.y === box.y && now.x === box.x;
+      box = now;
+      return still;
+    })
+    .toBe(true);
   if (!box) throw new Error("no block");
   await page.mouse.move(box.x + box.width / 2, box.y + 4);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + 80, { steps: 12 });
+  // To the middle of the 12:00 row (rows are 44px): a few pixels of
+  // layout either way still land on it.
+  await page.mouse.move(box.x + box.width / 2, box.y + 96, { steps: 12 });
   await page.waitForTimeout(150);
-  await page.mouse.move(box.x + box.width / 2, box.y + 92, { steps: 2 });
+  await page.mouse.move(box.x + box.width / 2, box.y + 110, { steps: 2 });
   await page.mouse.up();
   await expect
     .poll(() => disk(page, "/appdata/planner/Inbox.md"))
@@ -1381,4 +1392,30 @@ test("a project's Plan.md thrown away outside the app is put back quietly", asyn
   // Back, quietly.
   await expect.poll(() => disk(page, PLAN)).toBe(before);
   await expect(page.getByText(/Plan.md was deleted/)).toHaveCount(0);
+});
+
+test("a finished task says how it ended and how late it was", async ({
+  page,
+}) => {
+  await page.goto("/e2e/harness.html?scenario=planner");
+  const main = page.getByRole("main");
+  await main.getByRole("checkbox", { name: "Mark as done" }).first().click();
+  await page.getByRole("button", { name: "Completed", exact: true }).click();
+  await expect(
+    page.getByText(/^On time: 0 of 1 · Average delay: \d+ days$/),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Draft the discussion/ })
+    .first()
+    .click();
+  await page.getByRole("combobox", { name: "How it ended" }).click();
+  await page.getByRole("option", { name: "Dropped" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => [...(window as any).__disk.values()].join("\n")),
+    )
+    .toContain("[outcome:: dropped]");
+  // Dropped: not late, and out of the on-time count.
+  await expect(page.getByText(/days late/)).toHaveCount(0);
+  await expect(page.getByText(/^On time:/)).toHaveCount(0);
 });

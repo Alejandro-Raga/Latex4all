@@ -59,7 +59,7 @@ export function SearchPanel({
         value={searchQuery}
         onChange={(e) => onSearchQueryChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Search..."
+        placeholder="Search…"
         className="h-6 w-48 border-border bg-muted/40 text-foreground text-sm placeholder:text-muted-foreground"
       />
       <div className="flex items-center gap-0.5">

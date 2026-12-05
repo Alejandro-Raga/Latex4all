@@ -44,3 +44,17 @@ test("the ribbon turns selected lines into a bulleted list", async ({
       "\\begin{itemize}\n  \\item apples\n  \\item pears\n\\end{itemize}",
     );
 });
+
+test("the ribbon has a row of its own, and spelling is in one menu", async ({
+  page,
+}) => {
+  await open(page, "scenario=workspace");
+  await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+  await page.getByRole("button", { name: "Spelling and grammar" }).click();
+  const grammar = page.getByRole("button", { name: "Off", exact: true });
+  await expect(grammar).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    page.getByRole("combobox", { name: "Spelling and grammar language" }),
+  ).toBeVisible();
+  await expect(page.getByText("Ignored words")).toBeVisible();
+});

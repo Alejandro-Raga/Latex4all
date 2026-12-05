@@ -386,7 +386,7 @@ export function ProjectPicker() {
       }
     } catch (err) {
       console.warn("Failed to open selected project folder:", err);
-      toast.error("Failed to open project folder", {
+      toast.error("Couldn't open the project folder", {
         description: err instanceof Error ? err.message : String(err),
       });
     }

@@ -338,7 +338,7 @@ export function ImagePreview({
       onCropModeChange?.(false);
       toast.success("Image cropped and saved");
     } catch (err) {
-      toast.error("Failed to crop image");
+      toast.error("Couldn't crop the image");
       console.error("Crop error:", err);
     } finally {
       setIsSaving(false);
@@ -494,7 +494,7 @@ export function ImagePreview({
                   disabled={isSaving}
                 >
                   <CheckIcon className="size-3.5" />
-                  {isSaving ? "Saving..." : "Apply"}
+                  {isSaving ? "Saving…" : "Apply"}
                 </Button>
                 <Button
                   variant="ghost"

@@ -608,7 +608,9 @@ export function PdfViewer({
         firstBytes: Array.from(pdfData.slice(0, 16)),
       });
       setLoading(false);
-      onError?.("Invalid PDF data received. Try recompiling the document.");
+      onError?.(
+        "The file isn't a readable PDF. Compile again to make a new one.",
+      );
       return;
     }
 

@@ -56,6 +56,13 @@ import {
 } from "@/lib/plan/extend";
 import { parseQuickAdd, type QuickTask } from "@/lib/plan/quick-add";
 import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { DatePicker } from "./date-picker";
 import { RepeatButton } from "./repeat-button";
 import { DropMarker } from "./planner-dnd";
@@ -341,6 +348,8 @@ export function ExtendButton({
 
 /** "3 days late", for a task closed after its due date. */
 export const lateText = (task: Task) => {
+  // Dropped or replaced: never finished, so never late.
+  if (task.outcome === "dropped" || task.outcome === "superseded") return null;
   const n = daysLate(task);
   return n === 0 ? null : n === 1 ? "1 day late" : `${n} days late`;
 };
@@ -373,23 +382,30 @@ function OutcomePicker({
 }) {
   if (!task.done) return null;
   return (
-    <select
-      value={task.outcome ?? ""}
-      onChange={(e) =>
+    <Select
+      value={task.outcome ?? "done"}
+      onValueChange={(v) =>
         onChange({
-          outcome: (e.target.value || undefined) as Task["outcome"],
+          outcome: v === "done" ? undefined : (v as Task["outcome"]),
         })
       }
-      title="How it ended"
-      aria-label="How it ended"
-      className="h-7 rounded-md border-0 bg-transparent px-1.5 text-xs hover:bg-muted"
     >
-      {OUTCOMES.map((o) => (
-        <option key={o.label} value={o.value ?? ""}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+      <SelectTrigger
+        size="sm"
+        className="h-7! w-auto border-0 px-2 text-xs shadow-none hover:bg-muted"
+        title="How it ended"
+        aria-label="How it ended"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {OUTCOMES.map((o) => (
+          <SelectItem key={o.label} value={o.value ?? "done"}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -741,6 +757,8 @@ export function TaskDetails({
         <DueButton
           due={task.due}
           onChange={(due) => actions.change(dueChange(due))}
+          // Finished: its date no longer a warning.
+          plain={task.done}
           time={task.time}
           // A time needs a day: today, if it has none yet.
           onTimeChange={(time) =>

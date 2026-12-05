@@ -271,7 +271,7 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
         <StatusIcon result={result} />
         <MessageCircleQuestionIcon className="size-3.5 text-muted-foreground" />
         <span className="text-muted-foreground">
-          {result ? "Asked question" : "Asking question..."}
+          {result ? "Asked question" : "Asking question…"}
         </span>
       </div>
     );
@@ -279,7 +279,7 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
 
   // Determine header state
   const headerLabel = isStreaming
-    ? "Waiting for answer..."
+    ? "Waiting for answer…"
     : needsUserAnswer
       ? "Choose an option"
       : answered

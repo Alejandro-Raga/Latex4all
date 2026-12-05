@@ -180,7 +180,7 @@ export function ScientificSkillsOnboarding({
   const handleInstall = useCallback(async () => {
     installBackendLogSeenRef.current = false;
     let noBackendLogTimer: number | undefined;
-    setInstallLogs(["Preparing installer..."]);
+    setInstallLogs(["Preparing installer…"]);
     setIsInstalling(true);
     setIsComplete(false);
     setInstallResult(null);
@@ -194,7 +194,7 @@ export function ScientificSkillsOnboarding({
             (line) => !line.startsWith("Preparing installer"),
           );
           if (hasBackendLog) return previous;
-          return [...previous, "Waiting for the installer command to start..."];
+          return [...previous, "Waiting for the installer command to start…"];
         });
       }, 2500);
 
@@ -241,7 +241,7 @@ export function ScientificSkillsOnboarding({
       toast.success("All skills uninstalled");
     } catch (e) {
       console.error("Failed to uninstall:", e);
-      toast.error("Failed to uninstall skills", {
+      toast.error("Couldn't uninstall the skills", {
         description: String(e),
       });
     } finally {
@@ -274,7 +274,7 @@ export function ScientificSkillsOnboarding({
             : `${skills.length} skills imported`,
       });
     } catch (e) {
-      toast.error("Failed to import skill", {
+      toast.error("Couldn't import the skill", {
         description: String(e),
       });
     } finally {
@@ -295,7 +295,7 @@ export function ScientificSkillsOnboarding({
       setDeleteTarget(null);
       await checkStatus();
     } catch (e) {
-      toast.error("Failed to delete skill", {
+      toast.error("Couldn't delete the skill", {
         description: String(e),
       });
     } finally {

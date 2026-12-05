@@ -316,7 +316,10 @@ function taskLine(task: Task, indent = ""): string {
         return indent + task.raw.trimStart();
       // Only checked off, or back: the line as written, its box and date.
       const same = (t: Task) => canonical({ ...t, done: false });
-      if (same(read) === same(task)) {
+      // A closed task's outcome changed: written anew, not as it was.
+      const outcomeKept =
+        !task.done || (read.outcome ?? "") === (task.outcome ?? "");
+      if (same(read) === same(task) && outcomeKept) {
         const box = (indent + task.raw.trimStart()).replace(
           /- \[[ xX]\]/,
           `- [${task.done ? "x" : " "}]`,
