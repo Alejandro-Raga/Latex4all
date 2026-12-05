@@ -89,7 +89,7 @@ import { outOfMatrix } from "@/lib/plan/matrix-opt";
 import { ProjectPriorityMenu } from "./project-priority-menu";
 import { useMoveInboxReading } from "./reading-move";
 import { TimelineView } from "./timeline-view";
-import { ProjectIcon, typeColor, listColor } from "./project-icon";
+import { LIST_ICONS, ProjectIcon, typeColor, listColor } from "./project-icon";
 import {
   DueBadge,
   DueButton,
@@ -257,33 +257,35 @@ function matrixRule(from: number, days: number) {
   return `${level} priority${up} is important; ${when} is urgent`;
 }
 
-/** Each smart list's color, and its icon. */
-/** Each list its own color, from the theme. */
+/**
+ * Each smart list its own hue (the Planner's palette, see globals.css), so
+ * no two look alike in any theme; Today keeps the theme's own color.
+ */
 const SMART: Record<SmartFilter, { color: string; icon: ReactNode }> = {
   today: { color: "var(--primary)", icon: <TodayIcon /> },
-  tomorrow: { color: "var(--chart-4)", icon: <SunIcon className="size-4" /> },
+  tomorrow: { color: "var(--pl-amber)", icon: <SunIcon className="size-4" /> },
   week: {
-    color: "var(--chart-3)",
+    color: "var(--pl-teal)",
     icon: <CalendarRangeIcon className="size-4" />,
   },
   calendar: {
-    color: "var(--chart-1)",
+    color: "var(--pl-orange)",
     icon: <CalendarDaysIcon className="size-4" />,
   },
   matrix: {
-    color: "var(--destructive)",
+    color: "var(--pl-red)",
     icon: <Grid2x2Icon className="size-4" />,
   },
   overview: {
-    color: "var(--chart-2)",
+    color: "var(--pl-blue)",
     icon: <LayoutDashboardIcon className="size-4" />,
   },
   timeline: {
-    color: "var(--chart-4)",
+    color: "var(--pl-violet)",
     icon: <ChartGanttIcon className="size-4" />,
   },
   reading: {
-    color: "color-mix(in oklab, var(--chart-4) 50%, var(--chart-5))",
+    color: "var(--pl-lime)",
     icon: <BookOpenIcon className="size-4" />,
   },
   all: {
@@ -291,11 +293,11 @@ const SMART: Record<SmartFilter, { color: string; icon: ReactNode }> = {
     icon: <LayersIcon className="size-4" />,
   },
   completed: {
-    color: "var(--chart-2)",
+    color: "var(--pl-green)",
     icon: <CheckCircle2Icon className="size-4" />,
   },
 };
-const INBOX_COLOR = "color-mix(in oklab, var(--chart-3) 55%, var(--chart-1))";
+const INBOX_COLOR = "var(--pl-slate)";
 
 /** Today's icon: a calendar page showing today's date. */
 function TodayIcon() {
@@ -1158,7 +1160,9 @@ function SideItem({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
-      <ContextMenuContent className="w-44">{menu}</ContextMenuContent>
+      <ContextMenuContent className="w-auto min-w-44">
+        {menu}
+      </ContextMenuContent>
     </ContextMenu>
   );
 }
@@ -1169,25 +1173,38 @@ async function openInEditor(root: string) {
   useBack.getState().set("Back to Planner", backToPlanner);
 }
 
+/** What a list of one's own can be colored: the Planner's hues, and gray. */
 const LIST_COLORS = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
+  "var(--pl-red)",
+  "var(--pl-orange)",
+  "var(--pl-amber)",
+  "var(--pl-lime)",
+  "var(--pl-green)",
+  "var(--pl-teal)",
+  "var(--pl-cyan)",
+  "var(--pl-blue)",
+  "var(--pl-indigo)",
+  "var(--pl-violet)",
+  "var(--pl-pink)",
   "var(--muted-foreground)",
 ];
 
-/** A list of one's own, right-clicked: its color, or out of the Planner. */
+/** A list of one's own, right-clicked: its color and icon, or out of the Planner. */
 function OwnListMenu({ list }: { list: PlanList }) {
   const file = list.key.slice("list:".length);
   return (
     <>
-      <div className="flex items-center gap-1.5 px-2 py-1.5">
+      <div
+        role="radiogroup"
+        aria-label="Color"
+        className="grid w-[260px] grid-cols-12 gap-1 px-2.5 py-2"
+      >
         {LIST_COLORS.map((c) => (
           <button
             key={c}
             type="button"
+            role="radio"
+            aria-checked={listColor(list) === c}
             aria-label="Color"
             onClick={() => useOwnLists.getState().setColor(file, c)}
             className={cn(
@@ -1197,6 +1214,39 @@ function OwnListMenu({ list }: { list: PlanList }) {
             style={{ backgroundColor: c }}
           />
         ))}
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="Icon"
+        className="grid w-[260px] grid-cols-8 gap-0.5 px-2 pb-1.5"
+      >
+        {LIST_ICONS.map(({ id, label, icon: Icon }) => {
+          const picked = (list.icon ?? "list") === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={picked}
+              aria-label={label}
+              title={label}
+              onClick={() =>
+                useOwnLists
+                  .getState()
+                  .setIcon(file, id === "list" ? undefined : id)
+              }
+              className={cn(
+                "flex size-7 items-center justify-center rounded-md hover:bg-muted",
+                picked && "bg-muted ring-1 ring-ring",
+              )}
+            >
+              <Icon
+                className="size-4"
+                style={{ color: picked ? listColor(list) : undefined }}
+              />
+            </button>
+          );
+        })}
       </div>
       <ContextMenuItem
         variant="destructive"

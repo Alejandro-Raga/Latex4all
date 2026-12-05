@@ -269,12 +269,15 @@ export interface PlanList {
   personal?: boolean;
   /** Its color, for a list of one's own. */
   color?: string;
+  /** Its icon, for a list of one's own (see LIST_ICONS). */
+  icon?: string;
 }
 
 export interface OwnList {
   /** Its file's name, which is also its name. */
   file: string;
   color?: string;
+  icon?: string;
 }
 
 /** Lists of one's own (Teaching, Admin…), in the order they were made. */
@@ -283,6 +286,7 @@ export const useOwnLists = create<{
   add: (name: string, color?: string) => PlanKey | null;
   remove: (file: string) => void;
   setColor: (file: string, color?: string) => void;
+  setIcon: (file: string, icon?: string) => void;
 }>()(
   persist(
     (set, get) => ({
@@ -306,6 +310,10 @@ export const useOwnLists = create<{
       setColor: (file, color) =>
         set((s) => ({
           lists: s.lists.map((l) => (l.file === file ? { ...l, color } : l)),
+        })),
+      setIcon: (file, icon) =>
+        set((s) => ({
+          lists: s.lists.map((l) => (l.file === file ? { ...l, icon } : l)),
         })),
     }),
     { name: "planner-own-lists" },
@@ -342,6 +350,7 @@ export function usePlanLists(): PlanList[] {
           name: l.file,
           personal: true,
           color: l.color,
+          icon: l.icon,
         }),
       ),
       ...recent.map((p) => ({

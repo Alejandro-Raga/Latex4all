@@ -1419,3 +1419,33 @@ test("a finished task says how it ended and how late it was", async ({
   await expect(page.getByText(/days late/)).toHaveCount(0);
   await expect(page.getByText(/^On time:/)).toHaveCount(0);
 });
+
+test("a list of one's own takes an icon from its right-click menu", async ({
+  page,
+  errors,
+}) => {
+  await page.goto("/e2e/harness.html?scenario=planner");
+  await page.getByRole("button", { name: "New list" }).click();
+  await page.getByLabel("List name").fill("Conferences");
+  await page.getByLabel("List name").press("Enter");
+  const nav = page.getByRole("navigation", { name: "Lists" });
+  await nav
+    .getByRole("button", { name: /^Conferences/ })
+    .click({ button: "right" });
+  const picker = page.getByRole("radiogroup", { name: "Icon" });
+  await expect(picker.getByRole("radio", { name: "List" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await picker.getByRole("radio", { name: "Conferences" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("planner-own-lists") ?? "{}").state
+            ?.lists?.[0]?.icon,
+      ),
+    )
+    .toBe("presentation");
+  expect(errors).toEqual([]);
+});

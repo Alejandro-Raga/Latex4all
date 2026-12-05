@@ -25,6 +25,9 @@ tag.
 
 ### Added
 
+- Planner: your own lists can have an icon (conferences, travel, teaching,
+  lab, funding and more) and one of twelve colors. Right-click a list to
+  pick them.
 - Chat: your last message stays pinned at the top while you scroll
   through the reply. Click it to go back to it.
 - Planner: finished tasks can be marked Delegated, Superseded or Dropped,
@@ -329,6 +332,8 @@ tag.
 
 ### Changed
 
+- Planner: each view in the sidebar has a color of its own, the same in
+  every theme, so no two look alike.
 - Settings: switches, choices and menus look and work the same on every
   page, and the labels in its sidebar are no longer cut off.
 - Error messages say plainly what went wrong ("Couldn't open the PDF").
