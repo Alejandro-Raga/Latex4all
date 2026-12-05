@@ -101,7 +101,7 @@ export function PdfPane() {
           role="tablist"
           aria-label="Documents in this pane"
           data-scroll-sideways
-          className="pane-header flex h-[calc(var(--titlebar-height)+34px)] shrink-0 items-end gap-0.5 overflow-x-auto border-b px-2 pt-[var(--titlebar-height)]"
+          className="pane-header flex h-[calc(var(--titlebar-height)+var(--workspace-topbar-height))] shrink-0 items-end gap-0.5 overflow-x-auto border-b px-2 pt-[var(--titlebar-height)]"
         >
           <Tab
             fixed
@@ -137,7 +137,14 @@ export function PdfPane() {
       <div
         className="min-h-0 flex-1"
         style={
-          tabbed ? ({ "--titlebar-height": "0px" } as CSSProperties) : undefined
+          // …and are as tall as the editor's ribbon beside them, so the
+          // two panes' rows line up.
+          tabbed
+            ? ({
+                "--titlebar-height": "0px",
+                "--workspace-topbar-height": "36px",
+              } as CSSProperties)
+            : undefined
         }
       >
         <div className={shown("preview")}>

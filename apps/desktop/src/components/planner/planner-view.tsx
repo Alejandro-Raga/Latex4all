@@ -490,6 +490,16 @@ export function PlannerView() {
       return (b.lastOpened ?? 0) - (a.lastOpened ?? 0);
     });
   }, [lists, sort, stats]);
+  // The projects' columns, kept when some project has something in them.
+  const projectColumns: SideColumns = useMemo(() => {
+    const of = (p: PlanList) => stats.plans[p.key];
+    return {
+      flag: projects.some((p) => !of(p)?.done && !!of(p)?.priority),
+      date: projects.some((p) => !!of(p)?.deadline),
+      dot: projects.some((p) => (of(p)?.due ?? 0) > 0),
+      count: projects.some((p) => !!of(p)?.open),
+    };
+  }, [projects, stats]);
 
   const current: PlanList | undefined =
     "plan" in selected ? lists.find((l) => l.key === selected.plan) : undefined;
@@ -741,6 +751,7 @@ export function PlannerView() {
                 {g.items.map((p) => (
                   <SideItem
                     key={p.key}
+                    columns={projectColumns}
                     icon={<ProjectIcon list={p} className="size-4" />}
                     label={p.name}
                     count={stats.plans[p.key]?.open}
@@ -1079,6 +1090,14 @@ function SmartItem({
   );
 }
 
+/** Which of a list's columns are kept (see SideItem). */
+interface SideColumns {
+  flag: boolean;
+  date: boolean;
+  dot: boolean;
+  count: boolean;
+}
+
 function SideItem({
   icon,
   color,
@@ -1092,7 +1111,14 @@ function SideItem({
   onDrop,
   menu,
   priority,
+  columns,
 }: {
+  /**
+   * Rows of one list (the projects) with their flag, date, dot and count in
+   * columns of fixed width, so they line up row under row; a column is kept
+   * only when some row in the list has something in it.
+   */
+  columns?: SideColumns;
   /** A project's priority: a small flag, when it has one. */
   priority?: Priority;
   /** Its right-click menu. */
@@ -1137,22 +1163,58 @@ function SideItem({
         {icon}
       </span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {!!priority && (
-        <FlagIcon
-          className="size-3 shrink-0"
-          style={{ color: PRIORITY_COLOR[priority] }}
-          fill={PRIORITY_COLOR[priority]}
-          aria-label={`${PRIORITY_LABEL[priority]} priority`}
-        />
-      )}
-      {deadline && <DueBadge due={deadline} />}
-      {alert && (
-        <span className="size-1.5 shrink-0 rounded-full bg-destructive" />
-      )}
-      {!!count && (
-        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-          {count}
-        </span>
+      {columns ? (
+        <>
+          {columns.flag && (
+            <span className="flex w-3 shrink-0 justify-center">
+              {!!priority && (
+                <FlagIcon
+                  className="size-3"
+                  style={{ color: PRIORITY_COLOR[priority] }}
+                  fill={PRIORITY_COLOR[priority]}
+                  aria-label={`${PRIORITY_LABEL[priority]} priority`}
+                />
+              )}
+            </span>
+          )}
+          {columns.date && (
+            <span className="flex w-[4.75rem] shrink-0 justify-end">
+              {deadline && <DueBadge due={deadline} />}
+            </span>
+          )}
+          {columns.dot && (
+            <span className="flex w-1.5 shrink-0 justify-center">
+              {alert && (
+                <span className="size-1.5 rounded-full bg-destructive" />
+              )}
+            </span>
+          )}
+          {columns.count && (
+            <span className="w-5 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+              {count || ""}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          {!!priority && (
+            <FlagIcon
+              className="size-3 shrink-0"
+              style={{ color: PRIORITY_COLOR[priority] }}
+              fill={PRIORITY_COLOR[priority]}
+              aria-label={`${PRIORITY_LABEL[priority]} priority`}
+            />
+          )}
+          {deadline && <DueBadge due={deadline} />}
+          {alert && (
+            <span className="size-1.5 shrink-0 rounded-full bg-destructive" />
+          )}
+          {!!count && (
+            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+              {count}
+            </span>
+          )}
+        </>
       )}
     </button>
   );

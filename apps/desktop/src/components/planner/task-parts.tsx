@@ -540,20 +540,44 @@ export function TaskRow({
       <span className="flex shrink-0 items-center gap-2">
         <Tags title={task.title} />
         {(!subtasks || folded) && <Progress subtasks={task.subtasks} />}
-        {context && (
-          <span className="flex max-w-32 items-center gap-1 text-[11px] text-muted-foreground">
-            {context.icon}
-            <span className="truncate">{context.name}</span>
-          </span>
+        {context ? (
+          // Lists that gather several plans: where each task is from, its
+          // repeat and its date in fixed columns, lined up row under row.
+          <>
+            <span className="flex w-28 shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+              {context.icon}
+              <span className="truncate">{context.name}</span>
+            </span>
+            <span className="flex w-3 shrink-0 justify-center">
+              {task.repeat && (
+                <RepeatIcon
+                  className="size-3 text-muted-foreground"
+                  aria-label={`Repeats ${task.repeat}`}
+                />
+              )}
+            </span>
+            {task.done ? (
+              <ClosedBadge task={task} />
+            ) : (
+              <span className="flex min-w-[4.75rem] shrink-0 justify-end">
+                {task.due && <DueBadge due={task.due} time={task.time} />}
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            {task.repeat && (
+              <RepeatIcon
+                className="size-3 shrink-0 text-muted-foreground"
+                aria-label={`Repeats ${task.repeat}`}
+              />
+            )}
+            {task.due && !task.done && (
+              <DueBadge due={task.due} time={task.time} />
+            )}
+            <ClosedBadge task={task} />
+          </>
         )}
-        {task.repeat && (
-          <RepeatIcon
-            className="size-3 shrink-0 text-muted-foreground"
-            aria-label={`Repeats ${task.repeat}`}
-          />
-        )}
-        {task.due && !task.done && <DueBadge due={task.due} time={task.time} />}
-        <ClosedBadge task={task} />
       </span>
     </div>
   );

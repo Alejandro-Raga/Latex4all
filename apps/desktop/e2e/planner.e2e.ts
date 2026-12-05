@@ -1449,3 +1449,39 @@ test("a list of one's own takes an icon from its right-click menu", async ({
     .toBe("presentation");
   expect(errors).toEqual([]);
 });
+
+test("the projects' flags, dates and counts line up row under row", async ({
+  page,
+  errors,
+}) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await open(page, "scenario=planner");
+  const projects = page.getByRole("navigation", { name: "Projects" });
+  const flag = async (name: string, level: string) => {
+    await projects
+      .getByRole("button", { name: new RegExp(`^${name}`) })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Priority" }).hover();
+    await page.getByRole("menuitem", { name: level, exact: true }).click();
+  };
+  await flag("Paper 2", "High");
+  await flag("Thesis", "Low");
+  // A deadline on one of them only.
+  await projects.getByRole("button", { name: /^Paper 2/ }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Deadline", exact: true })
+    .click();
+  await page.getByRole("dialog").getByRole("button", { name: "Today" }).click();
+  await expect(projects.getByText("Today")).toBeVisible();
+  const flagX = async (name: string) =>
+    (
+      await projects
+        .getByRole("button", { name: new RegExp(`^${name}`) })
+        .getByLabel(/priority$/)
+        .boundingBox()
+    )?.x;
+  // The same place on both rows, though only one has a date.
+  expect(await flagX("Thesis")).toBe(await flagX("Paper 2"));
+  expect(errors).toEqual([]);
+});

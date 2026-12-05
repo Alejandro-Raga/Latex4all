@@ -21,6 +21,18 @@ tag.
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-05
+
+### Fixed
+
+- Planner: the projects' flags, dates and task counts line up in columns,
+  whether or not a project has a date or a priority.
+- Today, Next 7 days, All tasks and Completed: each task's list, repeat
+  and date line up from row to row.
+- Writing view: the formatting row, the PDF pane's toolbar and the
+  sidebar's Files header are the same height, so their lines meet, also
+  with tabs open in the PDF pane.
+
 ## [3.1.0] - 2026-12-05
 
 ### Added

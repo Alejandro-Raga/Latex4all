@@ -1400,7 +1400,7 @@ export function Sidebar({
                 className="flex h-full flex-col"
                 data-sidebar-files
               >
-                <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-sidebar-border border-b px-3">
+                <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-sidebar-border border-b px-3">
                   <div className="flex min-w-0 items-center gap-2">
                     <FolderIcon className="size-3.5 shrink-0 text-[var(--t-accent2)]" />
                     <span className="truncate font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
@@ -1545,7 +1545,7 @@ export function Sidebar({
             {/* Outline */}
             <Panel defaultSize={30} minSize={10}>
               <div className="flex h-full flex-col">
-                <div className="flex h-8 shrink-0 items-center gap-2 px-3">
+                <div className="flex h-9 shrink-0 items-center gap-2 px-3">
                   <ListIcon className="size-3.5 text-[var(--syn-heading)]" />
                   <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
                     Outline
@@ -2209,7 +2209,7 @@ function EnvironmentSection({
   return (
     <>
       <div className="border-sidebar-border border-t">
-        <div className="flex h-8 shrink-0 items-center gap-2 px-3">
+        <div className="flex h-9 shrink-0 items-center gap-2 px-3">
           <AppWindowIcon className="size-3.5 text-[var(--syn-env)]" />
           <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
             Environment
