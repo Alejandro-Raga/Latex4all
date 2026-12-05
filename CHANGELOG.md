@@ -21,6 +21,8 @@ tag.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-05
+
 ### Added
 
 - Chat: your last message stays pinned at the top while you scroll
@@ -28,11 +30,11 @@ tag.
 - Planner: finished tasks can be marked Delegated, Superseded or Dropped,
   and say how many days late they were. Completed shows how many were on
   time.
-- Reading: lists show which papers are still **To get** (no PDF yet). Right-
-  click one and choose **Get the PDF**: the app finds a free, legal copy
-  (open-access journals, repositories, preprints) and attaches it in
-  Zotero. Click **To get** above the list to see only those, and **Get free
-  PDFs** to fetch them all. With no free copy, **Look for it** opens the
+- Reading: lists show which papers are still **To get** (no PDF yet).
+  Right-click one and choose **Get the PDF**: the app finds a free, legal
+  copy (open-access journals, repositories, preprints) and attaches it in
+  Zotero. Click **To get** above the list to see only those, and
+  **Get free PDFs** to fetch them all. With no free copy, **Look for it** opens the
   paper's page, through your library's proxy if you set one in
   Settings → Zotero.
 - Planner: tasks can have a time, or a time span, for meetings. Set it
