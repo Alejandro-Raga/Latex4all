@@ -281,14 +281,60 @@
    toward the text, and the lines between bars and groups a step from the
    divider toward the text, so they show on dark themes too. */
 :root {
-  --toolbar: color-mix(in oklab, var(--background) 93%, var(--foreground));
+  --toolbar: color-mix(
+    in oklab,
+    var(--background) var(--toolbar-mix),
+    var(--foreground)
+  );
   --rule: color-mix(in oklab, var(--divider) 82%, var(--foreground));
+  --deep: var(--foreground);
+  --toolbar-mix: 97.5%;
+  --header-tint: 5%;
+  --bar-ink: var(--foreground);
+  --bar-tint: 18%;
 }
+:is(.dark, .theme-dark) {
+  --deep: black;
+  --toolbar-mix: 95%;
+  --bar-tint: 12%;
+}
+/* The Gradient wash lightens the header rows toward the tools' shade. */
+[data-background="gradient"] {
+  --header-tint: 10%;
+}
+/* …darker than the bar would be: the bar a touch lighter than them. */
+[data-background="gradient"] {
+  --bar-tint: 4%;
+}
+/* On dark themes the wash lifts the header rows above the tools: lift them
+   a little more, and take the bar down instead. */
+[data-background="gradient"]:is(.dark, .theme-dark) {
+  --deep: var(--foreground);
+  --header-tint: 6%;
+  --bar-ink: black;
+  --bar-tint: 40%;
+}
+/* The bar across the top of the window: a shade apart from the pane
+   headers under it, with a line between, so the two don't run together.
+   The shade is an inset shadow, so it shows over the Gradient wash too. */
+.app-titlebar {
+  border-bottom: 1px solid var(--rule);
+  box-shadow: inset 0 0 0 100vmax
+    color-mix(in oklab, var(--bar-ink) var(--bar-tint), transparent);
+}
+/* The header rows a little deeper than the frame (darker on dark themes),
+   so they stand apart from the bar above and the tools below. */
+.pane-header {
+  box-shadow: inset 0 0 0 100vmax
+    color-mix(in oklab, var(--deep) var(--header-tint), transparent);
+}
+
 .tool-row,
 [data-under-tabs] .pane-header {
   background-color: var(--toolbar);
   background-image: none;
   border-color: var(--rule);
+  box-shadow: none;
 }
 
 /* Sidebar scrollbar styling */
@@ -549,6 +595,12 @@
   background-attachment: fixed;
 }
 [data-background="gradient"] :is(.tool-row, [data-under-tabs] .pane-header) {
+  background-image: none;
+}
+/* The bar across the top stays solid, a shade apart from the washed bars
+   under it (as the retro themes' bars do): with the wash on both, they ran
+   together. */
+html[data-background="gradient"] .app-titlebar.bg-frame {
   background-image: none;
 }
 /*

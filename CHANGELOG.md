@@ -21,8 +21,11 @@ tag.
 
 ## [Unreleased]
 
-- Planner: project names get the sidebar's full width again; the flag and
-  deadline sit on a line under the name.
+- Planner: project names show in full again, wrapping when long; the flag
+  and deadline sit on a line under the name.
+- The bar across the top of the window, the header rows and the formatting
+  bar each have a shade of their own in every theme, with or without the
+  Gradient background, so they no longer run together.
 - Writing view: the formatting bar and the PDF toolbar have a shade of their
   own, with clearer lines between bars and between groups of buttons, and
   each group of formatting buttons has its own color.

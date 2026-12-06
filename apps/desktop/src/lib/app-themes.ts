@@ -247,6 +247,12 @@ function stripesRule(t: AppTheme): string {
   // accent (Beige's blue made its frame blue, not beige).
   const { surface, fg } = t.colors;
   const wash = `html.${t.id} { --frame-wash: none; --t-frame: color-mix(in oklab, ${surface} ${t.dark ? 78 : 93}%, ${t.dark ? "#000" : fg}); }`;
+  // With no wash, the Gradient background's band shades (globals.css) don't
+  // apply either: the plain ones stand.
+  const shades = t.dark
+    ? "--deep: black; --header-tint: 5%; --bar-ink: var(--foreground); --bar-tint: 12%;"
+    : "--header-tint: 5%; --bar-tint: 18%;";
+  const flat = `html.${t.id}[data-background="gradient"] { ${shades} }`;
   // The bar across the top of the window: one solid color, a deep shade of
   // the theme's own (apart from the panels below it), with its bands at
   // the right end, slanted steeply (60°) as on old computers' cases (the
@@ -265,7 +271,7 @@ function stripesRule(t: AppTheme): string {
   const glow = t.glow
     ? `html.${t.id} body { text-shadow: 0 0 3px color-mix(in oklab, ${t.colors.accent} 35%, transparent); }`
     : "";
-  return `${wash} ${bar} ${ribbon} ${glow}`;
+  return `${wash} ${flat} ${bar} ${ribbon} ${glow}`;
 }
 
 /**

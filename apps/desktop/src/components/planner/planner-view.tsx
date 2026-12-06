@@ -1112,8 +1112,9 @@ function SideItem({
   /**
    * Rows of one list (the projects): the name gets the row's width, with the
    * count at the end; the flag, date and dot go on a line under it, so a
-   * narrow sidebar doesn't cut names short. The flag keeps a fixed width when
-   * some project has one, so dates line up row under row.
+   * narrow sidebar doesn't cut names short: a long one wraps, whole. The flag
+   * keeps a fixed width when some project has one, so dates line up row
+   * under row.
    */
   columns?: SideColumns;
   /** A project's priority: a small flag, when it has one. */
@@ -1165,9 +1166,7 @@ function SideItem({
       </span>
       {columns ? (
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate" title={label}>
-            {label}
-          </span>
+          <span className="break-words">{label}</span>
           {(!!priority || !!deadline || alert) && (
             <span className="flex items-center gap-1.5 font-normal">
               {columns.flag && (
