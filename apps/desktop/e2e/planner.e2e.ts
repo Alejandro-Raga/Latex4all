@@ -1487,6 +1487,8 @@ test("the projects' flags, dates and counts line up row under row", async ({
   const row = projects.getByRole("button", { name: /^Paper 2/ });
   const name = await row.getByText("Paper 2", { exact: true }).boundingBox();
   const flagBox = await row.getByLabel(/priority$/).boundingBox();
-  expect(flagBox?.y ?? 0).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0) - 2);
+  expect(flagBox?.y ?? 0).toBeGreaterThan(
+    (name?.y ?? 0) + (name?.height ?? 0) - 2,
+  );
   expect(errors).toEqual([]);
 });
