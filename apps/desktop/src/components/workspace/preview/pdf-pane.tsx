@@ -48,8 +48,8 @@ function Tab({
         "group flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-t-md border border-b-0 pr-1 pl-2.5 text-xs transition-colors",
         fixed ? "shrink-0" : "min-w-16 shrink",
         active
-          ? "-mb-px border-divider border-t-2 border-t-primary bg-background pb-px text-foreground"
-          : "border-transparent text-muted-foreground hover:bg-background/50 hover:text-foreground",
+          ? "-mb-px border-rule border-t-2 border-t-primary bg-toolbar pb-px text-foreground"
+          : "border-transparent text-muted-foreground hover:bg-toolbar/60 hover:text-foreground",
       )}
     >
       <button
@@ -136,6 +136,7 @@ export function PdfPane() {
       {/* Under the tab bar, the panes' own headers needn't clear the title bar. */}
       <div
         className="min-h-0 flex-1"
+        data-under-tabs={tabbed || undefined}
         style={
           // …and are as tall as the editor's ribbon beside them, so the
           // two panes' rows line up.

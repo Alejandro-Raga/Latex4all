@@ -317,7 +317,7 @@ export function EditorToolbar({
           </Select>
           {onCropToggle && !fileName.toLowerCase().endsWith(".svg") && (
             <>
-              <div className="mx-1 h-4 w-px bg-border" />
+              <div className="mx-1 h-4 w-px bg-rule" />
               <Button
                 variant={cropMode ? "default" : "ghost"}
                 size="sm"
@@ -499,7 +499,7 @@ export function EditorToolbar({
             </div>
           </PopoverContent>
         </Popover>
-        <div className="mx-1 h-4 w-px shrink-0 bg-divider" />
+        <div className="mx-1 h-4 w-px shrink-0 bg-rule" />
         <TooltipIconButton
           tooltip={
             showAnnotations
@@ -546,8 +546,12 @@ export function EditorToolbar({
             )}
           </Button>
         )}
+        <div className="mx-1 h-4 w-px shrink-0 bg-rule" />
         <ZoteroButton />
         <CollabButton />
+        {editors.length > 0 && (
+          <div className="mx-1 h-4 w-px shrink-0 bg-rule" />
+        )}
         {editors.length === 1 && (
           <TooltipIconButton
             tooltip={`Open in ${editors[0].name}`}
@@ -584,13 +588,15 @@ export function EditorToolbar({
       </div>
       {/* The ribbon: a row of its own, all the pane's width. Scrolls sideways
         when narrow, fading out where it's cut off. */}
-      <div
-        data-scroll-sideways
-        role="toolbar"
-        aria-label="Formatting"
-        className="scrollbar-none flex h-9 min-w-0 items-center gap-1 overflow-x-auto border-b px-2 pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] [&>*]:shrink-0 [&_button]:h-7 [&_button]:min-w-7"
-      >
-        <LatexRibbon editorView={editorView} />
+      <div className="tool-row h-9 border-b">
+        <div
+          data-scroll-sideways
+          role="toolbar"
+          aria-label="Formatting"
+          className="scrollbar-none flex h-full min-w-0 items-center gap-1 overflow-x-auto px-2 pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] [&>*]:shrink-0 [&_button]:h-7 [&_button]:min-w-7"
+        >
+          <LatexRibbon editorView={editorView} />
+        </div>
       </div>
     </div>
   );

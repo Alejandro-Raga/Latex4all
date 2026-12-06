@@ -490,13 +490,11 @@ export function PlannerView() {
       return (b.lastOpened ?? 0) - (a.lastOpened ?? 0);
     });
   }, [lists, sort, stats]);
-  // The projects' columns, kept when some project has something in them.
+  // The projects' flag and count columns, kept when some project uses them.
   const projectColumns: SideColumns = useMemo(() => {
     const of = (p: PlanList) => stats.plans[p.key];
     return {
       flag: projects.some((p) => !of(p)?.done && !!of(p)?.priority),
-      date: projects.some((p) => !!of(p)?.deadline),
-      dot: projects.some((p) => (of(p)?.due ?? 0) > 0),
       count: projects.some((p) => !!of(p)?.open),
     };
   }, [projects, stats]);
@@ -1093,8 +1091,6 @@ function SmartItem({
 /** Which of a list's columns are kept (see SideItem). */
 interface SideColumns {
   flag: boolean;
-  date: boolean;
-  dot: boolean;
   count: boolean;
 }
 
@@ -1114,9 +1110,10 @@ function SideItem({
   columns,
 }: {
   /**
-   * Rows of one list (the projects) with their flag, date, dot and count in
-   * columns of fixed width, so they line up row under row; a column is kept
-   * only when some row in the list has something in it.
+   * Rows of one list (the projects): the name gets the row's width, with the
+   * count at the end; the flag, date and dot go on a line under it, so a
+   * narrow sidebar doesn't cut names short. The flag keeps a fixed width when
+   * some project has one, so dates line up row under row.
    */
   columns?: SideColumns;
   /** A project's priority: a small flag, when it has one. */
@@ -1149,7 +1146,8 @@ function SideItem({
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-sm transition-colors",
+        "flex items-center gap-2.5 rounded-md px-2 text-left text-sm transition-colors",
+        columns ? "min-h-8 py-1" : "h-8",
         active || over
           ? "bg-sidebar-accent text-sidebar-accent-foreground"
           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50",
@@ -1157,44 +1155,52 @@ function SideItem({
       )}
     >
       <span
-        className="flex size-4 shrink-0 items-center justify-center"
+        className={cn(
+          "flex size-4 shrink-0 items-center justify-center",
+          columns && "mt-0.5 self-start",
+        )}
         style={color ? { color } : undefined}
       >
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
       {columns ? (
-        <>
-          {columns.flag && (
-            <span className="flex w-3 shrink-0 justify-center">
-              {!!priority && (
-                <FlagIcon
-                  className="size-3"
-                  style={{ color: PRIORITY_COLOR[priority] }}
-                  fill={PRIORITY_COLOR[priority]}
-                  aria-label={`${PRIORITY_LABEL[priority]} priority`}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate" title={label}>
+            {label}
+          </span>
+          {(!!priority || !!deadline || alert) && (
+            <span className="flex items-center gap-1.5 font-normal">
+              {columns.flag && (
+                <span className="flex w-3 shrink-0 justify-center">
+                  {!!priority && (
+                    <FlagIcon
+                      className="size-3"
+                      style={{ color: PRIORITY_COLOR[priority] }}
+                      fill={PRIORITY_COLOR[priority]}
+                      aria-label={`${PRIORITY_LABEL[priority]} priority`}
+                    />
+                  )}
+                </span>
+              )}
+              {deadline && <DueBadge due={deadline} />}
+              {alert && (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  title="Something is due"
                 />
               )}
             </span>
           )}
-          {columns.date && (
-            <span className="flex w-[4.75rem] shrink-0 justify-end">
-              {deadline && <DueBadge due={deadline} />}
-            </span>
-          )}
-          {columns.dot && (
-            <span className="flex w-1.5 shrink-0 justify-center">
-              {alert && (
-                <span className="size-1.5 rounded-full bg-destructive" />
-              )}
-            </span>
-          )}
-          {columns.count && (
-            <span className="w-5 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
-              {count || ""}
-            </span>
-          )}
-        </>
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      )}
+      {columns ? (
+        columns.count && (
+          <span className="w-5 shrink-0 self-start pt-0.5 text-right text-muted-foreground text-xs tabular-nums">
+            {count || ""}
+          </span>
+        )
       ) : (
         <>
           {!!priority && (

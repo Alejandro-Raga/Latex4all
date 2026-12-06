@@ -50,7 +50,9 @@ const HEADINGS = [
   { command: "paragraph", label: "Paragraph heading" },
 ];
 
-const Divider = () => <div className="mx-1.5 h-4 w-px bg-border" />;
+const Divider = () => <div className="mx-1.5 h-4 w-px bg-rule" />;
+// Each group's icons in a hue of their own (the Planner's, which suit every
+// theme): structure blue, citations amber, math violet, inserts green.
 
 /** The project's main file: the one that has the preamble. */
 function rootFile() {
@@ -223,7 +225,7 @@ export function LatexRibbon({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <TooltipIconButton tooltip="Heading" className="w-auto gap-0.5 px-1">
-            <HeadingIcon className="size-4" />
+            <HeadingIcon className="size-4 text-[var(--pl-blue)]" />
             <ChevronDownIcon className="size-3 opacity-60" />
           </TooltipIconButton>
         </DropdownMenuTrigger>
@@ -242,13 +244,13 @@ export function LatexRibbon({
         tooltip="Bulleted list (from the selected lines)"
         onClick={() => list("itemize")}
       >
-        <ListIcon className="size-4" />
+        <ListIcon className="size-4 text-[var(--pl-blue)]" />
       </TooltipIconButton>
       <TooltipIconButton
         tooltip="Numbered list (from the selected lines)"
         onClick={() => list("enumerate")}
       >
-        <ListOrderedIcon className="size-4" />
+        <ListOrderedIcon className="size-4 text-[var(--pl-blue)]" />
       </TooltipIconButton>
       <TooltipIconButton
         tooltip="Quotation"
@@ -256,20 +258,20 @@ export function LatexRibbon({
           insert("\\begin{quote}\n  ", "\n\\end{quote}", { block: true })
         }
       >
-        <QuoteIcon className="size-4" />
+        <QuoteIcon className="size-4 text-[var(--pl-blue)]" />
       </TooltipIconButton>
       <TooltipIconButton
         tooltip="Footnote"
         onClick={() => insert("\\footnote{", "}")}
       >
-        <SuperscriptIcon className="size-4" />
+        <SuperscriptIcon className="size-4 text-[var(--pl-blue)]" />
       </TooltipIconButton>
       <Divider />
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <TooltipIconButton tooltip="Cite" className="w-auto gap-0.5 px-1">
-            <BookMarkedIcon className="size-4" />
+            <BookMarkedIcon className="size-4 text-[var(--pl-amber)]" />
             <ChevronDownIcon className="size-3 opacity-60" />
           </TooltipIconButton>
         </DropdownMenuTrigger>
@@ -309,7 +311,7 @@ export function LatexRibbon({
         tooltip="Math in the line"
         onClick={() => insert("$", "$")}
       >
-        <FunctionSquareIcon className="size-4" />
+        <FunctionSquareIcon className="size-4 text-[var(--pl-violet)]" />
       </TooltipIconButton>
       <TooltipIconButton
         tooltip="Numbered equation"
@@ -319,14 +321,14 @@ export function LatexRibbon({
           })
         }
       >
-        <HashIcon className="size-4" />
+        <HashIcon className="size-4 text-[var(--pl-violet)]" />
       </TooltipIconButton>
       <Divider />
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <TooltipIconButton tooltip="Figure" className="w-auto gap-0.5 px-1">
-            <ImageIcon className="size-4" />
+            <ImageIcon className="size-4 text-[var(--pl-green)]" />
             <ChevronDownIcon className="size-3 opacity-60" />
           </TooltipIconButton>
         </DropdownMenuTrigger>
@@ -351,7 +353,7 @@ export function LatexRibbon({
         </DropdownMenuContent>
       </DropdownMenu>
       <TooltipIconButton tooltip="Table" onClick={table}>
-        <TableIcon className="size-4" />
+        <TableIcon className="size-4 text-[var(--pl-green)]" />
       </TooltipIconButton>
       <TooltipIconButton
         tooltip="Link (the selection becomes its text)"
@@ -363,7 +365,7 @@ export function LatexRibbon({
           })
         }
       >
-        <LinkIcon className="size-4" />
+        <LinkIcon className="size-4 text-[var(--pl-green)]" />
       </TooltipIconButton>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

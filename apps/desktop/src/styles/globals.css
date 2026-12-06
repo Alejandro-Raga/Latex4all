@@ -8,6 +8,8 @@
   --color-background: var(--background);
   --color-frame: var(--frame);
   --color-divider: var(--divider);
+  --color-toolbar: var(--toolbar);
+  --color-rule: var(--rule);
   --color-foreground: var(--foreground);
   --font-sans: "Geist", system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
@@ -270,7 +272,23 @@
    the gutters between panes share one tone, as in Obsidian. */
 .pane-header {
   background-color: var(--frame);
-  border-color: var(--divider);
+  border-color: var(--rule);
+}
+
+/* Three bands down a pane: the header (the frame's tone), the tools under
+   it (a shade of their own), then the page. Worked out from each theme's
+   own colors, so every theme gets them: the tools a step from the page
+   toward the text, and the lines between bars and groups a step from the
+   divider toward the text, so they show on dark themes too. */
+:root {
+  --toolbar: color-mix(in oklab, var(--background) 93%, var(--foreground));
+  --rule: color-mix(in oklab, var(--divider) 82%, var(--foreground));
+}
+.tool-row,
+[data-under-tabs] .pane-header {
+  background-color: var(--toolbar);
+  background-image: none;
+  border-color: var(--rule);
 }
 
 /* Sidebar scrollbar styling */
@@ -529,6 +547,9 @@
 [data-background="gradient"] .pane-header {
   background-image: var(--frame-wash);
   background-attachment: fixed;
+}
+[data-background="gradient"] :is(.tool-row, [data-under-tabs] .pane-header) {
+  background-image: none;
 }
 /*
  * The content areas (editor, PDF, panels, the start page's main area) fill

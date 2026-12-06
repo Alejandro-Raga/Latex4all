@@ -21,6 +21,12 @@ tag.
 
 ## [Unreleased]
 
+- Planner: project names get the sidebar's full width again; the flag and
+  deadline sit on a line under the name.
+- Writing view: the formatting bar and the PDF toolbar have a shade of their
+  own, with clearer lines between bars and between groups of buttons, and
+  each group of formatting buttons has its own color.
+
 ## [3.1.1] - 2026-12-05
 
 ### Fixed

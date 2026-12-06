@@ -1483,5 +1483,10 @@ test("the projects' flags, dates and counts line up row under row", async ({
     )?.x;
   // The same place on both rows, though only one has a date.
   expect(await flagX("Thesis")).toBe(await flagX("Paper 2"));
+  // On a line under the name, so the name keeps the row's width.
+  const row = projects.getByRole("button", { name: /^Paper 2/ });
+  const name = await row.getByText("Paper 2", { exact: true }).boundingBox();
+  const flagBox = await row.getByLabel(/priority$/).boundingBox();
+  expect(flagBox?.y ?? 0).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0) - 2);
   expect(errors).toEqual([]);
 });

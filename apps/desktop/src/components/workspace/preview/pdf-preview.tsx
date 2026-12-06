@@ -1169,7 +1169,7 @@ export function PdfPreview() {
               >
                 <ChevronDownIcon className="size-3.5" />
               </Button>
-              <div className="mx-1 @[34rem]/pv:block hidden h-4 w-px bg-border" />
+              <div className="mx-1 @[34rem]/pv:block hidden h-4 w-px bg-rule" />
               <Button
                 variant="ghost"
                 size="icon"
@@ -1223,7 +1223,7 @@ export function PdfPreview() {
                   ))}
                 </SelectContent>
               </Select>
-              <div className="mx-1 @[34rem]/pv:block hidden h-4 w-px bg-border" />
+              <div className="mx-1 @[34rem]/pv:block hidden h-4 w-px bg-rule" />
               {/* Capture mode */}
               <Button
                 variant={captureMode ? "default" : "secondary"}
@@ -1244,7 +1244,7 @@ export function PdfPreview() {
                   {navigator.userAgent.includes("Mac") ? "⌘⇧X" : "Ctrl+Shift+X"}
                 </kbd>
               </Button>
-              <div className="mx-1 @[34rem]/pv:block hidden h-4 w-px bg-border" />
+              <div className="mx-1 @[34rem]/pv:block hidden h-4 w-px bg-rule" />
               {projectRoot && <CompiledCopyButton projectRoot={projectRoot} />}
               <Button
                 variant="ghost"
