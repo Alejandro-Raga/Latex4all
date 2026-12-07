@@ -247,9 +247,14 @@ export interface PdfAnnotationRect {
   pageIndex: number;
   rects: [number, number, number, number][];
   color: string;
-  type: "highlight" | "underline";
+  type: "highlight" | "underline" | "ink";
   /** On a PDF rebuilt since: its words aren't in this version. */
   stale?: boolean;
+  /** Ink: the strokes, each [x1, y1, x2, y2, …] in PDF points (origin at
+   * the bottom left, as Zotero keeps them), and their width. `rects` then
+   * holds the box around them, for finding and tapping it. */
+  paths?: number[][];
+  width?: number;
 }
 
 interface PdfViewerProps {
@@ -277,6 +282,16 @@ interface PdfViewerProps {
   onTextClick?: (text: string) => void;
   onSynctexClick?: (page: number, x: number, y: number) => void;
   onTextSelect?: (selection: PdfTextSelection | null) => void;
+  /** Drawing with the Apple Pencil (iPad): its ink, or off. A finger still
+   *  scrolls. */
+  drawing?: { color: string; width: number } | null;
+  /** A stroke drawn: its points [x1, y1, x2, y2, …] in PDF points (origin
+   *  bottom left), on its page. */
+  onInk?: (stroke: {
+    pageIndex: number;
+    path: number[];
+    pageHeight: number;
+  }) => void;
   onFirstPageSize?: (width: number, height: number) => void;
   onContainerResize?: (width: number, height: number) => void;
   onCurrentPageChange?: (page: number) => void;
@@ -311,6 +326,8 @@ export function PdfViewer({
   onTextClick,
   onSynctexClick,
   onTextSelect,
+  drawing,
+  onInk,
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
@@ -325,6 +342,8 @@ export function PdfViewer({
   const contentRef = useRef<HTMLDivElement>(null);
 
   const [pageSizes, setPageSizes] = useState<PageSize[]>([]);
+  const pageSizesRef = useRef(pageSizes);
+  pageSizesRef.current = pageSizes;
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set());
   const look = pdfTheme(theme);
   const [loading, setLoading] = useState(true);
@@ -374,6 +393,14 @@ export function PdfViewer({
   const rootRef = useRef<HTMLDivElement>(null);
   // Set when the last press became a drag, so it doesn't also follow a link.
   const draggedRef = useRef(false);
+  // Drawing (iPad): what's drawn with, the stroke under way, and its line on
+  // screen while the Pencil is down (set directly: it follows the Pencil
+  // faster than a re-render would).
+  const drawingRef = useRef(drawing);
+  drawingRef.current = drawing;
+  const onInkRef = useRef(onInk);
+  onInkRef.current = onInk;
+  const livePathRef = useRef<SVGPathElement | null>(null);
   // A selection handle being dragged (iPad): the end of the selection that
   // stays where it is.
   const handleFixedRef = useRef<{ node: Node; offset: number } | null>(null);
@@ -1485,12 +1512,82 @@ export function PdfViewer({
       scrollTimer = window.setInterval(autoScroll, 40);
       return true;
     };
+    // A stroke under way: its page, that page's box and size, its points
+    // in PDF points and on screen.
+    let ink: {
+      pageIndex: number;
+      box: DOMRect;
+      size: { width: number; height: number };
+      path: number[];
+      screen: string;
+      last: { x: number; y: number };
+    } | null = null;
+    const inkPoint = (x: number, y: number) => {
+      if (!ink) return;
+      if (Math.hypot(x - ink.last.x, y - ink.last.y) < 0.75) return;
+      ink.last = { x, y };
+      const { box, size } = ink;
+      ink.path.push(
+        ((x - box.left) / box.width) * size.width,
+        size.height - ((y - box.top) / box.height) * size.height,
+      );
+      const root = rootRef.current?.getBoundingClientRect();
+      if (!root) return;
+      ink.screen += `L${(x - root.left).toFixed(1)} ${(y - root.top).toFixed(1)}`;
+      livePathRef.current?.setAttribute("d", ink.screen);
+    };
+    const beginInk = (x: number, y: number) => {
+      const pageEl = document
+        .elementFromPoint(x, y)
+        ?.closest("[data-page-number]") as HTMLElement | null;
+      if (!pageEl || !container.contains(pageEl)) return false;
+      const pageIndex = Number(pageEl.dataset.pageNumber) - 1;
+      const size = pageSizesRef.current[pageIndex];
+      const root = rootRef.current?.getBoundingClientRect();
+      if (!size || !root) return false;
+      ink = {
+        pageIndex,
+        box: pageEl.getBoundingClientRect(),
+        size,
+        path: [],
+        screen: `M${(x - root.left).toFixed(1)} ${(y - root.top).toFixed(1)}`,
+        last: { x: Number.NaN, y: Number.NaN },
+      };
+      // As thick on screen as it will be on the page.
+      livePathRef.current?.setAttribute(
+        "stroke-width",
+        String(
+          (drawingRef.current?.width ?? 2) *
+            (ink.box.width / Math.max(1, size.width)),
+        ),
+      );
+      inkPoint(x, y);
+      return true;
+    };
+    const endInk = () => {
+      if (!ink) return;
+      const stroke = ink;
+      ink = null;
+      livePathRef.current?.setAttribute("d", "");
+      if (stroke.path.length >= 2) {
+        onInkRef.current?.({
+          pageIndex: stroke.pageIndex,
+          path: stroke.path,
+          pageHeight: stroke.size.height,
+        });
+      }
+    };
     const onTouchStart = (e: TouchEvent) => {
       cancelHold();
       const t = e.touches.length === 1 ? touchOf(e) : null;
       if (!t || captureMode) return;
       const target = e.target as Element;
       if (!container.contains(target) || target.closest("button")) return;
+      // Drawing: the Pencil draws (and doesn't scroll).
+      if (isPen(t) && drawingRef.current) {
+        if (beginInk(t.clientX, t.clientY)) e.preventDefault();
+        return;
+      }
       if (isPen(t)) {
         if (begin(t.clientX, t.clientY, false)) e.preventDefault();
         return;
@@ -1507,6 +1604,13 @@ export function PdfViewer({
     const onTouchMove = (e: TouchEvent) => {
       const t = touchOf(e);
       if (!t) return;
+      if (ink) {
+        e.preventDefault();
+        for (const c of Array.from(e.changedTouches)) {
+          if (isPen(c)) inkPoint(c.clientX, c.clientY);
+        }
+        return;
+      }
       if (holdAt && Math.hypot(t.clientX - holdAt.x, t.clientY - holdAt.y) > 8)
         cancelHold();
       if (!anchor) return;
@@ -1519,6 +1623,10 @@ export function PdfViewer({
     };
     const onTouchEnd = () => {
       cancelHold();
+      if (ink) {
+        endInk();
+        return;
+      }
       if (!anchor) return;
       anchor = null;
       if (scrollTimer !== null) window.clearInterval(scrollTimer);
@@ -1798,6 +1906,21 @@ export function PdfViewer({
 
   return (
     <div ref={rootRef} className="relative flex min-h-0 flex-1 flex-col">
+      {/* The stroke being drawn (iPad, Draw on). */}
+      {drawing && (
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[6] h-full w-full overflow-hidden"
+        >
+          <path
+            ref={livePathRef}
+            fill="none"
+            stroke={drawing.color}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
       {selectionBoxes.length > 0 && (
         // Outside the page filter, so the selection keeps its colour on
         // every page theme.

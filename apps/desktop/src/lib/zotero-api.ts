@@ -724,7 +724,10 @@ export interface ZoteroAnnotation {
   pageIndex: number;
   rects: [number, number, number, number][];
   color: string;
-  type: "highlight" | "underline";
+  type: "highlight" | "underline" | "ink";
+  /** Ink: its strokes (PDF points, origin bottom left) and their width. */
+  paths?: number[][];
+  width?: number;
 }
 
 /**
@@ -1069,6 +1072,70 @@ export async function createZoteroHighlight(
   return saved.key;
 }
 
+/** A drawing on a page: strokes in PDF points, as Zotero's ink keeps them. */
+export interface NewZoteroInk {
+  pageIndex: number;
+  pageLabel?: string;
+  /** Each stroke [x1, y1, x2, y2, …], origin at the page's bottom left. */
+  paths: number[][];
+  width: number;
+  color: string;
+  comment?: string;
+}
+
+/** The box around some strokes, [x1, y1, x2, y2] in PDF points. */
+export function inkBox(paths: number[][]): [number, number, number, number] {
+  const xs = paths.flatMap((p) => p.filter((_, i) => i % 2 === 0));
+  const ys = paths.flatMap((p) => p.filter((_, i) => i % 2 === 1));
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/**
+ * Saves a drawing (the Apple Pencil's, say) on a PDF attachment as a Zotero
+ * ink annotation: Zotero's apps show it, and it syncs like the rest.
+ * Returns the new annotation's key.
+ */
+export async function createZoteroInk(
+  apiKey: string,
+  userID: string,
+  attachmentKey: string,
+  ink: NewZoteroInk,
+  pageHeight: number,
+): Promise<string> {
+  const top = inkBox(ink.paths)[3];
+  const body = [
+    {
+      itemType: "annotation",
+      parentItem: attachmentKey,
+      annotationType: "ink",
+      annotationComment: ink.comment ?? "",
+      annotationColor: ink.color,
+      annotationPageLabel: ink.pageLabel ?? String(ink.pageIndex + 1),
+      annotationSortIndex: annotationSortIndex(ink.pageIndex, pageHeight - top),
+      annotationPosition: JSON.stringify({
+        pageIndex: ink.pageIndex,
+        width: ink.width,
+        paths: ink.paths.map((p) => p.map((n) => Math.round(n * 1000) / 1000)),
+      }),
+      tags: [],
+    },
+  ];
+  const response = await zoteroWrite(apiKey, `/users/${userID}/items`, {
+    method: "POST",
+    headers: { "Zotero-Write-Token": crypto.randomUUID().replace(/-/g, "") },
+    body: JSON.stringify(body),
+  });
+  const result = (await response.json()) as {
+    successful?: Record<string, { key: string }>;
+    failed?: Record<string, { message?: string }>;
+  };
+  const saved = result.successful?.["0"];
+  if (!saved) {
+    throw new Error(result.failed?.["0"]?.message ?? "Zotero didn't save it.");
+  }
+  return saved.key;
+}
+
 /** Highlight/underline annotations on a PDF attachment (a "child of a child" —
  * they're nested under the attachment, not the parent bibliographic item). */
 export async function fetchAnnotations(
@@ -1110,8 +1177,37 @@ export async function fetchAnnotations(
     for (const child of children) {
       if (child.data.itemType !== "annotation") continue;
       const type = child.data.annotationType;
-      if (type !== "highlight" && type !== "underline") continue;
+      if (type !== "highlight" && type !== "underline" && type !== "ink")
+        continue;
       if (!child.data.annotationPosition) continue;
+      if (type === "ink") {
+        // A drawing: its strokes, and the box around them.
+        try {
+          const position = JSON.parse(child.data.annotationPosition) as {
+            pageIndex: number;
+            width?: number;
+            paths?: number[][];
+          };
+          const paths = (position.paths ?? []).filter(
+            (p) => Array.isArray(p) && p.length >= 2,
+          );
+          if (!paths.length) continue;
+          result.push({
+            key: child.key ?? child.data.key,
+            comment: child.data.annotationComment,
+            pageLabel: child.data.annotationPageLabel,
+            pageIndex: position.pageIndex,
+            rects: [inkBox(paths)],
+            color: child.data.annotationColor || "#ffd400",
+            type,
+            paths,
+            width: position.width ?? 2,
+          });
+        } catch {
+          // Malformed: skip just this one.
+        }
+        continue;
+      }
       try {
         const position = JSON.parse(child.data.annotationPosition) as {
           pageIndex: number;

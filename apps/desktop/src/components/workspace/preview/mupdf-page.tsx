@@ -278,44 +278,74 @@ export const MupdfPage = memo(function MupdfPage({
             );
             return null;
           })()}
+          {/* Drawings (ink): their strokes, in the page's own points, so
+              they scale with it. */}
+          {annotations.some((a) => a.type === "ink") && (
+            <svg
+              className="mupdf-annotation-ink"
+              viewBox={`0 0 ${pageWidth} ${pageHeight}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              {annotations
+                .filter((a) => a.type === "ink" && a.paths)
+                .flatMap((a, ai) =>
+                  (a.paths ?? []).map((path, pi) => (
+                    <path
+                      key={`${a.key ?? ai}-${pi}`}
+                      d={inkPathData(path, pageHeight)}
+                      fill="none"
+                      stroke={a.color}
+                      strokeWidth={a.width ?? 2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )),
+                )}
+            </svg>
+          )}
           {annotations.map((ann, ai) =>
-            // One band per line, as Zotero draws them.
-            mergeLineRects(ann.rects).map((rect, ri) => {
-              const x1 = Math.min(rect[0], rect[2]);
-              const x2 = Math.max(rect[0], rect[2]);
-              const y1 = Math.min(rect[1], rect[3]);
-              const y2 = Math.max(rect[1], rect[3]);
-              const left = (x1 / pageWidth) * 100;
-              const top = ((pageHeight - y2) / pageHeight) * 100;
-              const width = ((x2 - x1) / pageWidth) * 100;
-              const fullHeight = ((y2 - y1) / pageHeight) * 100;
-              const isUnderline = ann.type === "underline";
-              const style = {
-                left: `${left}%`,
-                top: isUnderline ? `${top + fullHeight * 0.92}%` : `${top}%`,
-                width: `${width}%`,
-                height: isUnderline
-                  ? `${Math.max(fullHeight * 0.08, 0.3)}%`
-                  : `${fullHeight}%`,
-                backgroundColor: ann.color,
-              };
-              if (ai === 0 && ri === 0) {
-                log.info(
-                  `Mark geometry: page ${pageIndex}, rawRect [${rect.join(", ")}], color ${ann.color}, style left=${style.left} top=${style.top} width=${style.width} height=${style.height}`,
-                );
-              }
-              return (
-                <div
-                  key={`${ai}-${ri}`}
-                  className={
-                    isUnderline
-                      ? "mupdf-annotation-underline"
-                      : "mupdf-annotation-highlight"
+            ann.type === "ink"
+              ? null
+              : // One band per line, as Zotero draws them.
+                mergeLineRects(ann.rects).map((rect, ri) => {
+                  const x1 = Math.min(rect[0], rect[2]);
+                  const x2 = Math.max(rect[0], rect[2]);
+                  const y1 = Math.min(rect[1], rect[3]);
+                  const y2 = Math.max(rect[1], rect[3]);
+                  const left = (x1 / pageWidth) * 100;
+                  const top = ((pageHeight - y2) / pageHeight) * 100;
+                  const width = ((x2 - x1) / pageWidth) * 100;
+                  const fullHeight = ((y2 - y1) / pageHeight) * 100;
+                  const isUnderline = ann.type === "underline";
+                  const style = {
+                    left: `${left}%`,
+                    top: isUnderline
+                      ? `${top + fullHeight * 0.92}%`
+                      : `${top}%`,
+                    width: `${width}%`,
+                    height: isUnderline
+                      ? `${Math.max(fullHeight * 0.08, 0.3)}%`
+                      : `${fullHeight}%`,
+                    backgroundColor: ann.color,
+                  };
+                  if (ai === 0 && ri === 0) {
+                    log.info(
+                      `Mark geometry: page ${pageIndex}, rawRect [${rect.join(", ")}], color ${ann.color}, style left=${style.left} top=${style.top} width=${style.width} height=${style.height}`,
+                    );
                   }
-                  style={style}
-                />
-              );
-            }),
+                  return (
+                    <div
+                      key={`${ai}-${ri}`}
+                      className={
+                        isUnderline
+                          ? "mupdf-annotation-underline"
+                          : "mupdf-annotation-highlight"
+                      }
+                      style={style}
+                    />
+                  );
+                }),
           )}
         </div>
       )}
@@ -368,3 +398,29 @@ export const MupdfPage = memo(function MupdfPage({
     </div>
   );
 });
+
+/**
+ * An ink stroke as SVG path data, top-down: [x1, y1, x2, y2, …] in PDF
+ * points (origin bottom left) through the midpoints between them, so it
+ * reads as a pen line rather than a polygon.
+ */
+export function inkPathData(points: number[], pageHeight: number): string {
+  const pts: [number, number][] = [];
+  for (let i = 0; i + 1 < points.length; i += 2) {
+    pts.push([points[i], pageHeight - points[i + 1]]);
+  }
+  if (!pts.length) return "";
+  const f = (n: number) => Math.round(n * 100) / 100;
+  if (pts.length === 1) {
+    const [x, y] = pts[0];
+    return `M${f(x)} ${f(y)}L${f(x + 0.01)} ${f(y)}`;
+  }
+  let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x, y] = pts[i];
+    const [nx, ny] = pts[i + 1];
+    d += `Q${f(x)} ${f(y)} ${f((x + nx) / 2)} ${f((y + ny) / 2)}`;
+  }
+  const [lx, ly] = pts[pts.length - 1];
+  return `${d}L${f(lx)} ${f(ly)}`;
+}

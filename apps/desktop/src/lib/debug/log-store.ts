@@ -1,5 +1,9 @@
 import { create } from "zustand";
 import { IS_IPAD } from "@/lib/platform";
+
+/** On the iPad, the info lines worth the log file: sync and freezes (not
+ * every page drawn). */
+const FILE_SOURCES = new Set(["library", "lag", "ipad", "collab"]);
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 
@@ -102,7 +106,7 @@ export const useLogStore = create<LogStore>((set) => ({
     if (
       level === "warn" ||
       level === "error" ||
-      (IS_IPAD && level === "info")
+      (IS_IPAD && level === "info" && FILE_SOURCES.has(source))
     ) {
       const prefix =
         level === "error" ? "ERROR" : level === "warn" ? "WARN" : "INFO";

@@ -42,6 +42,7 @@ import {
   BookOpenIcon,
   CopyIcon,
   MessageSquarePlusIcon,
+  PenLineIcon,
   MinusIcon,
   PlusIcon,
   NotebookPenIcon,
@@ -68,6 +69,8 @@ import {
 import type { AnnotationColor } from "@/lib/annotations/types";
 import {
   createZoteroHighlight,
+  createZoteroInk,
+  inkBox,
   deleteZoteroItem,
   updateZoteroAnnotation,
   ZOTERO_HIGHLIGHT_COLORS,
@@ -92,6 +95,74 @@ const ZOTERO_COLOR: Record<AnnotationColor, string> = {
   purple: ZOTERO_HIGHLIGHT_COLORS.purple,
   none: ZOTERO_HIGHLIGHT_COLORS.yellow,
 };
+
+/** Ink for drawing (iPad, Apple Pencil): a pen's colors, then a
+ * highlighter's yellow. */
+const INK_COLORS: { name: string; hex: string }[] = [
+  { name: "black", hex: "#000000" },
+  { name: "blue", hex: "#2ea8e5" },
+  { name: "red", hex: "#ff6666" },
+  { name: "green", hex: "#5fb236" },
+  { name: "yellow", hex: "#ffd400" },
+];
+/** A drawn line's width, in PDF points. */
+const INK_WIDTH = 1.6;
+
+/** Strokes drawn on one page, as one drawing to save. */
+interface InkDraft {
+  pageIndex: number;
+  pageHeight: number;
+  paths: number[][];
+  color: string;
+}
+
+const inkAnnotation = (key: string, d: InkDraft): PdfAnnotationRect => ({
+  key,
+  type: "ink",
+  pageIndex: d.pageIndex,
+  rects: [inkBox(d.paths)],
+  paths: d.paths,
+  width: INK_WIDTH,
+  color: d.color,
+});
+
+/**
+ * Saves a drawing: as a Zotero ink annotation on a Zotero paper (Zotero's
+ * apps show it, and it syncs), else with the PDF's own highlights.
+ */
+async function saveInk(
+  paper: ReadingPaper,
+  draft: InkDraft,
+  onAdded: (annotation: PdfAnnotationRect) => void,
+) {
+  if (!paper.zotero && paper.filePath) {
+    onAdded(inkAnnotation(localKey(), draft));
+    return;
+  }
+  if (!paper.zotero) return;
+  const { apiKey, userID } = useZoteroStore.getState();
+  if (!apiKey || !userID) {
+    toast.error("Connect Zotero in Settings to save drawings on this paper.");
+    return;
+  }
+  try {
+    const key = await createZoteroInk(
+      apiKey,
+      userID,
+      paper.zotero.attachmentKey,
+      {
+        pageIndex: draft.pageIndex,
+        paths: draft.paths,
+        width: INK_WIDTH,
+        color: draft.color,
+      },
+      draft.pageHeight,
+    );
+    onAdded(inkAnnotation(key, draft));
+  } catch (err) {
+    toast.error(`Couldn't save the drawing to Zotero: ${errorText(err)}`);
+  }
+}
 
 /** The colors a highlight can be changed to, as Zotero shows them. */
 const SWATCHES: Partial<Record<AnnotationColor, string>> = {
@@ -620,6 +691,69 @@ export function PaperReader({
     () => annotations.filter((a) => a.stale),
     [annotations],
   );
+
+  // Drawing with the Apple Pencil (iPad): the ink chosen (off when null);
+  // strokes on one page, a moment apart at most, saved as one drawing.
+  const [ink, setInk] = useState<string | null>(null);
+  const inkRef = useRef(ink);
+  inkRef.current = ink;
+  const [draft, setDraft] = useState<InkDraft | null>(null);
+  const draftRef = useRef<InkDraft | null>(null);
+  const draftTimer = useRef<number | null>(null);
+  // Drawings being saved: shown meanwhile.
+  const [inking, setInking] = useState<PdfAnnotationRect[]>([]);
+  const commitInk = useCallback(() => {
+    if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    const d = draftRef.current;
+    if (!d) return;
+    draftRef.current = null;
+    setDraft(null);
+    const pending = inkAnnotation(`ink-saving-${Date.now()}`, d);
+    setInking((list) => [...list, pending]);
+    void saveInk(paper, d, onAdded).finally(() =>
+      setInking((list) => list.filter((a) => a !== pending)),
+    );
+  }, [paper, onAdded]);
+  const onInk = useCallback(
+    (stroke: { pageIndex: number; path: number[]; pageHeight: number }) => {
+      const color = inkRef.current ?? INK_COLORS[0].hex;
+      const was = draftRef.current;
+      if (was && (was.pageIndex !== stroke.pageIndex || was.color !== color)) {
+        commitInk();
+      }
+      const base = draftRef.current;
+      const next: InkDraft = base
+        ? { ...base, paths: [...base.paths, stroke.path] }
+        : {
+            pageIndex: stroke.pageIndex,
+            pageHeight: stroke.pageHeight,
+            paths: [stroke.path],
+            color,
+          };
+      draftRef.current = next;
+      setDraft(next);
+      if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+      draftTimer.current = window.setTimeout(commitInk, 1500);
+    },
+    [commitInk],
+  );
+  // Leaving (or the app going away): what's drawn is saved now.
+  useEffect(() => {
+    const off = onFlush(commitInk);
+    return () => {
+      off();
+      commitInk();
+    };
+  }, [commitInk]);
+  const onPage = useMemo(
+    () => [
+      ...shown,
+      ...inking,
+      ...(draft ? [inkAnnotation("ink-draft", draft)] : []),
+    ],
+    [shown, inking, draft],
+  );
   const count = shown.length;
 
   // Brought to the highlight (or page) a link asked for, once the pages
@@ -966,6 +1100,40 @@ export function PaperReader({
             <PanelRightIcon className="size-3.5" />
           </Button>
         )}
+        {IS_IPAD && canHighlight && (
+          <div className="flex items-center gap-1">
+            <Button
+              variant={ink ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7"
+              onClick={() => {
+                if (ink) commitInk();
+                setInk(ink ? null : INK_COLORS[0].hex);
+              }}
+              title={ink ? "Stop drawing" : "Draw with the Apple Pencil"}
+              aria-label={ink ? "Stop drawing" : "Draw with the Apple Pencil"}
+              aria-pressed={Boolean(ink)}
+            >
+              <PenLineIcon className="size-3.5" />
+            </Button>
+            {ink &&
+              INK_COLORS.map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  title={`Draw in ${c.name}`}
+                  aria-label={`Draw in ${c.name}`}
+                  aria-pressed={ink === c.hex}
+                  onClick={() => setInk(c.hex)}
+                  className={cn(
+                    "size-5 rounded-full ring-offset-1 ring-offset-background",
+                    ink === c.hex && "ring-2 ring-ring",
+                  )}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+          </div>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -1298,6 +1466,8 @@ export function PaperReader({
       )}
       <PdfViewer
         onTextSelect={setSelection}
+        drawing={ink ? { color: ink, width: INK_WIDTH } : null}
+        onInk={onInk}
         onAnnotationContextMenu={
           canHighlight
             ? (annotation, at) => setHighlightMenu({ annotation, at })
@@ -1320,7 +1490,7 @@ export function PaperReader({
           pageWidthRef.current = width;
           fitIfNew();
         }}
-        annotations={shown}
+        annotations={onPage}
         theme={theme}
         onThemeChange={setTheme}
       />
