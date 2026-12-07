@@ -96,7 +96,8 @@ async function bootstrap() {
   try {
     installWheelSideways();
     installFullTextOnHover();
-    await initializeAppZoom();
+    // The webview's zoom: the desktop's only (the iPad's is locked).
+    if (!IS_IPAD) await initializeAppZoom();
   } catch (error) {
     log.error("Failed to initialize app zoom", { error: String(error) });
   }

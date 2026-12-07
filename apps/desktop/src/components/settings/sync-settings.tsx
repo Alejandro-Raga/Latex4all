@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,8 +85,10 @@ export function SyncStorageChoice({
       <p className="text-muted-foreground text-sm leading-relaxed">
         When collaborators aren't online at the same time, changes wait in
         storage. The Latex4All server is free, up to a size limit per project.
-        You can also use a cloud folder, a computer that stays on, or your own
-        server. Everything is encrypted.
+        {IS_IPAD
+          ? "You can also use your own server. "
+          : "You can also use a cloud folder, a computer that stays on, or your own server. "}
+        Everything is encrypted.
       </p>
       <div className="space-y-2">
         {option(
@@ -93,37 +96,45 @@ export function SyncStorageChoice({
           "Latex4All server",
           "Free, with a storage limit per project.",
         )}
-        {option(
-          "folder",
-          "Cloud folder",
-          settings.folder
-            ? folderName(settings.folder)
-            : "Dropbox, OneDrive, iCloud, Google Drive or similar.",
-          <div className="flex flex-wrap items-center gap-1.5">
-            {found.map((f) => (
+        {/* A folder and a computer of its own: the computers' (the iPad
+            can't pick folders or stay on as a server). */}
+        {!IS_IPAD &&
+          option(
+            "folder",
+            "Cloud folder",
+            settings.folder
+              ? folderName(settings.folder)
+              : "Dropbox, OneDrive, iCloud, Google Drive or similar.",
+            <div className="flex flex-wrap items-center gap-1.5">
+              {found.map((f) => (
+                <Button
+                  key={f}
+                  size="sm"
+                  variant={settings.folder === f ? "secondary" : "outline"}
+                  onClick={() => choose("folder", { folder: f })}
+                >
+                  {folderName(f)}
+                </Button>
+              ))}
               <Button
-                key={f}
                 size="sm"
-                variant={settings.folder === f ? "secondary" : "outline"}
-                onClick={() => choose("folder", { folder: f })}
+                variant="ghost"
+                onClick={() => void pickFolder()}
               >
-                {folderName(f)}
+                Other folder…
               </Button>
-            ))}
-            <Button size="sm" variant="ghost" onClick={() => void pickFolder()}>
-              Other folder…
-            </Button>
-            <p className="w-full pt-1 text-muted-foreground text-xs">
-              Each shared project gets a folder here. Share it with
-              collaborators in your cloud service.
-            </p>
-          </div>,
-        )}
-        {option(
-          "computer",
-          "Use this computer as a server",
-          "For a computer that's always on. It stays in the menu bar when you close the window.",
-        )}
+              <p className="w-full pt-1 text-muted-foreground text-xs">
+                Each shared project gets a folder here. Share it with
+                collaborators in your cloud service.
+              </p>
+            </div>,
+          )}
+        {!IS_IPAD &&
+          option(
+            "computer",
+            "Use this computer as a server",
+            "For a computer that's always on. It stays in the menu bar when you close the window.",
+          )}
         {option(
           "hub",
           "Your own server",

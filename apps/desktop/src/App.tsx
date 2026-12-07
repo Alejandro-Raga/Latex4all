@@ -82,6 +82,9 @@ function NativeWindowThemeBridge() {
       const nativeTheme = isDark ? "dark" : "light";
 
       document.documentElement.style.colorScheme = nativeTheme;
+      // The window's own theme: the desktop's (the iPad has no window
+      // chrome to color, and no such call).
+      if (IS_IPAD) return;
       invoke("set_native_window_theme", { theme: nativeTheme })
         .catch((err) => {
           log.warn("Failed to sync native window theme via Rust command", {
@@ -240,10 +243,19 @@ export function App({ onReady }: { onReady?: () => void }) {
   // Linked devices: the library syncs from the first window only.
   useEffect(() => {
     if (getCurrentWebviewWindow().label !== "main") return;
-    void useLibraryStore
-      .getState()
-      .init()
-      .catch(() => {});
+    const start = () =>
+      void useLibraryStore
+        .getState()
+        .init()
+        .catch(() => {});
+    // The iPad starts syncing once the first screen is up, not during it
+    // (both at once made the start judder).
+    if (!IS_IPAD) {
+      start();
+      return;
+    }
+    const timer = window.setTimeout(start, 2500);
+    return () => window.clearTimeout(timer);
   }, []);
   // Shared projects connect as they open.
   useEffect(() => followOpenProject(), []);

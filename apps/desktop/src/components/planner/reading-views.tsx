@@ -3,6 +3,7 @@
  * read. A paper's marker is its status (to read, reading with how far,
  * read), the reader's to set; its pills say what's been done with it.
  */
+import { HOLD } from "@/lib/platform";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   BookOpenIcon,
@@ -244,14 +245,14 @@ function Pills({ item }: { item: ReadingItem }) {
         <Pill
           label="To get"
           color="var(--chart-5)"
-          hint="No PDF yet. Right-click it and choose Get the PDF."
+          hint={`No PDF yet. ${HOLD} it and choose Get the PDF.`}
         />
       ) : (
         !item.itemKey && (
           <Pill
             label="Not in Zotero"
             color="var(--muted-foreground)"
-            hint="Added by hand. Right-click it to add it to Zotero."
+            hint={`Added by hand. ${HOLD} it to add it to Zotero.`}
           />
         )
       )}
@@ -938,8 +939,7 @@ export function AddPaper({
   );
 }
 
-const READING_HELP =
-  "Add a paper above by its title, DOI or link, or right-click one in your Zotero library and choose Add to reading list.";
+const READING_HELP = `Add a paper above by its title, DOI or link, or ${HOLD.toLowerCase()} one in your Zotero library and choose Add to reading list.`;
 
 /* ─────────────────────────── A list, and all of them ─────────────────────────── */
 

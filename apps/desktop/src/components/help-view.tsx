@@ -6,6 +6,18 @@ import { create } from "zustand";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import helpText from "@/content/help.md?raw";
+import ipadHelpText from "@/content/help-ipad.md?raw";
+import { IS_IPAD } from "@/lib/platform";
+
+/** What the iPad app hasn't: its manual leaves these out. */
+const NOT_ON_IPAD = new Set([
+  "getting-started",
+  "writing-and-compiling",
+  "comments-and-suggestions",
+  "history",
+  "chat-assistant",
+  "keyboard-shortcuts",
+]);
 import { cn } from "@/lib/utils";
 import { useDockStore } from "@/stores/dock-store";
 import {
@@ -74,7 +86,16 @@ export function HelpView({
   canNavigate?: (target: HelpTarget) => boolean;
   className?: string;
 }) {
-  const sections = useMemo(() => helpSections(), []);
+  const sections = useMemo(
+    () =>
+      IS_IPAD
+        ? [
+            ...helpSections(ipadHelpText),
+            ...helpSections().filter((s) => !NOT_ON_IPAD.has(s.id)),
+          ]
+        : helpSections(),
+    [],
+  );
   const [query, setQuery] = useState("");
   const shown = searchHelp(sections, query);
   const scrollRef = useRef<HTMLDivElement>(null);

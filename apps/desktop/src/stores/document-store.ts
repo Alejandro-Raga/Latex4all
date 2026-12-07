@@ -1,4 +1,5 @@
 import { create, type StoreApi } from "zustand";
+import { IS_IPAD } from "@/lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import {
   scanProjectFolder,
@@ -550,6 +551,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   lastCompiledGenerations: new Map(),
 
   openProject: async (rootPath: string) => {
+    // The iPad app doesn't write: a project opens on its list in the
+    // Planner (a link, a shared project joined, a task's project…).
+    if (IS_IPAD) {
+      const { openInPlanner } = await import("@/stores/nav-store");
+      openInPlanner(rootPath);
+      return;
+    }
     log.info(`Opening project: ${rootPath}`);
     await invoke("allow_project_directory", { rootPath });
     const { files: fsFiles, folders: fsFolders } =

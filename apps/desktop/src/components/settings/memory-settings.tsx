@@ -1,4 +1,5 @@
 import { Segmented as Choice } from "@/components/ui/segmented";
+import { IS_IPAD } from "@/lib/platform";
 import {
   DEFAULT_MEMORY,
   type MemorySettings as Memory,
@@ -66,18 +67,21 @@ export function MemorySettings() {
           onChange={(vaultLibrary) => setMemory({ vaultLibrary })}
         />
       </SettingRow>
-      <SettingRow label="Vault in a project" detail="When opening a project.">
-        <Choice
-          label="Vault in a project"
-          value={memory.vaultProject}
-          options={[
-            { value: "project", label: "Project's note" },
-            { value: "last", label: "Last note" },
-            { value: "home", label: "Main page" },
-          ]}
-          onChange={(vaultProject) => setMemory({ vaultProject })}
-        />
-      </SettingRow>
+      {/* The iPad doesn't open projects to write in. */}
+      {!IS_IPAD && (
+        <SettingRow label="Vault in a project" detail="When opening a project.">
+          <Choice
+            label="Vault in a project"
+            value={memory.vaultProject}
+            options={[
+              { value: "project", label: "Project's note" },
+              { value: "last", label: "Last note" },
+              { value: "home", label: "Main page" },
+            ]}
+            onChange={(vaultProject) => setMemory({ vaultProject })}
+          />
+        </SettingRow>
+      )}
     </div>
   );
 }

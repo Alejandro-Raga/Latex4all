@@ -2,6 +2,7 @@
  * Changing plans from the Planner: edits against a plan's latest text,
  * moving tasks between plans, and what's being dragged.
  */
+import { IS_IPAD } from "@/lib/platform";
 import { open } from "@tauri-apps/plugin-dialog";
 import { mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
@@ -277,6 +278,11 @@ export async function makeProject(list: PlanList, ref: TaskRef) {
     if (!task) return;
     const store = useProjectStore.getState();
     let parent = store.lastProjectFolder;
+    // The iPad keeps its projects in the app's own folder (no picking one).
+    if (IS_IPAD) {
+      const { homeDir } = await import("@tauri-apps/api/path");
+      parent = await join(await homeDir(), "Documents", "Latex4All");
+    }
     if (!parent) {
       const picked = await open({
         directory: true,

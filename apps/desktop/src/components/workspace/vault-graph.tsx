@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import {
   forceCollide,
   forceLink,
@@ -789,7 +790,11 @@ export function VaultGraph({
         className="block touch-none"
         style={{ cursor }}
         role="img"
-        aria-label="Map of linked notes. Drag to pan, scroll to zoom, click a note to open it."
+        aria-label={
+          IS_IPAD
+            ? "Map of linked notes. Drag to pan, pinch to zoom, tap a note to open it."
+            : "Map of linked notes. Drag to pan, scroll to zoom, click a note to open it."
+        }
       />
       {/* Zoom and framing by mouse too (the wheel and a pinch also zoom). */}
       <div className="absolute right-1.5 bottom-1.5 flex gap-1">
@@ -804,7 +809,10 @@ export function VaultGraph({
         <MapButton onClick={() => zoomBy(ZOOM_STEP)} label="Zoom in">
           <PlusIcon className="size-3.5" />
         </MapButton>
-        <MapButton onClick={fit} label="Fit to view (or double-click)">
+        <MapButton
+          onClick={fit}
+          label={IS_IPAD ? "Fit to view" : "Fit to view (or double-click)"}
+        >
           <ScanIcon className="size-3.5" />
         </MapButton>
       </div>

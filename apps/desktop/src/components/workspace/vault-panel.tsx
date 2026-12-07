@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HOLD, IS_IPAD } from "@/lib/platform";
 import { usePinchZoom } from "@/hooks/use-pinch-zoom";
 import {
   enterLibraryVault,
@@ -411,25 +412,28 @@ function VaultSetup({ onConnectServer }: { onConnectServer: () => void }) {
   return (
     <div className="space-y-2 p-3">
       <p className="px-0.5 pb-1 font-medium text-sm">Where is your vault?</p>
-      <button
-        type="button"
-        className={option}
-        onClick={async () => {
-          const selected = await openDialog({
-            directory: true,
-            multiple: false,
-          });
-          if (typeof selected === "string") useLocalFolder(selected);
-        }}
-      >
-        <FolderOpenIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0">
-          <span className="block text-sm">A folder on this computer</span>
-          <span className="block text-muted-foreground text-xs">
-            Obsidian Sync, iCloud, Dropbox, OneDrive, Syncthing, Git…
+      {/* The iPad reads the vault from a server only. */}
+      {!IS_IPAD && (
+        <button
+          type="button"
+          className={option}
+          onClick={async () => {
+            const selected = await openDialog({
+              directory: true,
+              multiple: false,
+            });
+            if (typeof selected === "string") useLocalFolder(selected);
+          }}
+        >
+          <FolderOpenIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0">
+            <span className="block text-sm">A folder on this computer</span>
+            <span className="block text-muted-foreground text-xs">
+              Obsidian Sync, iCloud, Dropbox, OneDrive, Syncthing, Git…
+            </span>
           </span>
-        </span>
-      </button>
+        </button>
+      )}
       <button type="button" className={option} onClick={onConnectServer}>
         <ServerIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0">
@@ -525,18 +529,20 @@ function VaultMenu({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={async () => {
-            const selected = await openDialog({
-              directory: true,
-              multiple: false,
-            });
-            if (typeof selected === "string") useLocalFolder(selected);
-          }}
-        >
-          <FolderOpenIcon className="size-3.5" />
-          Other folder…
-        </DropdownMenuItem>
+        {!IS_IPAD && (
+          <DropdownMenuItem
+            onSelect={async () => {
+              const selected = await openDialog({
+                directory: true,
+                multiple: false,
+              });
+              if (typeof selected === "string") useLocalFolder(selected);
+            }}
+          >
+            <FolderOpenIcon className="size-3.5" />
+            Other folder…
+          </DropdownMenuItem>
+        )}
         {server ? (
           <DropdownMenuItem onSelect={() => disconnectServer()}>
             <UnplugIcon className="size-3.5" />
@@ -1936,7 +1942,7 @@ function VaultMap({
             {menuNote ? (
               <NoteMenuItems noteName={menuNote} />
             ) : (
-              <ContextMenuItem disabled>Right-click a note</ContextMenuItem>
+              <ContextMenuItem disabled>{HOLD} a note</ContextMenuItem>
             )}
           </ContextMenuContent>
         </ContextMenu>
@@ -2149,7 +2155,7 @@ function Connections({
                   )}
               </>
             ) : (
-              <ContextMenuItem disabled>Right-click a note</ContextMenuItem>
+              <ContextMenuItem disabled>{HOLD} a note</ContextMenuItem>
             )}
           </ContextMenuContent>
         </ContextMenu>

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
+import { IS_IPAD } from "@/lib/platform";
 import { create } from "zustand";
 import { FolderOpenIcon, Loader2Icon } from "lucide-react";
 import { homeDir } from "@tauri-apps/api/path";
@@ -208,7 +210,7 @@ export function JoinDialog({
                 autoFocus
                 value={link}
                 onChange={(e) => setLink(e.target.value)}
-                placeholder="Paste it here (⌘V)"
+                placeholder={IS_IPAD ? "Paste it here" : "Paste it here (⌘V)"}
                 aria-invalid={invalid}
                 className="font-mono text-xs"
                 disabled={joining}
@@ -251,18 +253,27 @@ export function JoinDialog({
                   {/* rtl keeps the end of a long path in view */}
                   <bdi>{shownFolder ?? "…"}</bdi>
                 </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  onClick={into ? chooseInto : chooseFolder}
-                  disabled={joining}
-                >
-                  Change
-                </Button>
+                {/* Where it goes: chosen on a computer; the iPad keeps it
+                    in the app's own folder. */}
+                {!IS_IPAD && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 shrink-0 px-2 text-xs"
+                    onClick={into ? chooseInto : chooseFolder}
+                    disabled={joining}
+                  >
+                    Change
+                  </Button>
+                )}
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-muted-foreground text-xs">
+              <label
+                className={cn(
+                  "flex cursor-pointer items-center gap-2 text-muted-foreground text-xs",
+                  IS_IPAD && "hidden",
+                )}
+              >
                 <input
                   type="checkbox"
                   className="size-3.5 accent-primary"

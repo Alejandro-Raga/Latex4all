@@ -987,16 +987,20 @@ export function QuickReferencePanel({
                   title="Projects"
                   count={availableProjects.length}
                   action={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-6"
-                      onClick={handleBrowse}
-                      title="Open folder…"
-                      aria-label="Open folder"
-                    >
-                      <FolderOpenIcon className="size-3.5" />
-                    </Button>
+                    // Opening a folder: the computers' (none to pick on
+                    // the iPad).
+                    IS_IPAD ? undefined : (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6"
+                        onClick={handleBrowse}
+                        title="Open folder…"
+                        aria-label="Open folder"
+                      >
+                        <FolderOpenIcon className="size-3.5" />
+                      </Button>
+                    )
                   }
                 >
                   <ReferenceProjects

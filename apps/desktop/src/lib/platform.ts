@@ -19,3 +19,7 @@ function detect(): boolean {
 }
 
 export const IS_IPAD = detect();
+
+/** Opening something's menu, as said in hints: a right-click on a computer,
+ * a touch and hold on the iPad. */
+export const HOLD = IS_IPAD ? "Touch and hold" : "Right-click";

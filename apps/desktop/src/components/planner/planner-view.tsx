@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useState, useEffect } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import {
   ChartGanttIcon,
   LayoutDashboardIcon,
@@ -767,12 +768,18 @@ export function PlannerView() {
                     menu={
                       p.root ? (
                         <>
-                          <ContextMenuItem
-                            onClick={() => void openInEditor(p.root as string)}
-                          >
-                            <SquarePenIcon className="size-3.5" />
-                            Open project
-                          </ContextMenuItem>
+                          {/* Writing in it: the computers' (the iPad is
+                              on its list already). */}
+                          {!IS_IPAD && (
+                            <ContextMenuItem
+                              onClick={() =>
+                                void openInEditor(p.root as string)
+                              }
+                            >
+                              <SquarePenIcon className="size-3.5" />
+                              Open project
+                            </ContextMenuItem>
+                          )}
                           <ProjectPriorityMenu root={p.root} name={p.name} />
                         </>
                       ) : undefined

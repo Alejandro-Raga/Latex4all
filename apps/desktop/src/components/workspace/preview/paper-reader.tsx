@@ -913,7 +913,7 @@ export function PaperReader({
         id: "copy",
         label: "Copy",
         icon: <CopyIcon className="size-4" />,
-        hint: "⌘C",
+        hint: IS_IPAD ? undefined : "⌘C",
       },
       ...(canHighlight
         ? [
