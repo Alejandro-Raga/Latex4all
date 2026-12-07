@@ -4,6 +4,7 @@ import {
   noteTypesFile,
   readNoteTypesFile,
 } from "@/lib/vault/note-types-file";
+import { IS_IPAD } from "@/lib/platform";
 import {
   readVaultSettingsFile,
   VAULT_SETTINGS_PATH,
@@ -304,6 +305,15 @@ export const useVaultStore = create<VaultState>()(
         }
         const server = await webdavStatus().catch(() => null);
         set({ server });
+        if (IS_IPAD) {
+          // The iPad reads the vault from a server only: the computers'
+          // folder isn't there.
+          if (server) {
+            set({ mode: "server", source: new ServerVaultSource(server) });
+            await get().reload();
+          }
+          return;
+        }
         if (get().mode === "server") {
           if (server) {
             set({ source: new ServerVaultSource(server) });

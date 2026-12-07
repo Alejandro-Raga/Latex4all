@@ -2,6 +2,8 @@
  * This copy of the app, and the other devices linked to it (Settings → Devices): to tell a project's owner from the others.
  */
 
+import { IS_IPAD } from "@/lib/platform";
+
 const ID = "latex4all-device-id";
 const LINKED = "latex4all-linked-devices";
 
@@ -41,6 +43,8 @@ export function setLinkedDevices(ids: string[]) {
 
 /** A name for this device, for the list of linked ones. */
 export function deviceName(): string {
+  // Before "Mac": the iPad's WebKit says Macintosh too.
+  if (IS_IPAD) return "iPad";
   const ua = navigator.userAgent;
   if (/Windows/i.test(ua)) return "Windows computer";
   if (/Mac/i.test(ua)) return "Mac";

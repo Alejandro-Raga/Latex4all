@@ -478,7 +478,7 @@ function VaultSettings() {
 
   useEffect(() => {
     ensureVault();
-    findObsidianVaults().then(setVaults);
+    if (!IS_IPAD) findObsidianVaults().then(setVaults);
   }, [ensureVault]);
 
   const chooseFolder = async () => {
@@ -493,44 +493,51 @@ function VaultSettings() {
         detail={
           source?.kind === "server" && server
             ? `${server.url} · ${server.username}`
-            : (vaultPath ?? "No vault chosen yet")
+            : IS_IPAD
+              ? "Not connected yet"
+              : (vaultPath ?? "No vault chosen yet")
         }
       >
-        <span className="rounded bg-muted px-2 py-0.5 text-xs">
-          {source?.kind === "server" ? "Server" : "This computer"}
-        </span>
+        {(source || !IS_IPAD) && (
+          <span className="rounded bg-muted px-2 py-0.5 text-xs">
+            {source?.kind === "server" ? "Server" : "This computer"}
+          </span>
+        )}
       </SettingRow>
 
-      <SettingRow
-        label="A folder on this computer"
-        detail="Obsidian Sync, iCloud, Dropbox, Syncthing, Git…"
-      >
-        {vaults.length > 0 && (
-          <Select
-            value={source?.kind === "local" ? (vaultPath ?? "") : ""}
-            onValueChange={(v) => v && useLocalFolder(v)}
-          >
-            <SelectTrigger
-              size="sm"
-              className="h-7! max-w-44 text-xs"
-              aria-label="Obsidian vaults on this computer"
+      {/* The iPad reads it from a server only. */}
+      {!IS_IPAD && (
+        <SettingRow
+          label="A folder on this computer"
+          detail="Obsidian Sync, iCloud, Dropbox, Syncthing, Git…"
+        >
+          {vaults.length > 0 && (
+            <Select
+              value={source?.kind === "local" ? (vaultPath ?? "") : ""}
+              onValueChange={(v) => v && useLocalFolder(v)}
             >
-              <SelectValue placeholder="Obsidian's vaults…" />
-            </SelectTrigger>
-            <SelectContent>
-              {vaults.map((v) => (
-                <SelectItem key={v.path} value={v.path}>
-                  {v.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <Button variant="outline" size="sm" onClick={chooseFolder}>
-          <FolderOpenIcon className="size-3.5" />
-          Choose…
-        </Button>
-      </SettingRow>
+              <SelectTrigger
+                size="sm"
+                className="h-7! max-w-44 text-xs"
+                aria-label="Obsidian vaults on this computer"
+              >
+                <SelectValue placeholder="Obsidian's vaults…" />
+              </SelectTrigger>
+              <SelectContent>
+                {vaults.map((v) => (
+                  <SelectItem key={v.path} value={v.path}>
+                    {v.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Button variant="outline" size="sm" onClick={chooseFolder}>
+            <FolderOpenIcon className="size-3.5" />
+            Choose…
+          </Button>
+        </SettingRow>
+      )}
 
       <SettingRow
         label="A WebDAV server"

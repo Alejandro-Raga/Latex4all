@@ -13,6 +13,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { useSettingsStore } from "@/stores/settings-store";
+import { IS_IPAD } from "@/lib/platform";
 
 export type ZoteroSource = "local" | "web";
 
@@ -150,7 +151,8 @@ const WEB_DOWN_MS = 60_000;
 /** The source to use now. */
 export async function zoteroSource(): Promise<ZoteroSource> {
   const mode = useSettingsStore.getState().zoteroAppMode;
-  if (mode === "off") return "web";
+  // The iPad has no Zotero app to ask (the setting comes from a computer).
+  if (mode === "off" || IS_IPAD) return "web";
   if (mode === "fallback") {
     const { webDownSince } = useZoteroConnection.getState();
     if (!webDownSince || Date.now() - webDownSince > WEB_DOWN_MS) return "web";

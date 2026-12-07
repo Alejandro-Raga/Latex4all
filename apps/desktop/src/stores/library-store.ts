@@ -532,7 +532,12 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     const me = deviceId();
     const devices = devicesMap(doc);
     const mine = devices.get(me);
-    if (!mine || Date.now() - mine.at > 60 * 60 * 1000) {
+    // Its name put right too (an iPad once listed itself as a Mac).
+    if (
+      !mine ||
+      mine.name !== deviceName() ||
+      Date.now() - mine.at > 60 * 60 * 1000
+    ) {
       devices.set(me, { id: me, name: deviceName(), at: Date.now() });
     }
     const projects = projectsMap(doc);

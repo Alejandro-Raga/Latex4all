@@ -20,6 +20,7 @@
 import * as Y from "yjs";
 import { homeDir } from "@tauri-apps/api/path";
 import { textHash } from "./project-doc";
+import { IS_IPAD } from "@/lib/platform";
 
 /** The saved stores (zustand `persist` names, and plain keys). */
 const KEYS = [
@@ -48,6 +49,31 @@ const PREFIXES = ["latex4all-workspace:"];
 const PER_DEVICE: Record<string, string[]> = {
   "latex4all-projects": ["lastProjectFolder", "sharedProjects"],
 };
+
+/**
+ * Fields the iPad keeps to itself: its vault can't be the computers' folder
+ * (it reads it from the server). What it sends out carries the computers'
+ * values for them, so it never changes theirs.
+ */
+const IPAD_OWN: Record<string, string[]> = IS_IPAD
+  ? { "latex4all-vault": ["mode", "vaultPath"] }
+  : {};
+
+/** The fields `fields` of `from`'s state, put into `into`'s. */
+function withFields(into: string, from: string, fields: string[]): string {
+  try {
+    const target = JSON.parse(into);
+    const source = JSON.parse(from)?.state;
+    if (!target?.state || !source) return into;
+    for (const f of fields) {
+      if (f in source) target.state[f] = source[f];
+      else delete target.state[f];
+    }
+    return JSON.stringify(target);
+  } catch {
+    return into;
+  }
+}
 
 export interface PathMap {
   /** Project id → this device's folder for it. */
@@ -127,6 +153,8 @@ export function exportStore(
   key: string,
   raw: string,
   map: PathMap,
+  /** What the library has for it: the iPad sends its values for IPAD_OWN. */
+  shared?: string,
 ): string | null {
   let value: unknown;
   try {
@@ -150,7 +178,9 @@ export function exportStore(
     }
     value = { ...(value as object), state };
   }
-  return JSON.stringify(mapValue(value, (s) => portable(s, map)));
+  const out = JSON.stringify(mapValue(value, (s) => portable(s, map)));
+  const own = IPAD_OWN[key];
+  return own && shared ? withFields(out, shared, own) : out;
 }
 
 /** Another device's store, as this device saves it: its per-device fields
@@ -171,9 +201,9 @@ export function importStore(
     const keys = Object.keys(value);
     if (keys.length === 1) return String((value as { text: string }).text);
   }
-  const keep = PER_DEVICE[key];
+  const keep = [...(PER_DEVICE[key] ?? []), ...(IPAD_OWN[key] ?? [])];
   if (
-    keep &&
+    keep.length &&
     current &&
     value &&
     typeof value === "object" &&
@@ -263,9 +293,9 @@ export function syncAppState(
     } catch {
       continue;
     }
-    const mine = raw === null ? null : exportStore(key, raw, map);
-    const mineHash = mine === null ? null : textHash(mine);
     const theirs = shared.get(pkey);
+    const mine = raw === null ? null : exportStore(key, raw, map, theirs?.json);
+    const mineHash = mine === null ? null : textHash(mine);
     const theirsHash = theirs ? textHash(theirs.json) : null;
     const was = known[pkey];
     if (mine !== null && mineHash !== was) {
@@ -305,7 +335,7 @@ function applyTheirs(
     return;
   }
   // What it now reads as, from here (fields kept per device aside).
-  const mine = exportStore(key, value, map);
+  const mine = exportStore(key, value, map, theirs.json);
   next[pkey] = mine === null ? textHash(theirs.json) : textHash(mine);
   changed.push(key);
 }
