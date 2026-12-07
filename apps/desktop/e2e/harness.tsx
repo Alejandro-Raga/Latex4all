@@ -55,6 +55,8 @@ installWheelSideways();
 installFullTextOnHover();
 const params = new URLSearchParams(location.search);
 const scenario = params.get("scenario");
+// ?ipad: the iPad app's look and touch styles, as main.tsx sets them.
+if (params.has("ipad")) document.documentElement.classList.add("ipad");
 const root = createRoot(document.getElementById("root") as HTMLElement);
 const chrome = {
   "--titlebar-height": "30px",

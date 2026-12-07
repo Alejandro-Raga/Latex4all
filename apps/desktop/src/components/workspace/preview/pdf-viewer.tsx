@@ -314,6 +314,11 @@ interface PdfViewerProps {
     radius: number;
   }) => void;
   onEraseEnd?: () => void;
+  /** The pages scrolled by (pixels; down is positive). */
+  onScrollBy?: (dy: number) => void;
+  /** A tap on a page that did nothing else (no highlight, link or
+   *  selection there). */
+  onPageTap?: () => void;
   onFirstPageSize?: (width: number, height: number) => void;
   onContainerResize?: (width: number, height: number) => void;
   onCurrentPageChange?: (page: number) => void;
@@ -352,6 +357,8 @@ export function PdfViewer({
   onInk,
   onErase,
   onEraseEnd,
+  onScrollBy,
+  onPageTap,
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
@@ -428,6 +435,23 @@ export function PdfViewer({
   onEraseRef.current = onErase;
   const onEraseEndRef = useRef(onEraseEnd);
   onEraseEndRef.current = onEraseEnd;
+  const onScrollByRef = useRef(onScrollBy);
+  onScrollByRef.current = onScrollBy;
+  const onPageTapRef = useRef(onPageTap);
+  onPageTapRef.current = onPageTap;
+  // The pages' scroll, told as it moves (the iPad reader's bars follow it).
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let last = container.scrollTop;
+    const onScroll = () => {
+      const dy = container.scrollTop - last;
+      last = container.scrollTop;
+      if (dy) onScrollByRef.current?.(dy);
+    };
+    container.addEventListener("scroll", onScroll, { passive: true });
+    return () => container.removeEventListener("scroll", onScroll);
+  }, []);
   const livePathRef = useRef<SVGPathElement | null>(null);
   // A selection handle being dragged (iPad): the end of the selection that
   // stays where it is.
@@ -1113,16 +1137,16 @@ export function PdfViewer({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const onMenu = (e: MouseEvent) => {
+    const onMenu = (e: MouseEvent): boolean => {
       const handler = annotationMenuRef.current;
-      if (!handler || !annotations?.length) return;
+      if (!handler || !annotations?.length) return false;
       const pageEl = (e.target as Element | null)?.closest?.(
         "[data-page-number]",
       ) as HTMLElement | null;
-      if (!pageEl) return;
+      if (!pageEl) return false;
       const pageIndex = Number(pageEl.dataset.pageNumber) - 1;
       const size = pageSizes[pageIndex];
-      if (!size) return;
+      if (!size) return false;
       const box = pageEl.getBoundingClientRect();
       const x = ((e.clientX - box.left) / box.width) * size.width;
       const y =
@@ -1139,10 +1163,11 @@ export function PdfViewer({
               y <= Math.max(r[1], r[3]) + 1,
           ),
       );
-      if (!hit) return;
+      if (!hit) return false;
       e.preventDefault();
       e.stopPropagation();
       handler(hit, { left: e.clientX, top: e.clientY });
+      return true;
     };
     // A plain click on a highlight opens it too, unless it ended a selection
     // (a drag across text) or followed a link.
@@ -1151,7 +1176,7 @@ export function PdfViewer({
       const picked = window.getSelection();
       if (picked && !picked.isCollapsed && picked.toString().trim()) return;
       if ((e.target as Element | null)?.closest?.("a, button")) return;
-      onMenu(e);
+      if (!onMenu(e)) onPageTapRef.current?.();
     };
     container.addEventListener("contextmenu", onMenu, true);
     container.addEventListener("click", onClick);
@@ -2186,7 +2211,7 @@ export function PdfViewer({
       >
         <div
           ref={contentRef}
-          className="flex min-w-fit flex-col items-center gap-4 p-4"
+          className="pdf-pages flex min-w-fit flex-col items-center gap-4 p-4"
           onClick={handleTextLayerClick}
         >
           {loading && numPages === 0 && (

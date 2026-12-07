@@ -13,7 +13,7 @@ import { CiteToRead } from "@/components/planner/cite-to-read";
 import { paperLines } from "@/lib/mupdf/paper-lines";
 import { type Cite, findReference } from "@/lib/plan/references";
 import { useBookmarkStore } from "@/stores/bookmark-store";
-import { useReaderFull } from "@/stores/reader-full-store";
+import { useReaderChrome, useReaderFull } from "@/stores/reader-full-store";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { getOrOpenDocument } from "@/lib/mupdf/pdf-doc-cache";
 import {
@@ -42,6 +42,7 @@ import {
   BookOpenIcon,
   CopyIcon,
   MessageSquarePlusIcon,
+  ChevronLeftIcon,
   PenLineIcon,
   MinusIcon,
   PlusIcon,
@@ -434,6 +435,7 @@ export function PaperReader({
   inline = false,
   status,
   actions: headerActions,
+  onBack,
 }: {
   paper: ReadingPaper;
   /** Its tab is in front (hidden tabs stay mounted to keep their place). */
@@ -444,6 +446,8 @@ export function PaperReader({
   status?: ReactNode;
   /** Buttons for the header, before the zoom. */
   actions?: ReactNode;
+  /** The iPad reader's Back (to the list it was opened from). */
+  onBack?: () => void;
 }) {
   const theme = useSettingsStore((s) => s.pdfThemeReference);
   const setTheme = useSettingsStore((s) => s.setPdfThemeReference);
@@ -1036,15 +1040,57 @@ export function PaperReader({
     window.getSelection()?.removeAllRanges();
   };
 
+  // The iPad's bars make way while you read on, and come back when you
+  // scroll up, reach the top, or tap the page.
+  const chromeHidden = useReaderChrome((st) => st.hidden);
+  const scrolled = useRef(0);
+  const onScrollBy = useCallback((dy: number) => {
+    scrolled.current =
+      Math.sign(dy) === Math.sign(scrolled.current)
+        ? scrolled.current + dy
+        : dy;
+    const { hidden } = useReaderChrome.getState();
+    if (!hidden && scrolled.current > 60) {
+      useReaderChrome.setState({ hidden: true });
+    } else if (hidden && scrolled.current < -30) {
+      useReaderChrome.setState({ hidden: false });
+    }
+  }, []);
+  const onPageTap = useCallback(() => {
+    useReaderChrome.setState((st) => ({ hidden: !st.hidden }));
+  }, []);
+  useEffect(() => () => useReaderChrome.setState({ hidden: false }), []);
+
   return (
-    <div ref={wrapperRef} className="flex h-full min-w-0 flex-col bg-muted/50">
+    <div
+      ref={wrapperRef}
+      className="relative flex h-full min-w-0 flex-col bg-muted/50"
+    >
       <div
-        className={
+        data-hidden={IS_IPAD && chromeHidden ? "" : undefined}
+        className={cn(
+          "reader-chrome",
           inline
             ? "flex h-8 shrink-0 items-center gap-1 border-b bg-background px-2"
-            : "pane-header flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] shrink-0 items-center gap-1.5 border-b px-3 pt-[var(--titlebar-height)]"
-        }
+            : "pane-header flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] shrink-0 items-center gap-1.5 border-b px-3 pt-[var(--titlebar-height)]",
+        )}
       >
+        {/* iPad: Back to the list, and the paper's title. */}
+        {onBack && (
+          <>
+            <Button
+              variant="ghost"
+              className="h-10 shrink-0 gap-0.5 px-2 text-[15px]"
+              onClick={onBack}
+            >
+              <ChevronLeftIcon className="size-5" />
+              Library
+            </Button>
+            <span className="min-w-0 flex-1 truncate text-center font-medium text-[15px]">
+              {paper.label}
+            </span>
+          </>
+        )}
         {!inline && (
           <BookOpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
         )}
@@ -1054,7 +1100,7 @@ export function PaperReader({
           </span>
         )}
         {status ??
-          (count > 0 && (
+          (!onBack && count > 0 && (
             <span
               className={
                 inline
@@ -1065,7 +1111,9 @@ export function PaperReader({
               {count} highlight{count === 1 ? "" : "s"}
             </span>
           ))}
-        {inline && !status && count === 0 && <span className="flex-1" />}
+        {inline && !onBack && !status && count === 0 && (
+          <span className="flex-1" />
+        )}
         {earlier.length > 0 && (
           <Popover>
             <PopoverTrigger asChild>
@@ -1190,31 +1238,36 @@ export function PaperReader({
             <PenLineIcon className="size-3.5" />
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => changeScale(scale - 0.1)}
-          disabled={scale <= 0.25}
-          title="Zoom out"
-          aria-label="Zoom out"
-        >
-          <MinusIcon className="size-3.5" />
-        </Button>
-        <span className="w-10 text-center text-muted-foreground text-xs tabular-nums">
-          {Math.round(scale * 100)}%
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => changeScale(scale + 0.1)}
-          disabled={scale >= 4}
-          title="Zoom in"
-          aria-label="Zoom in"
-        >
-          <PlusIcon className="size-3.5" />
-        </Button>
+        {/* A pinch zooms on the iPad. */}
+        {!IS_IPAD && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => changeScale(scale - 0.1)}
+              disabled={scale <= 0.25}
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              <MinusIcon className="size-3.5" />
+            </Button>
+            <span className="w-10 text-center text-muted-foreground text-xs tabular-nums">
+              {Math.round(scale * 100)}%
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => changeScale(scale + 0.1)}
+              disabled={scale >= 4}
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <PlusIcon className="size-3.5" />
+            </Button>
+          </>
+        )}
       </div>
       {visible && selection && (
         <SelectionToolbar
@@ -1537,6 +1590,8 @@ export function PaperReader({
         onTextSelect={setSelection}
         drawing={drawingOn ? drawingFor(choice) : null}
         onInk={onInk}
+        onScrollBy={IS_IPAD ? onScrollBy : undefined}
+        onPageTap={IS_IPAD ? onPageTap : undefined}
         onErase={onErase}
         onEraseEnd={onEraseEnd}
         onAnnotationContextMenu={
@@ -1565,6 +1620,18 @@ export function PaperReader({
         theme={theme}
         onThemeChange={setTheme}
       />
+      {/* Where you are in it (iPad), with the bars. */}
+      {IS_IPAD && pageCount ? (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-10 -translate-x-1/2 rounded-full border border-border bg-popover px-3 py-1 text-sm tabular-nums shadow transition-opacity duration-200",
+            chromeHidden && "opacity-0",
+          )}
+        >
+          {readingPage ?? 1} / {pageCount}
+        </div>
+      ) : null}
     </div>
   );
 }

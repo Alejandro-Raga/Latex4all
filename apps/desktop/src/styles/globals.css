@@ -798,3 +798,29 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
 .ipad [role="toolbar"][aria-label="Drawing"] {
   bottom: calc(1.5rem + env(safe-area-inset-bottom));
 }
+/* The iPad reader: its bar floats over the pages (they scroll beneath it)
+   and slides away while you read on, without moving the text. The first
+   page starts below it. */
+.ipad .reader-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  min-height: 3.25rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  gap: 0.25rem;
+  background-color: color-mix(in oklab, var(--background) 94%, transparent);
+  transition:
+    transform 0.22s ease,
+    opacity 0.22s ease;
+}
+.ipad .reader-chrome[data-hidden] {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.ipad .reader-chrome ~ * .pdf-pages {
+  padding-top: 4.25rem;
+}

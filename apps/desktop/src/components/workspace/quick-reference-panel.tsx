@@ -1,4 +1,5 @@
 import { pdfVersion } from "@/lib/pdf-notes";
+import { IS_IPAD } from "@/lib/platform";
 import { keepPlace, loadCurrent, placeNow } from "@/lib/place-memory";
 import { useSettingsStore } from "@/stores/settings-store";
 import {
@@ -806,7 +807,17 @@ export function QuickReferencePanel({
         full: previewFull,
         toggleSide: () => setPreviewSide(beside ? "below" : "beside"),
         toggleFull: () => setPreviewFull((f) => !f),
+        close: () => {
+          setSelectedFile(null);
+          setPreview(null);
+          setPreviewFull(false);
+        },
       };
+  // On the iPad a paper is read across the whole screen, as iPad readers
+  // do; Back returns to the list.
+  useEffect(() => {
+    if (IS_IPAD && selectedFile && !currentProjectRoot) setReaderFull(true);
+  }, [selectedFile, currentProjectRoot]);
 
   const refProjectName = refProjectPath
     ? refProjectPath.split(/[/\\]/).pop() || refProjectPath
@@ -852,7 +863,13 @@ export function QuickReferencePanel({
         className="min-h-0 min-w-0"
       >
         <div className="flex h-full flex-col">
-          <div className="flex shrink-0 items-center gap-1.5 border-border border-b px-2 py-1">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 border-border border-b px-2 py-1",
+              // The iPad reader has its own bar (Back, the title).
+              IS_IPAD && fullPreview && "hidden",
+            )}
+          >
             <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
               {selectedFile.label}
             </span>
@@ -2378,6 +2395,8 @@ interface ReaderControls {
   full: boolean;
   toggleSide: () => void;
   toggleFull: () => void;
+  /** Closes the paper (the iPad reader's Back). */
+  close: () => void;
 }
 
 function FilePreview({
@@ -2488,8 +2507,9 @@ function FilePreview({
           </span>
         ) : undefined
       }
+      onBack={IS_IPAD ? reader?.close : undefined}
       actions={
-        reader ? (
+        IS_IPAD && reader ? undefined : reader ? (
           <>
             {!reader.full && (
               <Button

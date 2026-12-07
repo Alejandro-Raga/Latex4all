@@ -44,3 +44,11 @@ export function setEditorFull(on: boolean) {
   if (doc.startViewTransition && !still) doc.startViewTransition(apply);
   else apply();
 }
+
+/**
+ * The reader's bars on the iPad: they make way while you read on (scroll
+ * down) and come back when you scroll up or tap the page.
+ */
+export const useReaderChrome = create<{ hidden: boolean }>(() => ({
+  hidden: false,
+}));
