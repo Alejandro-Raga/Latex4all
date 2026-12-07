@@ -256,6 +256,10 @@ export interface PdfAnnotationRect {
    * holds the box around them, for finding and tapping it. */
   paths?: number[][];
   width?: number;
+  /** Ink's pen (a plain line when absent) and, for a fountain pen, each
+   * point's width as a share of `width`. */
+  tool?: "pen" | "fountain" | "highlighter";
+  pressures?: number[][];
 }
 
 interface PdfViewerProps {
@@ -285,14 +289,29 @@ interface PdfViewerProps {
   onTextSelect?: (selection: PdfTextSelection | null) => void;
   /** Drawing with the Apple Pencil (iPad): its ink, or off. A finger still
    *  scrolls. */
-  drawing?: { color: string; width: number } | null;
+  drawing?: {
+    color: string;
+    width: number;
+    tool: "pen" | "fountain" | "highlighter" | "eraser";
+  } | null;
   /** A stroke drawn: its points [x1, y1, x2, y2, …] in PDF points (origin
-   *  bottom left), on its page. */
+   *  bottom left), on its page; for a fountain pen, each point's width as
+   *  a share of the pen's (from how hard the Pencil pressed). */
   onInk?: (stroke: {
     pageIndex: number;
     path: number[];
     pageHeight: number;
+    pressures?: number[];
   }) => void;
+  /** The eraser at a point (PDF points) on a page: ink within `radius` of
+   *  it goes; and when it's lifted. */
+  onErase?: (at: {
+    pageIndex: number;
+    x: number;
+    y: number;
+    radius: number;
+  }) => void;
+  onEraseEnd?: () => void;
   onFirstPageSize?: (width: number, height: number) => void;
   onContainerResize?: (width: number, height: number) => void;
   onCurrentPageChange?: (page: number) => void;
@@ -329,6 +348,8 @@ export function PdfViewer({
   onTextSelect,
   drawing,
   onInk,
+  onErase,
+  onEraseEnd,
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
@@ -401,6 +422,10 @@ export function PdfViewer({
   drawingRef.current = drawing;
   const onInkRef = useRef(onInk);
   onInkRef.current = onInk;
+  const onEraseRef = useRef(onErase);
+  onEraseRef.current = onErase;
+  const onEraseEndRef = useRef(onEraseEnd);
+  onEraseEndRef.current = onEraseEnd;
   const livePathRef = useRef<SVGPathElement | null>(null);
   // A selection handle being dragged (iPad): the end of the selection that
   // stays where it is.
@@ -1588,24 +1613,37 @@ export function PdfViewer({
       box: DOMRect;
       size: { width: number; height: number };
       path: number[];
+      pressures: number[];
+      erasing: boolean;
       screen: string;
       last: { x: number; y: number };
     } | null = null;
-    const inkPoint = (x: number, y: number) => {
+    const inkPoint = (x: number, y: number, force = 0) => {
       if (!ink) return;
       if (Math.hypot(x - ink.last.x, y - ink.last.y) < 0.75) return;
       ink.last = { x, y };
       const { box, size } = ink;
-      ink.path.push(
-        ((x - box.left) / box.width) * size.width,
-        size.height - ((y - box.top) / box.height) * size.height,
-      );
+      const px = ((x - box.left) / box.width) * size.width;
+      const py = size.height - ((y - box.top) / box.height) * size.height;
+      if (ink.erasing) {
+        // About a fingertip's width on screen, whatever the zoom.
+        onEraseRef.current?.({
+          pageIndex: ink.pageIndex,
+          x: px,
+          y: py,
+          radius: (12 * size.width) / box.width,
+        });
+        return;
+      }
+      ink.path.push(px, py);
+      // Pressed lightly to hard: a third to one and a half of the pen.
+      ink.pressures.push(Math.min(1.5, Math.max(0.35, 0.35 + force * 1.15)));
       const root = rootRef.current?.getBoundingClientRect();
       if (!root) return;
       ink.screen += `L${(x - root.left).toFixed(1)} ${(y - root.top).toFixed(1)}`;
       livePathRef.current?.setAttribute("d", ink.screen);
     };
-    const beginInk = (x: number, y: number) => {
+    const beginInk = (x: number, y: number, force = 0) => {
       const pageEl = document
         .elementFromPoint(x, y)
         ?.closest("[data-page-number]") as HTMLElement | null;
@@ -1619,6 +1657,8 @@ export function PdfViewer({
         box: pageEl.getBoundingClientRect(),
         size,
         path: [],
+        pressures: [],
+        erasing: drawingRef.current?.tool === "eraser",
         screen: `M${(x - root.left).toFixed(1)} ${(y - root.top).toFixed(1)}`,
         last: { x: Number.NaN, y: Number.NaN },
       };
@@ -1630,7 +1670,11 @@ export function PdfViewer({
             (ink.box.width / Math.max(1, size.width)),
         ),
       );
-      inkPoint(x, y);
+      livePathRef.current?.setAttribute(
+        "stroke-opacity",
+        drawingRef.current?.tool === "highlighter" ? "0.38" : "1",
+      );
+      inkPoint(x, y, force);
       return true;
     };
     const endInk = () => {
@@ -1638,11 +1682,19 @@ export function PdfViewer({
       const stroke = ink;
       ink = null;
       livePathRef.current?.setAttribute("d", "");
+      if (stroke.erasing) {
+        onEraseEndRef.current?.();
+        return;
+      }
       if (stroke.path.length >= 2) {
         onInkRef.current?.({
           pageIndex: stroke.pageIndex,
           path: stroke.path,
           pageHeight: stroke.size.height,
+          pressures:
+            drawingRef.current?.tool === "fountain"
+              ? stroke.pressures
+              : undefined,
         });
       }
     };
@@ -1654,7 +1706,7 @@ export function PdfViewer({
       if (!container.contains(target) || target.closest("button")) return;
       // Drawing: the Pencil draws (and doesn't scroll).
       if (isPen(t) && drawingRef.current) {
-        if (beginInk(t.clientX, t.clientY)) e.preventDefault();
+        if (beginInk(t.clientX, t.clientY, t.force)) e.preventDefault();
         return;
       }
       if (isPen(t)) {
@@ -1676,7 +1728,7 @@ export function PdfViewer({
       if (ink) {
         e.preventDefault();
         for (const c of Array.from(e.changedTouches)) {
-          if (isPen(c)) inkPoint(c.clientX, c.clientY);
+          if (isPen(c)) inkPoint(c.clientX, c.clientY, c.force);
         }
         return;
       }

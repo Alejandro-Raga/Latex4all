@@ -71,6 +71,7 @@ import {
   createZoteroHighlight,
   createZoteroInk,
   inkBox,
+  inkPosition,
   deleteZoteroItem,
   updateZoteroAnnotation,
   ZOTERO_HIGHLIGHT_COLORS,
@@ -85,6 +86,14 @@ import {
   PdfViewer,
 } from "./pdf-viewer";
 import { FullWindowButton } from "./full-window-button";
+import {
+  drawingFor,
+  erase,
+  type InkDraft,
+  InkPalette,
+  inkAnnotation,
+  useInkChoice,
+} from "./ink-tools";
 
 /** The app's highlight swatches, in Zotero's own colors. */
 const ZOTERO_COLOR: Record<AnnotationColor, string> = {
@@ -95,36 +104,6 @@ const ZOTERO_COLOR: Record<AnnotationColor, string> = {
   purple: ZOTERO_HIGHLIGHT_COLORS.purple,
   none: ZOTERO_HIGHLIGHT_COLORS.yellow,
 };
-
-/** Ink for drawing (iPad, Apple Pencil): a pen's colors, then a
- * highlighter's yellow. */
-const INK_COLORS: { name: string; hex: string }[] = [
-  { name: "black", hex: "#000000" },
-  { name: "blue", hex: "#2ea8e5" },
-  { name: "red", hex: "#ff6666" },
-  { name: "green", hex: "#5fb236" },
-  { name: "yellow", hex: "#ffd400" },
-];
-/** A drawn line's width, in PDF points. */
-const INK_WIDTH = 1.6;
-
-/** Strokes drawn on one page, as one drawing to save. */
-interface InkDraft {
-  pageIndex: number;
-  pageHeight: number;
-  paths: number[][];
-  color: string;
-}
-
-const inkAnnotation = (key: string, d: InkDraft): PdfAnnotationRect => ({
-  key,
-  type: "ink",
-  pageIndex: d.pageIndex,
-  rects: [inkBox(d.paths)],
-  paths: d.paths,
-  width: INK_WIDTH,
-  color: d.color,
-});
 
 /**
  * Saves a drawing: as a Zotero ink annotation on a Zotero paper (Zotero's
@@ -153,8 +132,10 @@ async function saveInk(
       {
         pageIndex: draft.pageIndex,
         paths: draft.paths,
-        width: INK_WIDTH,
+        width: draft.width,
         color: draft.color,
+        tool: draft.tool,
+        pressures: draft.tool === "fountain" ? draft.pressures : undefined,
       },
       draft.pageHeight,
     );
@@ -692,11 +673,13 @@ export function PaperReader({
     [annotations],
   );
 
-  // Drawing with the Apple Pencil (iPad): the ink chosen (off when null);
-  // strokes on one page, a moment apart at most, saved as one drawing.
-  const [ink, setInk] = useState<string | null>(null);
-  const inkRef = useRef(ink);
-  inkRef.current = ink;
+  // Drawing with the Apple Pencil (iPad): on or off, and the pen chosen;
+  // strokes on one page with one pen, a moment apart at most, saved as one
+  // drawing.
+  const [drawingOn, setDrawingOn] = useState(false);
+  const [choice, setChoice] = useInkChoice();
+  const choiceRef = useRef(choice);
+  choiceRef.current = choice;
   const [draft, setDraft] = useState<InkDraft | null>(null);
   const draftRef = useRef<InkDraft | null>(null);
   const draftTimer = useRef<number | null>(null);
@@ -716,20 +699,40 @@ export function PaperReader({
     );
   }, [paper, onAdded]);
   const onInk = useCallback(
-    (stroke: { pageIndex: number; path: number[]; pageHeight: number }) => {
-      const color = inkRef.current ?? INK_COLORS[0].hex;
+    (stroke: {
+      pageIndex: number;
+      path: number[];
+      pageHeight: number;
+      pressures?: number[];
+    }) => {
+      const pen = drawingFor(choiceRef.current);
+      if (pen.tool === "eraser") return;
       const was = draftRef.current;
-      if (was && (was.pageIndex !== stroke.pageIndex || was.color !== color)) {
+      if (
+        was &&
+        (was.pageIndex !== stroke.pageIndex ||
+          was.color !== pen.color ||
+          was.tool !== pen.tool ||
+          was.width !== pen.width)
+      ) {
         commitInk();
       }
       const base = draftRef.current;
+      const pressures = stroke.pressures ?? [];
       const next: InkDraft = base
-        ? { ...base, paths: [...base.paths, stroke.path] }
+        ? {
+            ...base,
+            paths: [...base.paths, stroke.path],
+            pressures: [...base.pressures, pressures],
+          }
         : {
             pageIndex: stroke.pageIndex,
             pageHeight: stroke.pageHeight,
             paths: [stroke.path],
-            color,
+            pressures: [pressures],
+            color: pen.color,
+            width: pen.width,
+            tool: pen.tool,
           };
       draftRef.current = next;
       setDraft(next);
@@ -738,6 +741,75 @@ export function PaperReader({
     },
     [commitInk],
   );
+  // The eraser: whole strokes it touches go, at once on the page; Zotero is
+  // told when it's lifted (a drawing left with no strokes is deleted).
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const erased = useRef(new Set<string>());
+  const onErase = useCallback(
+    (at: { pageIndex: number; x: number; y: number; radius: number }) => {
+      const d = draftRef.current;
+      if (d && d.pageIndex === at.pageIndex) {
+        const left = erase(d, at.x, at.y, at.radius);
+        if (left) {
+          const next = left.paths.length
+            ? { ...d, paths: left.paths, pressures: left.pressures ?? [] }
+            : null;
+          draftRef.current = next;
+          setDraft(next);
+        }
+      }
+      for (const a of annotationsRef.current) {
+        if (a.type !== "ink" || a.pageIndex !== at.pageIndex || !a.key)
+          continue;
+        const left = erase(a, at.x, at.y, at.radius);
+        if (!left) continue;
+        erased.current.add(a.key);
+        change(
+          a.key,
+          left.paths.length
+            ? {
+                paths: left.paths,
+                pressures: left.pressures,
+                rects: [inkBox(left.paths)],
+              }
+            : null,
+        );
+      }
+    },
+    [change],
+  );
+  const onEraseEnd = useCallback(() => {
+    const keys = [...erased.current];
+    erased.current.clear();
+    // A PDF of your own: its highlights file is saved with the change.
+    if (local || !keys.length) return;
+    const { apiKey, userID } = useZoteroStore.getState();
+    if (!apiKey || !userID) return;
+    for (const key of keys) {
+      const now = annotationsRef.current.find((a) => a.key === key);
+      void (async () => {
+        try {
+          if (!now?.paths?.length) {
+            await deleteZoteroItem(apiKey, userID, key);
+          } else {
+            await updateZoteroAnnotation(apiKey, userID, key, {
+              position: inkPosition({
+                pageIndex: now.pageIndex,
+                width: now.width ?? 2,
+                paths: now.paths,
+                tool: now.tool,
+                pressures: now.pressures,
+              }),
+            });
+          }
+        } catch (err) {
+          change(key, {});
+          toast.error(`Couldn't erase it in Zotero: ${errorText(err)}`);
+        }
+      })();
+    }
+  }, [local, change]);
   // Leaving (or the app going away): what's drawn is saved now.
   useEffect(() => {
     const off = onFlush(commitInk);
@@ -1101,38 +1173,22 @@ export function PaperReader({
           </Button>
         )}
         {IS_IPAD && canHighlight && (
-          <div className="flex items-center gap-1">
-            <Button
-              variant={ink ? "secondary" : "ghost"}
-              size="icon"
-              className="size-7"
-              onClick={() => {
-                if (ink) commitInk();
-                setInk(ink ? null : INK_COLORS[0].hex);
-              }}
-              title={ink ? "Stop drawing" : "Draw with the Apple Pencil"}
-              aria-label={ink ? "Stop drawing" : "Draw with the Apple Pencil"}
-              aria-pressed={Boolean(ink)}
-            >
-              <PenLineIcon className="size-3.5" />
-            </Button>
-            {ink &&
-              INK_COLORS.map((c) => (
-                <button
-                  key={c.hex}
-                  type="button"
-                  title={`Draw in ${c.name}`}
-                  aria-label={`Draw in ${c.name}`}
-                  aria-pressed={ink === c.hex}
-                  onClick={() => setInk(c.hex)}
-                  className={cn(
-                    "size-5 rounded-full ring-offset-1 ring-offset-background",
-                    ink === c.hex && "ring-2 ring-ring",
-                  )}
-                  style={{ backgroundColor: c.hex }}
-                />
-              ))}
-          </div>
+          <Button
+            variant={drawingOn ? "secondary" : "ghost"}
+            size="icon"
+            className="size-7"
+            onClick={() => {
+              if (drawingOn) commitInk();
+              setDrawingOn(!drawingOn);
+            }}
+            title={drawingOn ? "Stop drawing" : "Draw with the Apple Pencil"}
+            aria-label={
+              drawingOn ? "Stop drawing" : "Draw with the Apple Pencil"
+            }
+            aria-pressed={drawingOn}
+          >
+            <PenLineIcon className="size-3.5" />
+          </Button>
         )}
         <Button
           variant="ghost"
@@ -1464,10 +1520,25 @@ export function PaperReader({
           onClose={() => setJustMade(null)}
         />
       )}
+      {drawingOn && (
+        <InkPalette
+          choice={choice}
+          onChange={(next) => {
+            commitInk();
+            setChoice(next);
+          }}
+          onDone={() => {
+            commitInk();
+            setDrawingOn(false);
+          }}
+        />
+      )}
       <PdfViewer
         onTextSelect={setSelection}
-        drawing={ink ? { color: ink, width: INK_WIDTH } : null}
+        drawing={drawingOn ? drawingFor(choice) : null}
         onInk={onInk}
+        onErase={onErase}
+        onEraseEnd={onEraseEnd}
         onAnnotationContextMenu={
           canHighlight
             ? (annotation, at) => setHighlightMenu({ annotation, at })

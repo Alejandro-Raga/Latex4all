@@ -728,6 +728,8 @@ export interface ZoteroAnnotation {
   /** Ink: its strokes (PDF points, origin bottom left) and their width. */
   paths?: number[][];
   width?: number;
+  tool?: InkTool;
+  pressures?: number[][];
 }
 
 /**
@@ -868,10 +870,13 @@ export function updateZoteroAnnotation(
   apiKey: string,
   userID: string,
   key: string,
-  change: { color?: string; comment?: string },
+  change: { color?: string; comment?: string; position?: string },
 ): Promise<void> {
   return writeItem(apiKey, userID, key, "PATCH", {
     ...(change.color !== undefined ? { annotationColor: change.color } : {}),
+    ...(change.position !== undefined
+      ? { annotationPosition: change.position }
+      : {}),
     ...(change.comment !== undefined
       ? { annotationComment: change.comment }
       : {}),
@@ -1072,6 +1077,11 @@ export async function createZoteroHighlight(
   return saved.key;
 }
 
+/** The pen a drawing was made with: Zotero draws every one as a plain
+ * line; this app draws a fountain pen's pressure and a highlighter's
+ * see-through ink too. */
+export type InkTool = "pen" | "fountain" | "highlighter";
+
 /** A drawing on a page: strokes in PDF points, as Zotero's ink keeps them. */
 export interface NewZoteroInk {
   pageIndex: number;
@@ -1081,6 +1091,39 @@ export interface NewZoteroInk {
   width: number;
   color: string;
   comment?: string;
+  tool?: InkTool;
+  /** Fountain pen: each point's width, as a share of `width`. */
+  pressures?: number[][];
+}
+
+/** A drawing's position, as Zotero keeps it (and this app's pen beside). */
+export function inkPosition(ink: {
+  pageIndex: number;
+  width: number;
+  paths: number[][];
+  tool?: InkTool;
+  pressures?: number[][];
+}): string {
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return JSON.stringify({
+    pageIndex: ink.pageIndex,
+    width: ink.width,
+    paths: ink.paths.map((p) => p.map(r)),
+    ...(ink.tool && ink.tool !== "pen"
+      ? {
+          latex4all: {
+            tool: ink.tool,
+            ...(ink.pressures
+              ? {
+                  pressures: ink.pressures.map((p) =>
+                    p.map((n) => Math.round(n * 100) / 100),
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
+  });
 }
 
 /** The box around some strokes, [x1, y1, x2, y2] in PDF points. */
@@ -1112,11 +1155,7 @@ export async function createZoteroInk(
       annotationColor: ink.color,
       annotationPageLabel: ink.pageLabel ?? String(ink.pageIndex + 1),
       annotationSortIndex: annotationSortIndex(ink.pageIndex, pageHeight - top),
-      annotationPosition: JSON.stringify({
-        pageIndex: ink.pageIndex,
-        width: ink.width,
-        paths: ink.paths.map((p) => p.map((n) => Math.round(n * 1000) / 1000)),
-      }),
+      annotationPosition: inkPosition(ink),
       tags: [],
     },
   ];
@@ -1187,6 +1226,7 @@ export async function fetchAnnotations(
             pageIndex: number;
             width?: number;
             paths?: number[][];
+            latex4all?: { tool?: InkTool; pressures?: number[][] };
           };
           const paths = (position.paths ?? []).filter(
             (p) => Array.isArray(p) && p.length >= 2,
@@ -1202,6 +1242,11 @@ export async function fetchAnnotations(
             type,
             paths,
             width: position.width ?? 2,
+            tool: position.latex4all?.tool,
+            pressures:
+              position.latex4all?.pressures?.length === paths.length
+                ? position.latex4all.pressures
+                : undefined,
           });
         } catch {
           // Malformed: skip just this one.
