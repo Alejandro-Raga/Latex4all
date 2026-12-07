@@ -60,6 +60,13 @@ pub(crate) fn history_path(project_root: &str) -> PathBuf {
         return legacy_history_path(project_root);
     };
     let canonical = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    // On the iPad the app's home folder moves (a reinstall or update gives
+    // a new container): the place inside it names the history instead.
+    #[cfg(mobile)]
+    let canonical = dirs::home_dir()
+        .and_then(|home| fs::canonicalize(home).ok())
+        .and_then(|home| canonical.strip_prefix(&home).ok().map(Path::to_path_buf))
+        .unwrap_or(canonical);
     let digest = ring::digest::digest(
         &ring::digest::SHA256,
         canonical.to_string_lossy().as_bytes(),

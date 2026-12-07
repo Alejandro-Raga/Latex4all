@@ -98,6 +98,20 @@ async function bootstrap() {
     return;
   }
 
+  // The iPad app's folder may have moved since last time: saved paths
+  // follow it before any part of the app reads them (lib/ipad-paths.ts).
+  if (IS_IPAD) {
+    try {
+      const { settleIPadPaths } = await import("./lib/ipad-paths");
+      if (await settleIPadPaths()) {
+        window.location.reload();
+        return;
+      }
+    } catch (error) {
+      log.error("Couldn't move saved paths", { error: String(error) });
+    }
+  }
+
   // Main app window
   const { App } = await import("./App");
   ReactDOM.createRoot(rootContainer).render(

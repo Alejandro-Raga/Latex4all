@@ -13,6 +13,7 @@ import { invoke } from "@tauri-apps/api/core";
  */
 
 import { IS_IPAD } from "@/lib/platform";
+import { trashLeftoverCopies } from "@/lib/ipad-paths";
 import { create } from "zustand";
 import * as Y from "yjs";
 import { appLocalDataDir } from "@tauri-apps/api/path";
@@ -1078,6 +1079,15 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
     init: async () => {
       if (session) return;
+      if (IS_IPAD) {
+        // Copies fetched again after the app's folder moved (ipad-paths.ts).
+        const projects = useProjectStore.getState();
+        const gone = await trashLeftoverCopies(
+          projects.sharedProjects,
+          async (root) => (await readLink(root))?.projectId ?? null,
+        ).catch(() => []);
+        for (const root of gone) projects.removeRecentProject(root);
+      }
       const info = await readLink(await libraryRoot()).catch(() => null);
       if (info) await start(info.link);
     },
