@@ -1,0 +1,98 @@
+name: Build iPad
+
+# The iPad app: started by hand only (Actions → Build iPad → Run workflow),
+# so it never takes a desktop version number. It makes an unsigned .ipa;
+# AltStore (AltServer on a Mac) signs it with a free Apple account when it
+# installs it, and again every 7 days.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Also attach the .ipa to this release (e.g. ipad-latest). Leave empty for an artifact only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipad:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The newest Xcode on the runner (iPad SDK and Swift that swift-rs
+      # 1.0.9 supports).
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: ios
+
+      # The Xcode project (gen/apple) is generated with XcodeGen.
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install
+
+      # Bundled as a resource on every platform (tauri.conf.json).
+      - name: Restore WordNet database
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/src-tauri/resources/wordnet
+          key: wordnet-3.1-${{ hashFiles('scripts/fetch-wordnet.mjs') }}
+
+      - name: Fetch WordNet database
+        run: node scripts/fetch-wordnet.mjs
+
+      - name: Build the iPad app
+        working-directory: apps/desktop
+        env:
+          ZOTERO_CONSUMER_KEY: ${{ secrets.ZOTERO_CONSUMER_KEY }}
+          ZOTERO_CONSUMER_SECRET: ${{ secrets.ZOTERO_CONSUMER_SECRET }}
+        # The run number as the build number: each build is newer than the
+        # last, so AltStore offers it as an update.
+        run: pnpm tauri ios build --target aarch64 --no-sign --ci --build-number ${{ github.run_number }}
+
+      - name: Name the .ipa
+        id: ipa
+        shell: bash
+        run: |
+          ipa=$(find apps/desktop/src-tauri/gen/apple/build -name '*.ipa' | head -1)
+          if [ -z "$ipa" ]; then
+            echo "No .ipa was made" >&2
+            exit 1
+          fi
+          out="Latex4All-iPad-${{ github.run_number }}.ipa"
+          cp "$ipa" "$out"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latex4all-ipad
+          path: ${{ steps.ipa.outputs.file }}
+
+      - name: Attach to a release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || \
+            gh release create "$TAG" --prerelease --latest=false \
+              --title "Latex4All for iPad" \
+              --notes "Install with AltStore (unsigned .ipa)."
+          gh release upload "$TAG" "${{ steps.ipa.outputs.file }}" --clobber

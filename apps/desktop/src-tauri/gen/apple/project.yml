@@ -31,6 +31,8 @@ targets:
       - path: Sources
       - path: Assets.xcassets
       - path: Externals
+        # The Rust library is linked (dependencies), never copied into the app.
+        excludes: ["**/*.a"]
       - path: latex4all-desktop_iOS
       - path: assets
         buildPhase: resources
