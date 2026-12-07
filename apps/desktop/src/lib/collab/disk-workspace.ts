@@ -19,6 +19,11 @@ import {
 import { downloadBlob, uploadBlob } from "@/lib/tauri/collab";
 import type { LocalFile, Workspace } from "./project-sync";
 import { p2pBlobs } from "./store-workspace";
+import { TextCache } from "./text-cache";
+import { IS_IPAD } from "@/lib/platform";
+
+/** Files' texts from earlier syncs (a few dozen MB of text at most). */
+const texts = new TextCache(IS_IPAD ? 16_000_000 : 48_000_000);
 
 function parentOf(path: string) {
   const slash = path.lastIndexOf("/");
@@ -58,9 +63,13 @@ export function diskWorkspace(
         f.type === "pdf" && texStems.has(f.relativePath.replace(/\.pdf$/i, ""))
       );
       if (isText) {
-        let content: string;
+        // Unchanged since it was last read: not read again.
+        let content = texts.get(f.absolutePath, f.diskSize, f.mtime);
         try {
-          content = await readTexFileContent(f.absolutePath);
+          if (content === undefined) {
+            content = await readTexFileContent(f.absolutePath);
+            texts.set(f.absolutePath, f.diskSize, f.mtime, content);
+          }
         } catch {
           // Unreadable now (a sync app has it): there, but not synced
           // until it can be read (never taken for deleted).
@@ -121,6 +130,7 @@ export function diskWorkspace(
       // Not open: straight to disk.
       void (async () => {
         await ensureParent(path);
+        texts.drop(await absolute(path));
         await writeTexFileContent(await absolute(path), content);
         files = files.map((f) =>
           f.path === path ? { ...f, content, size: content.length } : f,
@@ -130,6 +140,7 @@ export function diskWorkspace(
 
     async writeText(path, content) {
       await ensureParent(path);
+      texts.drop(await absolute(path));
       await writeTexFileContent(await absolute(path), content);
     },
 
@@ -150,10 +161,13 @@ export function diskWorkspace(
 
     async move(from, to) {
       await ensureParent(to);
+      texts.drop(await absolute(from));
+      texts.drop(await absolute(to));
       await renameFileOnDisk(await absolute(from), await absolute(to));
     },
 
     async remove(path) {
+      texts.drop(await absolute(path));
       await trashFileFromDisk(await absolute(path));
     },
 
