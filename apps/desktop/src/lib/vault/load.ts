@@ -193,7 +193,52 @@ export class LocalVaultSource implements VaultSource {
 }
 
 /** Notes already fetched from a server, reused while their ETag is unchanged. */
-const serverCache = new Map<string, { etag: string; note: ParsedNote }>();
+const serverCache = new Map<
+  string,
+  { etag: string; note: ParsedNote; text: string }
+>();
+
+/**
+ * The server's notes as last read, kept on this device too (one file a
+ * server): the iPad closes apps it suspends, and the whole vault was read
+ * from the server again at nearly every return. Notes whose version is
+ * unchanged on the server come from here.
+ */
+async function savedNotesFile(url: string) {
+  const { appDataDir } = await import("@tauri-apps/api/path");
+  let h = 0;
+  for (let i = 0; i < url.length; i++)
+    h = (Math.imul(h, 31) + url.charCodeAt(i)) | 0;
+  return join(
+    await appDataDir(),
+    `vault-server-${(h >>> 0).toString(36)}.json`,
+  );
+}
+let savedNotesRead = false;
+async function readSavedNotes(url: string) {
+  if (savedNotesRead) return;
+  savedNotesRead = true;
+  try {
+    const { readTextFile } = await import("@tauri-apps/plugin-fs");
+    const saved = JSON.parse(
+      await readTextFile(await savedNotesFile(url)),
+    ) as Record<string, { etag: string; text: string }>;
+    for (const [path, { etag, text }] of Object.entries(saved)) {
+      if (!serverCache.has(path)) {
+        serverCache.set(path, { etag, text, note: parseNote(path, text) });
+      }
+    }
+  } catch {
+    // None yet: read from the server.
+  }
+}
+async function writeSavedNotes(url: string) {
+  const out: Record<string, { etag: string; text: string }> = {};
+  for (const [path, { etag, text }] of serverCache) out[path] = { etag, text };
+  await writeTextWhole(await savedNotesFile(url), JSON.stringify(out)).catch(
+    () => {},
+  );
+}
 
 /** How many files to fetch from the server at once. */
 const PARALLEL = 6;
@@ -219,6 +264,7 @@ export class ServerVaultSource implements VaultSource {
   }
 
   async load(): Promise<LoadedVault> {
+    await readSavedNotes(this.status.url);
     const files: { path: string; etag: string | null }[] = [];
     const attachments = new Map<string, string>();
     const templates: string[] = [];
@@ -253,6 +299,7 @@ export class ServerVaultSource implements VaultSource {
     const notes: ParsedNote[] = [];
     const versions = new Map<string, string | null>();
     const queue = [...files];
+    let fetched = 0;
     const worker = async () => {
       for (let file = queue.shift(); file; file = queue.shift()) {
         const cached = serverCache.get(file.path);
@@ -264,12 +311,15 @@ export class ServerVaultSource implements VaultSource {
         const { text, etag } = await this.dav.readText(file.path);
         const note = parseNote(file.path, text);
         const version = file.etag ?? etag;
-        if (version) serverCache.set(file.path, { etag: version, note });
+        if (version) serverCache.set(file.path, { etag: version, note, text });
+        fetched++;
         notes.push(note);
         versions.set(file.path, version);
       }
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
+    // Kept for next time, when anything new came from the server.
+    if (fetched) void writeSavedNotes(this.status.url);
     return {
       notes,
       attachments,
