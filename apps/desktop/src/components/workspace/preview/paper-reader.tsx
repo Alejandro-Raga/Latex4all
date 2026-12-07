@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
 import { IS_IPAD } from "@/lib/platform";
 import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
 import { usePageCounts } from "@/lib/page-counts";
@@ -43,6 +44,7 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
+  ListTreeIcon,
   SearchIcon,
   LibraryIcon,
   PenLineIcon,
@@ -1106,6 +1108,9 @@ export function PaperReader({
   }, [anyOpen]);
 
   const searchOpenRef = useRef<(() => void) | null>(null);
+  // Its table of contents (none for most papers), and going to a place.
+  const [outline, setOutline] = useState<PdfOutlineEntry[]>([]);
+  const goToRef = useRef<((page: number, y?: number) => void) | null>(null);
   const dismiss = () => {
     setSelection(null);
     window.getSelection()?.removeAllRanges();
@@ -1236,6 +1241,12 @@ export function PaperReader({
               </ul>
             </PopoverContent>
           </Popover>
+        )}
+        {outline.length > 0 && (
+          <Contents
+            entries={outline}
+            onGo={(e) => goToRef.current?.(e.page, e.y)}
+          />
         )}
         <Button
           variant="ghost"
@@ -1696,6 +1707,8 @@ export function PaperReader({
         scrollToPageRef={scrollToPageRef}
         focusAnnotationRef={focusAnnotationRef}
         searchOpenRef={searchOpenRef}
+        onOutline={setOutline}
+        goToRef={goToRef}
         onLoadSuccess={(pages) => {
           setLoaded(true);
           setPageCount(pages);
@@ -1766,6 +1779,61 @@ function RecentPapers({ current }: { current?: string }) {
                 }}
               >
                 <span className="line-clamp-2">{r.label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The paper's table of contents (when it has one): a tap goes there. */
+function Contents({
+  entries,
+  onGo,
+}: {
+  entries: PdfOutlineEntry[];
+  onGo: (entry: PdfOutlineEntry) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0"
+          title="Contents"
+          aria-label="Contents"
+        >
+          <ListTreeIcon className="size-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-1">
+        <p className="px-3 pt-2 pb-1 text-muted-foreground text-xs">Contents</p>
+        <ul className="max-h-[65vh] overflow-y-auto">
+          {entries.map((e, i) => (
+            <li key={`${e.page}-${i}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onGo(e);
+                }}
+                className={cn(
+                  "flex w-full items-baseline gap-2 rounded-md py-1.5 pr-2 text-left hover:bg-muted",
+                  IS_IPAD ? "min-h-11 text-[15px]" : "text-sm",
+                  e.depth === 0 && "font-medium",
+                )}
+                style={{
+                  paddingLeft: `${0.75 + Math.min(e.depth, 4) * 0.9}rem`,
+                }}
+              >
+                <span className="min-w-0 flex-1">{e.title}</span>
+                <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                  {e.page + 1}
+                </span>
               </button>
             </li>
           ))}

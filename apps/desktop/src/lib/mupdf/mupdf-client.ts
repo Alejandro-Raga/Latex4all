@@ -16,6 +16,8 @@ export interface MupdfClient {
   getPageSize(docId: number, pageIndex: number): Promise<PageSize>;
   getAllPageSizes(docId: number): Promise<PageSize[]>;
   drawPage(docId: number, pageIndex: number, dpi: number): Promise<ImageData>;
+  /** Its table of contents, when it has one (see the worker). */
+  getOutline(docId: number): Promise<PdfOutlineEntry[]>;
   /** Every place a text is found, page by page (see the worker). */
   searchDocument(docId: number, query: string): Promise<PdfSearchHit[]>;
   /** The page drawn and made into a picture in the worker, ready to paint. */
@@ -149,6 +151,7 @@ function createClient(): MupdfClient {
     drawPage: (docId, pageIndex, dpi) =>
       call("drawPage", docId, pageIndex, dpi),
     searchDocument: (docId, query) => call("searchDocument", docId, query),
+    getOutline: (docId) => call("getOutline", docId),
     drawPageBitmap: (docId, pageIndex, dpi) =>
       call("drawPageBitmap", docId, pageIndex, dpi),
     getPageText: (docId, pageIndex) => call("getPageText", docId, pageIndex),
@@ -184,4 +187,13 @@ export interface PdfSearchHit {
   page: number;
   rects: [number, number, number, number][];
   snippet: string;
+}
+
+/** An entry of a document's table of contents. */
+export interface PdfOutlineEntry {
+  title: string;
+  depth: number;
+  /** Page index, and how far down it in points. */
+  page: number;
+  y: number;
 }

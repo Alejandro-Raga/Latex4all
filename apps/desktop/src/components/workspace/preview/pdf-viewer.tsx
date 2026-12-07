@@ -1,6 +1,10 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
 import { citationAt } from "@/lib/plan/references";
-import { getMupdfClient, type PdfSearchHit } from "@/lib/mupdf/mupdf-client";
+import {
+  getMupdfClient,
+  type PdfOutlineEntry,
+  type PdfSearchHit,
+} from "@/lib/mupdf/mupdf-client";
 import { PdfSearchBar } from "./pdf-search";
 import { inkOutline } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
@@ -339,6 +343,10 @@ interface PdfViewerProps {
   focusAnnotationRef?: React.RefObject<((key: string) => boolean) | null>;
   /** Opens the search bar (the reader's Find button). */
   searchOpenRef?: React.RefObject<(() => void) | null>;
+  /** The paper's table of contents, once it's open (empty when it has
+   *  none), and a way to go to one of its places. */
+  onOutline?: (entries: PdfOutlineEntry[]) => void;
+  goToRef?: React.RefObject<((page: number, y?: number) => void) | null>;
   /** A right-click on one of `annotations` (one with a key). */
   onAnnotationContextMenu?: (
     annotation: PdfAnnotationRect,
@@ -379,6 +387,8 @@ export function PdfViewer({
   scrollToPageRef,
   focusAnnotationRef,
   searchOpenRef,
+  onOutline,
+  goToRef,
   onAnnotationContextMenu,
   captureMode = false,
   onCapture,
@@ -774,6 +784,30 @@ export function PdfViewer({
   useEffect(() => {
     if (!searchOpenRef) return;
     searchOpenRef.current = () => setSearchOpen(true);
+  });
+  // The table of contents, read once the document is open; a place in it
+  // shown near the top of the view.
+  const onOutlineRef = useRef(onOutline);
+  onOutlineRef.current = onOutline;
+  useEffect(() => {
+    if (loadedDocId <= 0) return;
+    let live = true;
+    getMupdfClient()
+      .getOutline(loadedDocId)
+      .then((entries) => {
+        if (live) onOutlineRef.current?.(entries);
+      })
+      .catch(() => onOutlineRef.current?.([]));
+    return () => {
+      live = false;
+    };
+  }, [loadedDocId]);
+  useEffect(() => {
+    if (!goToRef) return;
+    goToRef.current = (page, y = 0) => {
+      const container = containerRef.current;
+      if (container) scrollToPoint(container, page + 1, y, 24);
+    };
   });
   useEffect(() => {
     const query = searchQuery.trim();

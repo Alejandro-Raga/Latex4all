@@ -159,3 +159,30 @@ test("a citation tapped shows its reference, ready to add to read", async ({
     "Comprehensive privacy analysis of deep learning",
   );
 });
+
+test("a paper's table of contents, when it has one, goes to its sections", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=thesis-standard");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await page.getByRole("button", { name: "Contents" }).click();
+  await page.getByRole("button", { name: /^Introduction/ }).click();
+  // Moved on, to the page the entry names.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (document.querySelector("[data-local-zoom-shortcuts]") as HTMLElement)
+            ?.scrollTop ?? 0,
+      ),
+    )
+    .toBeGreaterThan(1000);
+  // A letter has none: no button.
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=letter-formal");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await expect(
+    page.getByRole("button", { name: "Find in this paper" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Contents" })).toHaveCount(0);
+});

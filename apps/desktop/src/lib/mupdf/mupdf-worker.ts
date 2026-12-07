@@ -275,6 +275,41 @@ methods.searchDocument = (docId: number, query: string, maxHits = 1000) => {
   return hits;
 };
 
+/**
+ * The document's table of contents, when it has one: each entry's title,
+ * its depth, and where it goes (page index, and how far down in points).
+ */
+methods.getOutline = (docId: number) => {
+  const doc = documentMap.get(docId);
+  if (!doc) return [];
+  const out: { title: string; depth: number; page: number; y: number }[] = [];
+  const walk = (items: ReturnType<typeof doc.loadOutline>, depth: number) => {
+    for (const item of items ?? []) {
+      let page = item.page ?? -1;
+      let y = 0;
+      if (item.uri) {
+        try {
+          const dest = doc.resolveLinkDestination(item.uri);
+          page = dest.page ?? page;
+          y = Number.isFinite(dest.y) ? dest.y : 0;
+        } catch {
+          // Only its page, then.
+        }
+      }
+      if (item.title && page >= 0) {
+        out.push({ title: item.title.trim(), depth, page, y });
+      }
+      if (item.down) walk(item.down, depth + 1);
+    }
+  };
+  try {
+    walk(doc.loadOutline(), 0);
+  } catch {
+    return [];
+  }
+  return out;
+};
+
 // RPC message handler
 self.onmessage = async (event: MessageEvent) => {
   const [func, id, args] = event.data as [string, number, unknown[]];
