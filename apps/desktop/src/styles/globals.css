@@ -682,3 +682,32 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
   --pl-pink: oklch(0.75 0.15 345);
   --pl-slate: oklch(0.72 0.03 255);
 }
+
+/* ── The iPad app, by touch ───────────────────────────────────────────── */
+.ipad {
+  -webkit-tap-highlight-color: transparent;
+}
+/* A long press opens the app's menu (lib/touch.ts), not the system's link
+   preview or a word selected in a button or a list. Text to read or type
+   stays selectable. */
+.ipad body {
+  -webkit-touch-callout: none;
+}
+.ipad [data-slot="context-menu-trigger"],
+.ipad button,
+.ipad [role="button"],
+.ipad [role="menuitem"],
+.ipad [role="option"],
+.ipad [role="treeitem"],
+.ipad [role="tab"],
+.ipad nav {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* What a computer shows under the mouse is always there on the iPad: there
+   is no hovering with a finger. */
+.ipad [class*="group-hover:opacity-100"],
+.ipad [class*="hover:opacity-100"],
+.ipad [class*="group-hover/"][class*="opacity-100"] {
+  opacity: 1 !important;
+}

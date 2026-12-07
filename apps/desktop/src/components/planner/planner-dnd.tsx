@@ -7,6 +7,7 @@
  * on its middle, it becomes its subtask. Headings, columns and the sidebar's
  * lists take drops as a whole.
  */
+import { IS_IPAD } from "@/lib/platform";
 import { type ReactNode, useState } from "react";
 import {
   type CollisionDetection,
@@ -16,6 +17,7 @@ import {
   DragOverlay,
   type DragStartEvent,
   PointerSensor,
+  TouchSensor,
   pointerWithin,
   useDraggable,
   useDroppable,
@@ -72,11 +74,43 @@ const fits = (drag: DragTask, target?: DropTarget) =>
 /** What's under the pointer, and only that: the drop follows the pointer. */
 const underPointer: CollisionDetection = (args) => pointerWithin(args);
 
+/**
+ * The end of a drag. On the iPad, a task held and let go without moving
+ * opens its menu, as a long press does elsewhere: true then.
+ */
+function heldOnly(e: {
+  activatorEvent: Event;
+  delta: { x: number; y: number };
+}): boolean {
+  delete document.documentElement.dataset.dragging;
+  if (!IS_IPAD || Math.hypot(e.delta.x, e.delta.y) > 8) return false;
+  const start = e.activatorEvent as TouchEvent;
+  const t = start.touches?.[0] ?? start.changedTouches?.[0];
+  const target = start.target as Element | null;
+  if (!t || !target) return false;
+  target.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: t.clientX,
+      clientY: t.clientY,
+      button: 2,
+      view: window,
+    }),
+  );
+  return true;
+}
+
 /** Around everything that drags or takes drops. */
 export function PlannerDnd({ children }: { children: ReactNode }) {
   const sensors = useSensors(
-    // A few pixels first: a click stays a click.
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    // A few pixels first: a click stays a click. On the iPad, a finger
+    // holds a task first (a moving finger scrolls), as on its home screen.
+    IS_IPAD
+      ? useSensor(TouchSensor, {
+          activationConstraint: { delay: 350, tolerance: 8 },
+        })
+      : useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   );
   const [active, setActive] = useState<DragTask | null>(null);
   const track = (e: DragMoveEvent) => {
@@ -96,17 +130,25 @@ export function PlannerDnd({ children }: { children: ReactNode }) {
       sensors={sensors}
       collisionDetection={underPointer}
       onDragStart={(e: DragStartEvent) => {
+        // The long press's menu waits (lib/touch.ts).
+        document.documentElement.dataset.dragging = "1";
         const drag = e.active.data.current as DragTask;
         setActive(drag);
         useTaskDrag.setState({ drag, over: null });
       }}
       onDragMove={track}
       onDragOver={track}
-      onDragCancel={() => {
+      onDragCancel={(e) => {
+        heldOnly(e);
         setActive(null);
         useTaskDrag.setState({ drag: null, over: null });
       }}
       onDragEnd={(e: DragEndEvent) => {
+        if (heldOnly(e)) {
+          setActive(null);
+          useTaskDrag.setState({ drag: null, over: null });
+          return;
+        }
         const { drag, over } = useTaskDrag.getState();
         setActive(null);
         useTaskDrag.setState({ drag: null, over: null });

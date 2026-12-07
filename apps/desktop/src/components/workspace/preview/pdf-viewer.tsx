@@ -1,4 +1,5 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { markAt, usePdfMarks } from "./use-pdf-annotations";
 import {
@@ -930,12 +931,37 @@ export function PdfViewer({
       }, 300);
     };
 
+    // On the iPad there's no mouseup after a selection: the finger picks
+    // the text with the system's handles. Once it's lifted and the selection
+    // has settled (in the page's text), it's reported the same way.
+    let fingers = 0;
+    const onTouch = (e: TouchEvent) => {
+      fingers = e.touches.length;
+      if (!fingers) onSelection();
+    };
+    const onSelection = () => {
+      if (fingers) return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.anchorNode) return;
+      if (!container.contains(sel.anchorNode)) return;
+      handleMouseUp();
+    };
     container.addEventListener("mousedown", handleMouseDown);
     container.addEventListener("mouseup", handleMouseUp);
+    if (IS_IPAD) {
+      document.addEventListener("touchstart", onTouch, { passive: true });
+      document.addEventListener("touchend", onTouch, { passive: true });
+      document.addEventListener("touchcancel", onTouch, { passive: true });
+      document.addEventListener("selectionchange", onSelection);
+    }
     return () => {
       cancelPendingSelection();
       container.removeEventListener("mousedown", handleMouseDown);
       container.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("touchstart", onTouch);
+      document.removeEventListener("touchend", onTouch);
+      document.removeEventListener("touchcancel", onTouch);
+      document.removeEventListener("selectionchange", onSelection);
     };
   }, [captureMode]);
 
@@ -1396,9 +1422,74 @@ export function PdfViewer({
       document.addEventListener("mouseup", onUp, true);
       scrollTimer = window.setInterval(autoScroll, 40);
     };
+    // The Apple Pencil selects as the mouse does: drawn across the text,
+    // without scrolling the page (a finger still scrolls). A tap with it
+    // still opens what's under it (a highlight, a link).
+    const pen = (e: TouchEvent) => {
+      const t = e.touches[0] ?? e.changedTouches[0];
+      return t && (t as Touch & { touchType?: string }).touchType === "stylus"
+        ? t
+        : null;
+    };
+    const onPenStart = (e: TouchEvent) => {
+      const t = e.touches.length === 1 ? pen(e) : null;
+      if (!t || captureMode) return;
+      const target = e.target as Element;
+      if (!container.contains(target) || target.closest("button")) return;
+      const at = caretNear(container, t.clientX, t.clientY);
+      if (!at) return;
+      e.preventDefault();
+      anchor = at;
+      window.getSelection()?.collapse(at.node, at.offset);
+      lastPoint = { x: t.clientX, y: t.clientY };
+      downAt = lastPoint;
+      draggedRef.current = false;
+      scrollTimer = window.setInterval(autoScroll, 40);
+    };
+    const onPenMove = (e: TouchEvent) => {
+      const t = anchor ? pen(e) : null;
+      if (!t) return;
+      e.preventDefault();
+      if (Math.hypot(t.clientX - downAt.x, t.clientY - downAt.y) > 3) {
+        draggedRef.current = true;
+      }
+      lastPoint = { x: t.clientX, y: t.clientY };
+      extend();
+    };
+    const onPenEnd = () => {
+      if (!anchor) return;
+      anchor = null;
+      if (scrollTimer !== null) window.clearInterval(scrollTimer);
+      scrollTimer = null;
+      if (!draggedRef.current) {
+        // A tap: what's under it gets its click.
+        window.getSelection()?.removeAllRanges();
+        document.elementFromPoint(lastPoint.x, lastPoint.y)?.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            clientX: lastPoint.x,
+            clientY: lastPoint.y,
+            view: window,
+          }),
+        );
+      }
+      // Reported as a mouse selection is.
+      container.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    };
     container.addEventListener("mousedown", onDown);
+    if (IS_IPAD) {
+      container.addEventListener("touchstart", onPenStart, { passive: false });
+      container.addEventListener("touchmove", onPenMove, { passive: false });
+      container.addEventListener("touchend", onPenEnd);
+      container.addEventListener("touchcancel", onPenEnd);
+    }
     return () => {
       container.removeEventListener("mousedown", onDown);
+      container.removeEventListener("touchstart", onPenStart);
+      container.removeEventListener("touchmove", onPenMove);
+      container.removeEventListener("touchend", onPenEnd);
+      container.removeEventListener("touchcancel", onPenEnd);
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp, true);
       if (scrollTimer !== null) window.clearInterval(scrollTimer);
