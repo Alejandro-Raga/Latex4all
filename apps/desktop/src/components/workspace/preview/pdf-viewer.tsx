@@ -1,4 +1,5 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+import { inkOutline } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { markAt, usePdfMarks } from "./use-pdf-annotations";
@@ -1695,9 +1696,26 @@ export function PdfViewer({
       path: number[];
       pressures: number[];
       erasing: boolean;
-      screen: string;
+      /** On screen, relative to the viewer: [x, y, pressure]. */
+      screen: [number, number, number][];
+      /** Screen pixels a page point (the line's width on screen). */
+      scale: number;
       last: { x: number; y: number };
     } | null = null;
+    // The Pencil read through pointer events when there are (all its
+    // samples, up to 240 a second), else through touches.
+    let pointerInk = false;
+    let inkFrame = 0;
+    /** The line drawn so far, shaped as it will be kept (ink-tools). */
+    const showInk = () => {
+      inkFrame = 0;
+      const pen = drawingRef.current;
+      if (!ink || !pen || pen.tool === "eraser") return;
+      livePathRef.current?.setAttribute(
+        "d",
+        inkOutline(ink.screen, pen.tool, pen.width * ink.scale),
+      );
+    };
     const inkPoint = (x: number, y: number, force = 0) => {
       if (!ink) return;
       if (Math.hypot(x - ink.last.x, y - ink.last.y) < 0.75) return;
@@ -1715,13 +1733,14 @@ export function PdfViewer({
         });
         return;
       }
+      // How hard the Pencil pressed, 0 to 1 (a light touch still inks).
+      const pressure = Math.min(1, Math.max(0.05, force || 0.5));
       ink.path.push(px, py);
-      // Pressed lightly to hard: a third to one and a half of the pen.
-      ink.pressures.push(Math.min(1.5, Math.max(0.35, 0.35 + force * 1.15)));
+      ink.pressures.push(pressure);
       const root = rootRef.current?.getBoundingClientRect();
       if (!root) return;
-      ink.screen += `L${(x - root.left).toFixed(1)} ${(y - root.top).toFixed(1)}`;
-      livePathRef.current?.setAttribute("d", ink.screen);
+      ink.screen.push([x - root.left, y - root.top, pressure]);
+      if (!inkFrame) inkFrame = requestAnimationFrame(showInk);
     };
     const beginInk = (x: number, y: number, force = 0) => {
       const pageEl = document
@@ -1732,26 +1751,20 @@ export function PdfViewer({
       const size = pageSizesRef.current[pageIndex];
       const root = rootRef.current?.getBoundingClientRect();
       if (!size || !root) return false;
+      const box = pageEl.getBoundingClientRect();
       ink = {
         pageIndex,
-        box: pageEl.getBoundingClientRect(),
+        box,
         size,
         path: [],
         pressures: [],
         erasing: drawingRef.current?.tool === "eraser",
-        screen: `M${(x - root.left).toFixed(1)} ${(y - root.top).toFixed(1)}`,
+        screen: [],
+        scale: box.width / Math.max(1, size.width),
         last: { x: Number.NaN, y: Number.NaN },
       };
-      // As thick on screen as it will be on the page.
       livePathRef.current?.setAttribute(
-        "stroke-width",
-        String(
-          (drawingRef.current?.width ?? 2) *
-            (ink.box.width / Math.max(1, size.width)),
-        ),
-      );
-      livePathRef.current?.setAttribute(
-        "stroke-opacity",
+        "fill-opacity",
         drawingRef.current?.tool === "highlighter" ? "0.38" : "1",
       );
       inkPoint(x, y, force);
@@ -1761,6 +1774,9 @@ export function PdfViewer({
       if (!ink) return;
       const stroke = ink;
       ink = null;
+      pointerInk = false;
+      if (inkFrame) cancelAnimationFrame(inkFrame);
+      inkFrame = 0;
       livePathRef.current?.setAttribute("d", "");
       if (stroke.erasing) {
         onEraseEndRef.current?.();
@@ -1771,11 +1787,18 @@ export function PdfViewer({
           pageIndex: stroke.pageIndex,
           path: stroke.path,
           pageHeight: stroke.size.height,
-          pressures:
-            drawingRef.current?.tool === "fountain"
-              ? stroke.pressures
-              : undefined,
+          pressures: stroke.pressures,
         });
+      }
+    };
+    // Every Pencil sample since the last event (getCoalescedEvents), for a
+    // line as smooth as it was drawn.
+    const onPenPointer = (e: PointerEvent) => {
+      if (!ink || e.pointerType !== "pen") return;
+      pointerInk = true;
+      const samples = e.getCoalescedEvents?.() ?? [];
+      for (const ev of samples.length ? samples : [e]) {
+        inkPoint(ev.clientX, ev.clientY, ev.pressure);
       }
     };
     const onTouchStart = (e: TouchEvent) => {
@@ -1807,8 +1830,10 @@ export function PdfViewer({
       if (!t) return;
       if (ink) {
         e.preventDefault();
-        for (const c of Array.from(e.changedTouches)) {
-          if (isPen(c)) inkPoint(c.clientX, c.clientY, c.force);
+        if (!pointerInk) {
+          for (const c of Array.from(e.changedTouches)) {
+            if (isPen(c)) inkPoint(c.clientX, c.clientY, c.force);
+          }
         }
         return;
       }
@@ -1877,6 +1902,7 @@ export function PdfViewer({
         passive: false,
       });
       container.addEventListener("touchmove", onTouchMove, { passive: false });
+      container.addEventListener("pointermove", onPenPointer);
       container.addEventListener("touchend", onTouchEnd);
       container.addEventListener("touchcancel", onTouchEnd);
     }
@@ -1886,6 +1912,8 @@ export function PdfViewer({
       if (frame) cancelAnimationFrame(frame);
       container.removeEventListener("touchstart", onTouchStart);
       container.removeEventListener("touchmove", onTouchMove);
+      container.removeEventListener("pointermove", onPenPointer);
+      if (inkFrame) cancelAnimationFrame(inkFrame);
       container.removeEventListener("touchend", onTouchEnd);
       container.removeEventListener("touchcancel", onTouchEnd);
       document.removeEventListener("mousemove", onMove);
@@ -2137,13 +2165,7 @@ export function PdfViewer({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[6] h-full w-full overflow-hidden"
         >
-          <path
-            ref={livePathRef}
-            fill="none"
-            stroke={drawing.color}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <path ref={livePathRef} fill={drawing.color} stroke="none" />
         </svg>
       )}
       {selectionBoxes.length > 0 && (

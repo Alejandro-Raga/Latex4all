@@ -9,8 +9,10 @@ import {
   HighlighterIcon,
   PenLineIcon,
   PenToolIcon,
+  Undo2Icon,
 } from "lucide-react";
 import { useState } from "react";
+import { getStroke } from "perfect-freehand";
 import type { InkTool } from "@/lib/zotero-api";
 import { inkBox } from "@/lib/zotero-api";
 import { cn } from "@/lib/utils";
@@ -114,7 +116,7 @@ export const inkAnnotation = (key: string, d: InkDraft): PdfAnnotationRect => ({
   width: d.width,
   color: d.color,
   tool: d.tool,
-  pressures: d.tool === "fountain" ? d.pressures : undefined,
+  pressures: d.pressures,
 });
 
 /** How far a point is from a segment. */
@@ -189,10 +191,12 @@ export function InkPalette({
   choice,
   onChange,
   onDone,
+  onUndo,
 }: {
   choice: InkChoice;
   onChange: (next: InkChoice) => void;
   onDone: () => void;
+  onUndo: () => void;
 }) {
   const pen = choice.tool === "eraser" ? null : choice.tool;
   return (
@@ -298,6 +302,15 @@ export function InkPalette({
       <span className="mx-1 h-7 w-px bg-border" />
       <button
         type="button"
+        title="Undo"
+        aria-label="Undo"
+        onClick={onUndo}
+        className="flex size-11 items-center justify-center rounded-xl text-muted-foreground"
+      >
+        <Undo2Icon className="size-5" />
+      </button>
+      <button
+        type="button"
         onClick={onDone}
         className="flex h-11 items-center gap-1.5 rounded-xl px-3 font-medium text-sm"
       >
@@ -306,4 +319,88 @@ export function InkPalette({
       </button>
     </div>
   );
+}
+
+/**
+ * How each pen's line takes shape (perfect-freehand): its width follows the
+ * Pencil's pressure and speed, smoothed, and a fountain pen's thins to a
+ * point at its ends, as ink from a nib does. A highlighter is an even band.
+ * Sizes are in the drawing's own units (PDF points on a page, pixels on
+ * screen while it's drawn).
+ */
+export function inkOptions(tool: InkTool, width: number) {
+  switch (tool) {
+    case "fountain":
+      return {
+        size: width * 1.8,
+        thinning: 0.66,
+        smoothing: 0.62,
+        streamline: 0.45,
+        simulatePressure: false,
+        start: { taper: width * 6, cap: true },
+        end: { taper: width * 9, cap: true },
+      };
+    case "highlighter":
+      return {
+        size: width,
+        thinning: 0,
+        smoothing: 0.5,
+        streamline: 0.6,
+        simulatePressure: false,
+        start: { cap: false },
+        end: { cap: false },
+      };
+    default:
+      return {
+        size: width * 1.7,
+        thinning: 0.38,
+        smoothing: 0.6,
+        streamline: 0.4,
+        simulatePressure: false,
+        start: { taper: width * 1.5, cap: true },
+        end: { taper: width * 2.5, cap: true },
+      };
+  }
+}
+
+/** A line's outline as SVG path data, from its points [x, y, pressure]. */
+export function inkOutline(
+  points: [number, number, number][],
+  tool: InkTool,
+  width: number,
+): string {
+  const outline = getStroke(points, inkOptions(tool, width));
+  if (outline.length < 2) return "";
+  const f = (n: number) => Math.round(n * 100) / 100;
+  // Through the midpoints between the outline's points: smooth, as drawn.
+  let d = `M${f(outline[0][0])} ${f(outline[0][1])}Q`;
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, y0] = outline[i];
+    const [x1, y1] = outline[(i + 1) % outline.length];
+    d += `${f(x0)} ${f(y0)} ${f((x0 + x1) / 2)} ${f((y0 + y1) / 2)} `;
+  }
+  return `${d}Z`;
+}
+
+/**
+ * A stroke kept on a page ([x1, y1, x2, y2, …], origin bottom left) with
+ * its points' pressures, as points for its outline, top down.
+ */
+export function strokePoints(
+  path: number[],
+  pressures: number[] | undefined,
+  pageHeight: number,
+): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (let i = 0; i + 1 < path.length; i += 2) {
+    // An older drawing's pressure (a share of the width) reads as 0–1 too;
+    // one without (Zotero's own) draws evenly.
+    const p = pressures?.[i / 2];
+    out.push([
+      path[i],
+      pageHeight - path[i + 1],
+      p === undefined ? 0.5 : Math.min(1, Math.max(0.05, p)),
+    ]);
+  }
+  return out;
 }

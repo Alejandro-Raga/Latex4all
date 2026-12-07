@@ -43,6 +43,7 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
+  LibraryIcon,
   PenLineIcon,
   MinusIcon,
   PlusIcon,
@@ -136,7 +137,7 @@ async function saveInk(
         width: draft.width,
         color: draft.color,
         tool: draft.tool,
-        pressures: draft.tool === "fountain" ? draft.pressures : undefined,
+        pressures: draft.pressures,
       },
       draft.pageHeight,
     );
@@ -687,6 +688,8 @@ export function PaperReader({
   const [draft, setDraft] = useState<InkDraft | null>(null);
   const draftRef = useRef<InkDraft | null>(null);
   const draftTimer = useRef<number | null>(null);
+  // Drawings saved this time, latest last (what Undo takes strokes from).
+  const drawnKeys = useRef<string[]>([]);
   // Drawings being saved: shown meanwhile.
   const [inking, setInking] = useState<PdfAnnotationRect[]>([]);
   const commitInk = useCallback(() => {
@@ -698,9 +701,10 @@ export function PaperReader({
     setDraft(null);
     const pending = inkAnnotation(`ink-saving-${Date.now()}`, d);
     setInking((list) => [...list, pending]);
-    void saveInk(paper, d, onAdded).finally(() =>
-      setInking((list) => list.filter((a) => a !== pending)),
-    );
+    void saveInk(paper, d, (a) => {
+      if (a.key) drawnKeys.current.push(a.key);
+      onAdded(a);
+    }).finally(() => setInking((list) => list.filter((a) => a !== pending)));
   }, [paper, onAdded]);
   const onInk = useCallback(
     (stroke: {
@@ -783,6 +787,48 @@ export function PaperReader({
     },
     [change],
   );
+  // Undo: the last stroke goes, from the drawing under way, else from the
+  // last drawing saved this time (Zotero told as the eraser tells it).
+  const undoInk = useCallback(() => {
+    const d = draftRef.current;
+    if (d?.paths.length) {
+      const next =
+        d.paths.length > 1
+          ? {
+              ...d,
+              paths: d.paths.slice(0, -1),
+              pressures: d.pressures.slice(0, -1),
+            }
+          : null;
+      draftRef.current = next;
+      setDraft(next);
+      return;
+    }
+    while (drawnKeys.current.length) {
+      const key = drawnKeys.current[drawnKeys.current.length - 1];
+      const a = annotationsRef.current.find((x) => x.key === key);
+      if (!a?.paths?.length) {
+        drawnKeys.current.pop();
+        continue;
+      }
+      const paths = a.paths.slice(0, -1);
+      if (!paths.length) drawnKeys.current.pop();
+      change(
+        key,
+        paths.length
+          ? {
+              paths,
+              pressures: a.pressures?.slice(0, -1),
+              rects: [inkBox(paths)],
+            }
+          : null,
+      );
+      erased.current.add(key);
+      // Once the page has it: what's sent is what's shown.
+      window.setTimeout(() => onEraseEndRef.current(), 0);
+      return;
+    }
+  }, [change]);
   const onEraseEnd = useCallback(() => {
     const keys = [...erased.current];
     erased.current.clear();
@@ -814,6 +860,8 @@ export function PaperReader({
       })();
     }
   }, [local, change]);
+  const onEraseEndRef = useRef(onEraseEnd);
+  onEraseEndRef.current = onEraseEnd;
   // Leaving (or the app going away): what's drawn is saved now.
   useEffect(() => {
     const off = onFlush(commitInk);
@@ -1089,6 +1137,7 @@ export function PaperReader({
             <span className="min-w-0 flex-1 truncate text-center font-medium text-[15px]">
               {paper.label}
             </span>
+            <RecentPapers current={itemKey} />
           </>
         )}
         {!inline && (
@@ -1584,6 +1633,7 @@ export function PaperReader({
             commitInk();
             setDrawingOn(false);
           }}
+          onUndo={undoInk}
         />
       )}
       <PdfViewer
@@ -1633,5 +1683,53 @@ export function PaperReader({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Another paper without leaving the reader (iPad, full screen): the ones
+ * read lately, a tap away.
+ */
+function RecentPapers({ current }: { current?: string }) {
+  const recent = useBookmarkStore((st) => st.recent);
+  const others = recent.filter((r) => r.itemKey !== current).slice(0, 12);
+  const [open, setOpen] = useState(false);
+  if (!others.length) return null;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          className="h-10 shrink-0 gap-1.5 px-2 text-[15px]"
+          title="Recent papers"
+        >
+          <LibraryIcon className="size-5" />
+          Recent
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-96 p-1">
+        <p className="px-3 pt-2 pb-1 text-muted-foreground text-xs">
+          Read lately
+        </p>
+        <ul className="max-h-[60vh] overflow-y-auto">
+          {others.map((r) => (
+            <li key={r.itemKey}>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center rounded-md px-3 py-2 text-left text-[15px] hover:bg-muted"
+                onClick={() => {
+                  setOpen(false);
+                  useLibraryPreview
+                    .getState()
+                    .ask({ itemKey: r.itemKey, label: r.label });
+                }}
+              >
+                <span className="line-clamp-2">{r.label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
   );
 }

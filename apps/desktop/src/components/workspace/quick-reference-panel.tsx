@@ -479,6 +479,9 @@ export function QuickReferencePanel({
   // being looked through, the collections unfolded. Restored once, before
   // any paper asked of it (which then takes its place).
   const restored = useRef(false);
+  // The paper put back after a restart: shown beside the list, not across
+  // the whole screen (iPad), so another is a tap away.
+  const restoredFile = useRef<string | null>(null);
   useEffect(() => {
     if (!onLibraryPage) return;
     let live = true;
@@ -497,6 +500,7 @@ export function QuickReferencePanel({
       const file = saved.file as SelectedFile | undefined;
       // A paper asked for meanwhile (from the Planner, a link) stays.
       if (file && typeof file.id === "string") {
+        restoredFile.current = file.id;
         setSelectedFile((now) => now ?? file);
       }
       if (Array.isArray(saved.collections)) {
@@ -816,7 +820,12 @@ export function QuickReferencePanel({
   // On the iPad a paper is read across the whole screen, as iPad readers
   // do; Back returns to the list.
   useEffect(() => {
-    if (IS_IPAD && selectedFile && !currentProjectRoot) setReaderFull(true);
+    if (!IS_IPAD || !selectedFile || currentProjectRoot) return;
+    if (selectedFile.id === restoredFile.current) {
+      restoredFile.current = null;
+      return;
+    }
+    setReaderFull(true);
   }, [selectedFile, currentProjectRoot]);
 
   const refProjectName = refProjectPath

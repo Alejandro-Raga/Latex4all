@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, memo } from "react";
+import { inkOutline, strokePoints } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
 import { mergeLineRects } from "@/lib/pdf-line-rects";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
@@ -420,8 +421,9 @@ export const MupdfPage = memo(function MupdfPage({
   );
 });
 
-/** One drawing, as its pen draws: a plain line, a fountain pen's line
- * thicker where it was pressed harder, or a highlighter's see-through band. */
+/** One drawing, as its pen draws it (ink-tools): each line's width
+ * following the pressure it was drawn with, a fountain pen's thinning to a
+ * point, a highlighter's see-through band. */
 function InkDrawing({
   annotation: a,
   pageHeight,
@@ -430,63 +432,25 @@ function InkDrawing({
   pageHeight: number;
 }) {
   const width = a.width ?? 2;
+  const tool = a.tool ?? "pen";
   const paths = a.paths ?? [];
-  if (a.tool === "highlighter") {
-    return (
-      <g opacity={0.38} style={{ mixBlendMode: "multiply" }}>
-        {paths.map((path, pi) => (
-          <path
-            key={pi}
-            d={inkPathData(path, pageHeight)}
-            fill="none"
-            stroke={a.color}
-            strokeWidth={width}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ))}
-      </g>
-    );
-  }
-  if (a.tool === "fountain" && a.pressures) {
-    return (
-      <g stroke={a.color} strokeLinecap="round">
-        {paths.flatMap((path, pi) => {
-          const p = a.pressures?.[pi] ?? [];
-          const lines = [];
-          for (let i = 0; i + 3 < path.length; i += 2) {
-            const k = i / 2;
-            const share = ((p[k] ?? 1) + (p[k + 1] ?? p[k] ?? 1)) / 2;
-            lines.push(
-              <line
-                key={`${pi}-${k}`}
-                x1={path[i]}
-                y1={pageHeight - path[i + 1]}
-                x2={path[i + 2]}
-                y2={pageHeight - path[i + 3]}
-                strokeWidth={width * share}
-              />,
-            );
-          }
-          return lines;
-        })}
-      </g>
-    );
-  }
-  return (
-    <>
-      {paths.map((path, pi) => (
-        <path
-          key={pi}
-          d={inkPathData(path, pageHeight)}
-          fill="none"
-          stroke={a.color}
-          strokeWidth={width}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      ))}
-    </>
+  const lines = paths.map((path, pi) => (
+    <path
+      key={pi}
+      d={inkOutline(
+        strokePoints(path, a.pressures?.[pi], pageHeight),
+        tool,
+        width,
+      )}
+      fill={a.color}
+    />
+  ));
+  return tool === "highlighter" ? (
+    <g opacity={0.38} style={{ mixBlendMode: "multiply" }}>
+      {lines}
+    </g>
+  ) : (
+    <g>{lines}</g>
   );
 }
 

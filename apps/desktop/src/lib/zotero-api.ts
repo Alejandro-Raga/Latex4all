@@ -1109,10 +1109,12 @@ export function inkPosition(ink: {
     pageIndex: ink.pageIndex,
     width: ink.width,
     paths: ink.paths.map((p) => p.map(r)),
-    ...(ink.tool && ink.tool !== "pen"
+    // This app's pen and the pressure each point was drawn with, beside
+    // what Zotero reads (Zotero draws a plain line of the width).
+    ...((ink.tool && ink.tool !== "pen") || ink.pressures
       ? {
           latex4all: {
-            tool: ink.tool,
+            tool: ink.tool ?? "pen",
             ...(ink.pressures
               ? {
                   pressures: ink.pressures.map((p) =>
