@@ -610,6 +610,7 @@ export function VaultGraph({
       last: Point;
       node: GNode | null;
       moved: boolean;
+      pointer: number;
     } | null = null;
 
     const local = (e: { clientX: number; clientY: number }): Point => {
@@ -617,12 +618,26 @@ export function VaultGraph({
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
 
+    // Fingers on the map (iPad): one drags; a second makes it a pinch,
+    // which the gesture below zooms (each finger's moves taken as one
+    // drag made the view jump between them).
+    const fingers = new Set<number>();
     const down = (e: PointerEvent) => {
+      fingers.add(e.pointerId);
+      if (fingers.size > 1) {
+        if (press?.node) {
+          press.node.fx = null;
+          press.node.fy = null;
+          simRef.current?.alphaTarget(0);
+        }
+        press = null;
+        return;
+      }
       // Ctrl-click is a right-click on a Mac: it opens the menu instead.
       if (e.button !== 0 || e.ctrlKey) return;
       const p = local(e);
       const node = nodeAt(nodesRef.current, viewRef.current, p);
-      press = { start: p, last: p, node, moved: false };
+      press = { start: p, last: p, node, moved: false, pointer: e.pointerId };
       canvas.setPointerCapture(e.pointerId);
       if (node) {
         node.fx = node.x;
@@ -634,7 +649,9 @@ export function VaultGraph({
 
     const move = (e: PointerEvent) => {
       const p = local(e);
+      if (press && e.pointerId !== press.pointer) return;
       if (!press) {
+        if (fingers.size) return;
         const node = nodeAt(nodesRef.current, viewRef.current, p);
         const id = node?.id ?? null;
         if (id !== hoverRef.current) {
@@ -666,7 +683,8 @@ export function VaultGraph({
     };
 
     const up = (e: PointerEvent) => {
-      if (!press) return;
+      fingers.delete(e.pointerId);
+      if (!press || e.pointerId !== press.pointer) return;
       const { node, moved } = press;
       press = null;
       canvas.releasePointerCapture(e.pointerId);

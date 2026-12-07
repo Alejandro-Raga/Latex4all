@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readDir, readFile, readTextFile, stat } from "@tauri-apps/plugin-fs";
@@ -229,6 +230,15 @@ export function ProjectPicker() {
   const [wizardMode, setWizardMode] = useState<CreationMode | null>(null);
   // Which part shows is the app's (the menu on the left sets it).
   const activeSection = useNav((st) => st.section) as ProjectPickerSection;
+  // Sections opened so far (kept on the iPad, see below).
+  const [visited, setVisited] = useState<Set<string>>(
+    () => new Set([activeSection]),
+  );
+  useEffect(() => {
+    setVisited((v) =>
+      v.has(activeSection) ? v : new Set([...v, activeSection]),
+    );
+  }, [activeSection]);
   const setActiveSection = (section: ProjectPickerSection) =>
     useNav.getState().setSection(section);
   // The Planner asked for (from the day's summary).
@@ -735,7 +745,33 @@ export function ProjectPicker() {
     <FolderDnd>
       <div className="app-shell flex h-full bg-background text-foreground">
         <main className="inset-card flex min-w-0 flex-1 flex-col bg-background">
-          {activeSection === "library" ? (
+          {/* The iPad keeps Library and Planner once opened, hidden while
+              you're elsewhere: built again each time, they read the whole
+              library, vault and plans again, and felt slow. */}
+          {IS_IPAD && visited.has("library") && (
+            <div
+              className={cn(
+                "h-full min-h-0",
+                activeSection !== "library" && "hidden",
+              )}
+            >
+              <LibraryView />
+            </div>
+          )}
+          {IS_IPAD && visited.has("planner") && (
+            <div
+              className={cn(
+                "h-full min-h-0",
+                activeSection !== "planner" && "hidden",
+              )}
+            >
+              <PlannerView />
+            </div>
+          )}
+          {IS_IPAD &&
+          (activeSection === "library" ||
+            activeSection === "planner") ? null : activeSection ===
+            "library" ? (
             <LibraryView />
           ) : activeSection === "planner" ? (
             <PlannerView />

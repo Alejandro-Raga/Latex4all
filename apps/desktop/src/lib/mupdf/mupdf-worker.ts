@@ -218,12 +218,22 @@ methods.renderThumbnail = (
   return png.buffer as ArrayBuffer;
 };
 
+/**
+ * A page drawn and made ready to paint here, off the page's thread (its
+ * thread only paints it): turning the pixels into a picture there took
+ * time from touches and scrolling, most of all on the iPad after a zoom.
+ */
+methods.drawPageBitmap = (docId: number, pageIndex: number, dpi: number) =>
+  createImageBitmap(methods.drawPage(docId, pageIndex, dpi) as ImageData);
+
 // RPC message handler
-self.onmessage = (event: MessageEvent) => {
+self.onmessage = async (event: MessageEvent) => {
   const [func, id, args] = event.data as [string, number, unknown[]];
   try {
-    const result = methods[func](...args);
-    if (result instanceof ImageData) {
+    const result = await methods[func](...args);
+    if (typeof ImageBitmap !== "undefined" && result instanceof ImageBitmap) {
+      postMessage(["RESULT", id, result], { transfer: [result] });
+    } else if (result instanceof ImageData) {
       postMessage(["RESULT", id, result], { transfer: [result.data.buffer] });
     } else if (result instanceof ArrayBuffer) {
       postMessage(["RESULT", id, result], { transfer: [result] });

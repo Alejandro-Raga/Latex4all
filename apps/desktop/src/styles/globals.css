@@ -788,3 +788,13 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
 .ipad select {
   font-size: 16px;
 }
+/* iPad: the app is drawn edge to edge (viewport-fit=cover); its content
+   keeps clear of the status bar at the top and the home indicator below. */
+.ipad #root {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.ipad [role="toolbar"][aria-label="Drawing"] {
+  bottom: calc(1.5rem + env(safe-area-inset-bottom));
+}

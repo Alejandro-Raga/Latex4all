@@ -99,21 +99,18 @@ export const MupdfPage = memo(function MupdfPage({
     }
     const dpi = renderScale * 72 * dpr;
 
+    // Made into a picture in the worker: this thread only paints it.
     client
-      .drawPage(docId, pageIndex, dpi)
-      .then(async (imageData) => {
-        if (gen !== renderGenRef.current) return;
+      .drawPageBitmap(docId, pageIndex, dpi)
+      .then((bitmap) => {
         const canvas = canvasRef.current;
-        if (!canvas) return;
-        canvas.width = imageData.width;
-        canvas.height = imageData.height;
-        const bitmap = await createImageBitmap(imageData);
-        if (gen !== renderGenRef.current) {
+        if (gen !== renderGenRef.current || !canvas) {
           bitmap.close();
           return;
         }
-        const ctx = canvas.getContext("2d")!;
-        ctx.drawImage(bitmap, 0, 0);
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
         bitmap.close();
       })
       .catch((err) => {
