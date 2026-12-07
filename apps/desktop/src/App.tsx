@@ -261,6 +261,21 @@ export function App({ onReady }: { onReady?: () => void }) {
     };
   }, []);
   useEffect(() => followPlaceKeys(), []);
+  // Going to the background: everything not yet saved is saved now. On the
+  // iPad that's the last the app hears; the system may close it later
+  // without a word (no quit, no window closing).
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") void flushAll();
+    };
+    const onPageHide = () => void flushAll();
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, []);
 
   useEffect(() => {
     const preventNativeContextMenu = (event: MouseEvent) => {

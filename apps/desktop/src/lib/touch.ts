@@ -15,7 +15,7 @@ const SLOP_PX = 10;
 
 /** Where a long press selects text instead (the system's own handles). */
 const TEXT =
-  'input, textarea, select, [contenteditable=""], [contenteditable="true"], .cm-editor, .mupdf-text-layer';
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], .cm-editor, .mupdf-text-layer, .selection-handle';
 
 export function installLongPress(): () => void {
   let timer: number | null = null;

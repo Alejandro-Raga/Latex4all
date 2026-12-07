@@ -374,6 +374,34 @@ export function PdfViewer({
   const rootRef = useRef<HTMLDivElement>(null);
   // Set when the last press became a drag, so it doesn't also follow a link.
   const draggedRef = useRef(false);
+  // A selection handle being dragged (iPad): the end of the selection that
+  // stays where it is.
+  const handleFixedRef = useRef<{ node: Node; offset: number } | null>(null);
+  /** A selection handle dragged to a point (iPad): that end follows it;
+   * let go, the selection is reported as a mouse selection is. */
+  const dragHandle = useCallback(
+    (which: "start" | "end", x: number, y: number, done: boolean) => {
+      const container = containerRef.current;
+      const sel = window.getSelection();
+      if (!container || !sel || !sel.rangeCount) return;
+      if (!handleFixedRef.current) {
+        const r = sel.getRangeAt(0);
+        handleFixedRef.current =
+          which === "start"
+            ? { node: r.endContainer, offset: r.endOffset }
+            : { node: r.startContainer, offset: r.startOffset };
+      }
+      const fixed = handleFixedRef.current;
+      const at = caretNear(container, x, y);
+      if (at)
+        sel.setBaseAndExtent(fixed.node, fixed.offset, at.node, at.offset);
+      if (done) {
+        handleFixedRef.current = null;
+        container.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      }
+    },
+    [],
+  );
   // The selection, drawn by us: the page filter would recolour the
   // browser's own highlight (near invisible on dark and sepia pages).
   const [selectionBoxes, setSelectionBoxes] = useState<
@@ -1789,6 +1817,20 @@ export function PdfViewer({
               }}
             />
           ))}
+          {IS_IPAD && (
+            <>
+              <SelectionHandle
+                which="start"
+                box={selectionBoxes[0]}
+                onDrag={dragHandle}
+              />
+              <SelectionHandle
+                which="end"
+                box={selectionBoxes[selectionBoxes.length - 1]}
+                onDrag={dragHandle}
+              />
+            </>
+          )}
         </div>
       )}
       <div
@@ -1909,4 +1951,61 @@ export function wordAround(text: string, at: number): [number, number] {
   while (to < text.length && letter.test(text[to])) to++;
   if (from === to) to = Math.min(text.length, to + 1);
   return [from, to];
+}
+
+/**
+ * One end of a selection on the iPad, to drag with a finger: a stem the
+ * height of the line and a knob (above at the start, below at the end), as
+ * the system's own handles look.
+ */
+function SelectionHandle({
+  which,
+  box,
+  onDrag,
+}: {
+  which: "start" | "end";
+  box: { left: number; top: number; width: number; height: number };
+  onDrag: (which: "start" | "end", x: number, y: number, done: boolean) => void;
+}) {
+  const x = which === "start" ? box.left : box.left + box.width;
+  return (
+    <div
+      className="selection-handle pointer-events-auto absolute flex w-8 touch-none justify-center"
+      style={{
+        left: x - 16,
+        top: box.top - (which === "start" ? 14 : 0),
+        height: box.height + 14,
+        flexDirection: which === "start" ? "column" : "column-reverse",
+        alignItems: "center",
+      }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        // The text under the knob is hidden by the finger: the line just
+        // above (start) or below (end) it is meant.
+        onDrag(
+          which,
+          e.clientX,
+          e.clientY + (which === "start" ? 14 : -14),
+          false,
+        );
+      }}
+      onPointerUp={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        onDrag(
+          which,
+          e.clientX,
+          e.clientY + (which === "start" ? 14 : -14),
+          true,
+        );
+      }}
+    >
+      <span className="size-3.5 shrink-0 rounded-full bg-[rgb(56,132,255)]" />
+      <span className="w-[2px] flex-1 bg-[rgb(56,132,255)]" />
+    </div>
+  );
 }

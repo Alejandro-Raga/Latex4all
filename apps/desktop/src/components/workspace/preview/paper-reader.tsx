@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
 import { usePageCounts } from "@/lib/page-counts";
 import { CiteToRead } from "@/components/planner/cite-to-read";
@@ -1073,10 +1074,20 @@ export function PaperReader({
             }}
           />
           <div
-            className="glass fixed z-50 w-52 rounded-md border border-border bg-popover p-1 text-sm shadow-lg"
+            className={cn(
+              "highlight-menu glass fixed z-50 rounded-md border border-border bg-popover p-1 text-sm shadow-lg",
+              IS_IPAD ? "w-80" : "w-60",
+            )}
             style={{
-              left: Math.min(highlightMenu.at.left, window.innerWidth - 220),
-              top: Math.min(highlightMenu.at.top, window.innerHeight - 200),
+              left: Math.min(
+                highlightMenu.at.left,
+                window.innerWidth - (IS_IPAD ? 330 : 250),
+              ),
+              top: Math.min(
+                highlightMenu.at.top,
+                window.innerHeight -
+                  (highlightMenu.annotation.comment ? 320 : 200),
+              ),
             }}
           >
             <div className="flex items-center gap-1.5 px-2 py-1.5">
@@ -1095,6 +1106,30 @@ export function PaperReader({
                 />
               ))}
             </div>
+            {/* The comment itself, to read where the highlight is (a tap
+                on it edits it). */}
+            {highlightMenu.annotation.comment && (
+              <button
+                type="button"
+                title="Edit comment"
+                onClick={() => {
+                  setEditingNote({
+                    annotation: highlightMenu.annotation,
+                    at: highlightMenu.at,
+                  });
+                  setHighlightMenu(null);
+                }}
+                className="highlight-comment mx-1 mb-1 block max-h-44 w-[calc(100%-0.5rem)] overflow-y-auto whitespace-pre-wrap rounded-sm border-l-2 bg-muted/50 px-2.5 py-2 text-left text-[13px] text-foreground leading-snug hover:bg-muted"
+                style={{
+                  borderLeftColor:
+                    SWATCHES[
+                      highlightMenu.annotation.color as AnnotationColor
+                    ] ?? undefined,
+                }}
+              >
+                {highlightMenu.annotation.comment}
+              </button>
+            )}
             <div className="my-1 h-px bg-border" />
             <button
               type="button"
