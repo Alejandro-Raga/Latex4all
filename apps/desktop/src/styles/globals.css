@@ -757,3 +757,34 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* ── iPad: a touch base for every screen ─────────────────────────────────
+   Apple asks for 44 pt targets; the desktop's 24–32 px controls were made
+   for a pointer. Buttons, menu rows and list rows grow to a finger's size,
+   their icons with them, and fields use 16 px text (the system zooms into
+   smaller text when typing). */
+.ipad [data-slot="button"] {
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+}
+.ipad [data-slot="button"] svg[class*="size-3"] {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.ipad [data-slot$="menu-item"],
+.ipad [data-slot$="menu-checkbox-item"],
+.ipad [data-slot$="menu-radio-item"],
+.ipad [data-slot$="menu-sub-trigger"],
+.ipad [data-slot="select-item"],
+.ipad [role="option"] {
+  min-height: 2.75rem;
+  font-size: 0.95rem;
+}
+.ipad [role="treeitem"] {
+  min-height: 2.75rem;
+}
+.ipad input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.ipad textarea,
+.ipad select {
+  font-size: 16px;
+}
