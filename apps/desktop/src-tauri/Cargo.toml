@@ -44,6 +44,9 @@ uuid = { version = "1", features = ["v4"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 futures-util = "0.3"
 ring = "0.17"
+# The TLS crypto for every connection (reqwest 0.13 in iroh panics without a
+# default; on the iPad nothing else sets one).
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 which = "7"
 flate2 = "1"
 # Pure Rust; the prepared language-pack files are brotli (see language_packs.rs).

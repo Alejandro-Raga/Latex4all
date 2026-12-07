@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import {
   Select,
   SelectContent,
@@ -581,13 +582,22 @@ function VaultSettings() {
 }
 
 /** The sections, grouped, in order. */
-const SETTINGS_GROUPS: { title: string; ids: SettingsSection[] }[] = [
-  { title: "General", ids: ["memory", "appearance", "updates"] },
-  { title: "Writing", ids: ["editor", "pdf", "languages", "environment"] },
-  { title: "Research", ids: ["planner", "vault", "zotero", "zotero-sync"] },
-  { title: "AI", ids: ["provider", "ai-usage", "skills"] },
-  { title: "Sync", ids: ["sync", "devices"] },
-];
+const SETTINGS_GROUPS: { title: string; ids: SettingsSection[] }[] = IS_IPAD
+  ? // The iPad app: no writing tools, assistants or updates (AltStore
+    // brings those); it reads, plans and takes notes.
+    [
+      { title: "General", ids: ["memory", "appearance"] },
+      { title: "Reading", ids: ["pdf", "editor"] },
+      { title: "Research", ids: ["planner", "vault", "zotero"] },
+      { title: "Sync", ids: ["devices", "sync"] },
+    ]
+  : [
+      { title: "General", ids: ["memory", "appearance", "updates"] },
+      { title: "Writing", ids: ["editor", "pdf", "languages", "environment"] },
+      { title: "Research", ids: ["planner", "vault", "zotero", "zotero-sync"] },
+      { title: "AI", ids: ["provider", "ai-usage", "skills"] },
+      { title: "Sync", ids: ["sync", "devices"] },
+    ];
 
 /** Settings: the sections down the side, the chosen one beside them. */
 export function SettingsView({
@@ -791,7 +801,8 @@ export function SettingsView({
       return s ? [{ ...s, heading: i === 0 ? title : undefined }] : [];
     }),
   );
-  const current = sections.find((s) => s.id === section) ?? ordered[0];
+  // Only a listed section (the iPad app lists fewer).
+  const current = ordered.find((s) => s.id === section) ?? ordered[0];
 
   return (
     <div

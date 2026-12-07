@@ -25,6 +25,7 @@ import { AppRail } from "@/components/app-rail";
 import { flushAll } from "@/lib/flush";
 import { followPlaceKeys, followProjectNav, useNav } from "@/stores/nav-store";
 import { cn } from "@/lib/utils";
+import { IS_IPAD } from "@/lib/platform";
 import { HelpDialog } from "@/components/help-view";
 import { ZoteroPdfDialog } from "@/components/zotero-pdf-dialog";
 import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
@@ -327,7 +328,9 @@ export function App({ onReady }: { onReady?: () => void }) {
               </div>
             </div>
           </div>
-          <EnvironmentOnboarding />
+          {/* Setting up the tools and updating: the desktop app's (the iPad
+              app has none of those tools, and updates come from AltStore). */}
+          {!IS_IPAD && <EnvironmentOnboarding />}
           <BugReportDialog />
           <SyncStoragePrompt />
           <ZoteroPdfDialog />
@@ -337,7 +340,7 @@ export function App({ onReady }: { onReady?: () => void }) {
           <QuickTask />
           <RenameNoteDialog />
           <BackPill />
-          <UpdateManager />
+          {!IS_IPAD && <UpdateManager />}
           <ZoteroTagRegistrySync />
           <ZoteroTagNotesSync />
           {showDebug && (

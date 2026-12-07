@@ -8,6 +8,7 @@ import { installWheelSideways } from "./lib/wheel-sideways";
 import { createLogger } from "./lib/debug/logger";
 import { APP_VISIBILITY_RESTORED } from "./lib/debug/log-store";
 import "./styles/globals.css";
+import { IS_IPAD } from "./lib/platform";
 
 const isDebugWindow = new URLSearchParams(window.location.search).has("debug");
 
@@ -42,7 +43,13 @@ listen("window-focus-restored", () => {
 });
 
 // Platform-specific titlebar height adjustments
-if (navigator.userAgent.includes("Windows")) {
+if (IS_IPAD) {
+  // The iPad app: no title bar (the system's status bar is above), and a
+  // class for touch-sized controls.
+  document.documentElement.classList.add("ipad");
+  document.documentElement.style.setProperty("--titlebar-height", "0px");
+  document.documentElement.style.setProperty("--traffic-light-width", "0px");
+} else if (navigator.userAgent.includes("Windows")) {
   // Windows overlay titlebar is ~12px (title + window controls)
   document.documentElement.style.setProperty("--titlebar-height", "12px");
   document.documentElement.style.setProperty("--traffic-light-width", "0px");

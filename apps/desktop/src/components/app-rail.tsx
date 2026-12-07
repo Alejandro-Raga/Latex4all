@@ -19,6 +19,7 @@ import { useState } from "react";
 import { useBugReport } from "@/components/bug-report-dialog";
 import { ThemeMenu } from "@/components/theme-picker";
 import { cn } from "@/lib/utils";
+import { IS_IPAD } from "@/lib/platform";
 import { useDocumentStore } from "@/stores/document-store";
 import {
   goToPlace,
@@ -53,8 +54,14 @@ function useWide(): [boolean, (wide: boolean) => void] {
 
 const railItem = (active: boolean, wide: boolean) =>
   cn(
-    "flex h-9 items-center gap-2.5 rounded-lg text-sm transition-colors",
-    wide ? "w-full px-2.5" : "w-9 justify-center",
+    "flex items-center gap-2.5 rounded-lg text-sm transition-colors",
+    // Finger-sized on the iPad.
+    IS_IPAD ? "h-11" : "h-9",
+    wide
+      ? "w-full px-2.5"
+      : IS_IPAD
+        ? "w-11 justify-center"
+        : "w-9 justify-center",
     active
       ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
       : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
@@ -84,7 +91,7 @@ function RailButton({
       title={hint ? `${label} (${hint})` : label}
       className={railItem(active, wide)}
     >
-      <Icon className="size-4 shrink-0" />
+      <Icon className={cn("shrink-0", IS_IPAD ? "size-5" : "size-4")} />
       {wide && <span className="truncate">{label}</span>}
     </button>
   );
@@ -110,7 +117,11 @@ export function AppRail() {
       aria-label="Latex4All"
       className={cn(
         "app-rail flex shrink-0 flex-col border-sidebar-border border-r bg-frame transition-[width] duration-200 ease-out",
-        wide ? "w-48 px-2" : "w-12 items-center px-1.5",
+        wide
+          ? "w-48 px-2"
+          : IS_IPAD
+            ? "w-14 items-center px-1.5"
+            : "w-12 items-center px-1.5",
       )}
     >
       <div
@@ -136,26 +147,31 @@ export function AppRail() {
         </button>
       </div>
       <div className="flex flex-col gap-1">
-        <RailButton
-          icon={FolderOpenIcon}
-          label="Home"
-          hint={key("1")}
-          active={at("projects")}
-          wide={wide}
-          onClick={() => goToPlace("projects")}
-        />
-        <RailButton
-          icon={PenLineIcon}
-          label="Writing"
-          hint={
-            projectRoot
-              ? `${projectRoot.split(/[/\\]/).pop()}, ${key("4")}`
-              : key("4")
-          }
-          active={writing}
-          wide={wide}
-          onClick={() => void toWriting()}
-        />
+        {/* The iPad app has no projects to write in: Planner and Library. */}
+        {!IS_IPAD && (
+          <>
+            <RailButton
+              icon={FolderOpenIcon}
+              label="Home"
+              hint={key("1")}
+              active={at("projects")}
+              wide={wide}
+              onClick={() => goToPlace("projects")}
+            />
+            <RailButton
+              icon={PenLineIcon}
+              label="Writing"
+              hint={
+                projectRoot
+                  ? `${projectRoot.split(/[/\\]/).pop()}, ${key("4")}`
+                  : key("4")
+              }
+              active={writing}
+              wide={wide}
+              onClick={() => void toWriting()}
+            />
+          </>
+        )}
         <RailButton
           icon={ListTodoIcon}
           label="Planner"

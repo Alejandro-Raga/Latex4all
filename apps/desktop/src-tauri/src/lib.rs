@@ -769,6 +769,9 @@ async fn read_clipboard_file_paths() -> Result<Vec<String>, String> {
 pub fn run() {
     // Load .env file (walks up from cwd to find it)
     let _ = dotenvy::dotenv();
+    // One TLS crypto provider for the whole app, before any connection is
+    // made (iroh's HTTP client panics without one; already set is fine).
+    let _ = rustls::crypto::ring::default_provider().install_default();
 
     #[allow(clippy::expect_used)]
     let builder = tauri::Builder::default();

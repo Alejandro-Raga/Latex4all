@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { keepPlace, loadPlace } from "@/lib/place-memory";
 import { useDocumentStore } from "@/stores/document-store";
+import { IS_IPAD } from "@/lib/platform";
 
 /** The start page's parts: projects, Library & Vault, the Planner… */
 export type HomeSection =
@@ -31,7 +32,8 @@ export const useNav = create<{
   backToProject: () => void;
 }>((set) => ({
   away: false,
-  section: "projects",
+  // The iPad app has no projects to write in: it opens on the Planner.
+  section: IS_IPAD ? "planner" : "projects",
   asked: 0,
   focus: null,
   goHome: (section, focus) =>
@@ -68,10 +70,11 @@ async function restorePlace() {
   if (useSettingsStore.getState().memory.start === "home") return;
   const { last } = await loadPlace();
   // Moved somewhere already (a link, a shortcut): that wins.
-  if (useNav.getState().section !== "projects") return;
+  if (useNav.getState().section !== (IS_IPAD ? "planner" : "projects")) return;
   if (useDocumentStore.getState().projectRoot) return;
-  if (last === "writing") void toWriting();
-  else if (
+  if (last === "writing") {
+    if (!IS_IPAD) void toWriting();
+  } else if (
     last === "planner" ||
     last === "library" ||
     last === "settings" ||
