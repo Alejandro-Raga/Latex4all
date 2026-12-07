@@ -43,6 +43,7 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
+  SearchIcon,
   LibraryIcon,
   PenLineIcon,
   MinusIcon,
@@ -1104,6 +1105,7 @@ export function PaperReader({
     return () => window.removeEventListener("keydown", key, true);
   }, [anyOpen]);
 
+  const searchOpenRef = useRef<(() => void) | null>(null);
   const dismiss = () => {
     setSelection(null);
     window.getSelection()?.removeAllRanges();
@@ -1235,6 +1237,16 @@ export function PaperReader({
             </PopoverContent>
           </Popover>
         )}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0"
+          onClick={() => searchOpenRef.current?.()}
+          title="Find in this paper (⌘F)"
+          aria-label="Find in this paper"
+        >
+          <SearchIcon className="size-3.5" />
+        </Button>
         {itemKey && <ReadingStatusButton itemKey={itemKey} />}
         {bookmark && readingPage !== bookmark && (
           <Button
@@ -1676,6 +1688,7 @@ export function PaperReader({
         onScaleChange={changeScale}
         scrollToPageRef={scrollToPageRef}
         focusAnnotationRef={focusAnnotationRef}
+        searchOpenRef={searchOpenRef}
         onLoadSuccess={(pages) => {
           setLoaded(true);
           setPageCount(pages);

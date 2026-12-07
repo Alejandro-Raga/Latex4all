@@ -824,3 +824,21 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
 .ipad .reader-chrome ~ * .pdf-pages {
   padding-top: 4.25rem;
 }
+/* What a search found in a PDF: every place a soft yellow, the one shown
+   orange (over the page's colors, whatever its theme). */
+.pdf-search-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.pdf-search-hit {
+  position: absolute;
+  border-radius: 2px;
+  background-color: rgba(255, 212, 0, 0.38);
+  mix-blend-mode: multiply;
+}
+.pdf-search-hit.current {
+  background-color: rgba(255, 140, 0, 0.55);
+  box-shadow: 0 0 0 2px rgba(255, 140, 0, 0.8);
+}

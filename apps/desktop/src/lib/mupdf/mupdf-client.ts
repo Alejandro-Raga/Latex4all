@@ -16,6 +16,8 @@ export interface MupdfClient {
   getPageSize(docId: number, pageIndex: number): Promise<PageSize>;
   getAllPageSizes(docId: number): Promise<PageSize[]>;
   drawPage(docId: number, pageIndex: number, dpi: number): Promise<ImageData>;
+  /** Every place a text is found, page by page (see the worker). */
+  searchDocument(docId: number, query: string): Promise<PdfSearchHit[]>;
   /** The page drawn and made into a picture in the worker, ready to paint. */
   drawPageBitmap(
     docId: number,
@@ -146,6 +148,7 @@ function createClient(): MupdfClient {
     getAllPageSizes: (docId) => call("getAllPageSizes", docId),
     drawPage: (docId, pageIndex, dpi) =>
       call("drawPage", docId, pageIndex, dpi),
+    searchDocument: (docId, query) => call("searchDocument", docId, query),
     drawPageBitmap: (docId, pageIndex, dpi) =>
       call("drawPageBitmap", docId, pageIndex, dpi),
     getPageText: (docId, pageIndex) => call("getPageText", docId, pageIndex),
@@ -173,4 +176,12 @@ export function resetMupdfClient(): void {
     instance.destroy();
     instance = null;
   }
+}
+
+/** A place a search found: its page, its boxes (page points, top left),
+ * and the words around it. */
+export interface PdfSearchHit {
+  page: number;
+  rects: [number, number, number, number][];
+  snippet: string;
 }

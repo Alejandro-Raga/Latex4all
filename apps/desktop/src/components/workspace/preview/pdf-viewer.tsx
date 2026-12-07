@@ -1,4 +1,6 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+import { getMupdfClient, type PdfSearchHit } from "@/lib/mupdf/mupdf-client";
+import { PdfSearchBar } from "./pdf-search";
 import { inkOutline } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
@@ -327,6 +329,8 @@ interface PdfViewerProps {
   /** Brings an annotation (by key) to the middle of the view and flashes
    *  it; false while its page isn't laid out yet, or if there's no such. */
   focusAnnotationRef?: React.RefObject<((key: string) => boolean) | null>;
+  /** Opens the search bar (the reader's Find button). */
+  searchOpenRef?: React.RefObject<(() => void) | null>;
   /** A right-click on one of `annotations` (one with a key). */
   onAnnotationContextMenu?: (
     annotation: PdfAnnotationRect,
@@ -365,6 +369,7 @@ export function PdfViewer({
   onCurrentPageChange,
   scrollToPageRef,
   focusAnnotationRef,
+  searchOpenRef,
   onAnnotationContextMenu,
   captureMode = false,
   onCapture,
@@ -407,6 +412,28 @@ export function PdfViewer({
   }, [marks]);
   const loadGenRef = useRef(0);
 
+  // Finding text (pdf-search.tsx): what's sought, where it is, which one's
+  // shown; the marks on each page.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<PdfSearchHit[]>([]);
+  const [searchCurrent, setSearchCurrent] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const searchByPage = useMemo(() => {
+    const map = new Map<
+      number,
+      { rect: [number, number, number, number]; current: boolean }[]
+    >();
+    if (!searchOpen) return map;
+    searchHits.forEach((hit, i) => {
+      const list = map.get(hit.page) ?? [];
+      for (const rect of hit.rects) {
+        list.push({ rect, current: i === searchCurrent });
+      }
+      map.set(hit.page, list);
+    });
+    return map;
+  }, [searchOpen, searchHits, searchCurrent]);
   const annotationsByPage = useMemo(() => {
     const map = new Map<number, PdfAnnotationRect[]>();
     if (!annotations) return map;
@@ -693,6 +720,57 @@ export function PdfViewer({
       y * scaleRef.current -
       margin;
   }
+
+  // The search: run a moment after typing stops, in the PDF worker; the
+  // first place found from the page you're on is shown.
+  useEffect(() => {
+    if (!searchOpenRef) return;
+    searchOpenRef.current = () => setSearchOpen(true);
+  });
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!searchOpen || !query || docIdRef.current <= 0) {
+      setSearchHits([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    let live = true;
+    const timer = window.setTimeout(() => {
+      getMupdfClient()
+        .searchDocument(docIdRef.current, query)
+        .then((hits) => {
+          if (!live) return;
+          setSearchHits(hits);
+          setSearching(false);
+          const here = getVisiblePage() - 1;
+          const first = hits.findIndex((h) => h.page >= here);
+          if (hits.length) goToHitRef.current(first < 0 ? 0 : first, hits);
+        })
+        .catch(() => {
+          if (live) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, searchOpen]);
+  const goToHit = (index: number, hits = searchHits) => {
+    const hit = hits[index];
+    const container = containerRef.current;
+    if (!hit || !container) return;
+    setSearchCurrent(index);
+    // A third of the way down, so the lines before it show too.
+    scrollToPoint(
+      container,
+      hit.page + 1,
+      hit.rects[0][1],
+      container.clientHeight / 3,
+    );
+  };
+  const goToHitRef = useRef(goToHit);
+  goToHitRef.current = goToHit;
 
   /** Back to where the last followed link was clicked. */
   const linkBack = () => {
@@ -1489,6 +1567,13 @@ export function PdfViewer({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
+      // ⌘F (Ctrl+F) in the PDF: find in it.
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearchOpen(true);
+        return;
+      }
       // Back from a followed link: ⌘[ as in Zotero's reader, or ⌥←.
       if (
         (mod && !e.shiftKey && e.key === "[") ||
@@ -2160,6 +2245,17 @@ export function PdfViewer({
 
   return (
     <div ref={rootRef} className="relative flex min-h-0 flex-1 flex-col">
+      {searchOpen && (
+        <PdfSearchBar
+          query={searchQuery}
+          onQuery={setSearchQuery}
+          hits={searchHits}
+          current={searchCurrent}
+          searching={searching}
+          onGo={goToHit}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
       {/* The stroke being drawn (iPad, Draw on). */}
       {drawing && (
         <svg
@@ -2254,6 +2350,7 @@ export function PdfViewer({
               isVisible={visiblePages.has(i + 1)}
               annotations={annotationsByPage.get(i)}
               notes={marksByPage.get(i)}
+              searchMarks={searchByPage.get(i)}
               overlayFilter={look.overlayFilter}
             />
           ))}

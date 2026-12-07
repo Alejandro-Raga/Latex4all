@@ -91,3 +91,33 @@ test("a citation added to read: found in the paper's references, by its title", 
     page.getByText("Not found online. Check the title."),
   ).toBeVisible();
 });
+
+test("finding text in a paper: every place marked, the one shown apart, a list of them", async ({
+  page,
+}) => {
+  await page.goto("/e2e/harness.html?scenario=reader");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await page.getByRole("button", { name: "Find in this paper" }).click();
+  await page
+    .getByRole("textbox", { name: "Find in this paper" })
+    .fill("quantum");
+  await expect(page.getByText(/^1 of \d+$/)).toBeVisible();
+  const marks = page.locator(".pdf-search-hit");
+  await expect(page.locator(".pdf-search-hit.current")).toHaveCount(1);
+  expect(await marks.count()).toBeGreaterThan(1);
+  // On to the next.
+  await page
+    .getByRole("textbox", { name: "Find in this paper" })
+    .press("Enter");
+  await expect(page.getByText(/^2 of \d+$/)).toBeVisible();
+  // Every place, with its page and words.
+  await page.getByRole("button", { name: "Every place it's found" }).click();
+  await expect(
+    page.getByRole("button", { name: /^p\. 1/ }).first(),
+  ).toBeVisible();
+  // Closed: no marks left.
+  await page
+    .getByRole("textbox", { name: "Find in this paper" })
+    .press("Escape");
+  await expect(marks).toHaveCount(0);
+});

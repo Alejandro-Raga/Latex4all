@@ -33,6 +33,9 @@ interface MupdfPageProps {
   notes?: PdfMark[];
   /** Filter that keeps the notes' true colors under a dark PDF theme. */
   overlayFilter?: string;
+  /** Where a search found its text on this page (page points, top left),
+   *  the one shown marked apart. */
+  searchMarks?: { rect: [number, number, number, number]; current: boolean }[];
 }
 
 /** Check if a canvas appears blank (GPU context was silently invalidated).
@@ -62,6 +65,7 @@ export const MupdfPage = memo(function MupdfPage({
   annotations,
   notes,
   overlayFilter,
+  searchMarks,
 }: MupdfPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [textData, setTextData] = useState<StructuredTextData | null>(null);
@@ -289,6 +293,23 @@ export const MupdfPage = memo(function MupdfPage({
         </div>
       )}
 
+      {/* What a search found here. */}
+      {searchMarks && searchMarks.length > 0 && (
+        <div className="pdf-search-layer" aria-hidden="true">
+          {searchMarks.map(({ rect: [x0, y0, x1, y1], current }, i) => (
+            <div
+              key={i}
+              className={current ? "pdf-search-hit current" : "pdf-search-hit"}
+              style={{
+                left: `${(x0 / pageWidth) * 100}%`,
+                top: `${(y0 / pageHeight) * 100}%`,
+                width: `${((x1 - x0) / pageWidth) * 100}%`,
+                height: `${((y1 - y0) / pageHeight) * 100}%`,
+              }}
+            />
+          ))}
+        </div>
+      )}
       {/* Annotation layer — imported highlights/underlines (e.g. from Zotero).
           Rects arrive in raw PDF space (origin bottom-left, y up); flip to the
           top-left/y-down convention the other layers already use. Coordinates

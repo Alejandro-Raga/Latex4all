@@ -226,6 +226,55 @@ methods.renderThumbnail = (
 methods.drawPageBitmap = (docId: number, pageIndex: number, dpi: number) =>
   createImageBitmap(methods.drawPage(docId, pageIndex, dpi) as ImageData);
 
+/**
+ * Every place a text is found in a document (case-insensitive, as mupdf
+ * searches), page by page: each hit's boxes (one a line it spans), in page
+ * points from the top left, and a little of the text around it.
+ */
+methods.searchDocument = (docId: number, query: string, maxHits = 1000) => {
+  const doc = documentMap.get(docId);
+  if (!doc || !query.trim()) return [];
+  const hits: {
+    page: number;
+    rects: [number, number, number, number][];
+    snippet: string;
+  }[] = [];
+  const needle = query.trim();
+  const lower = needle.toLowerCase();
+  for (let i = 0; i < doc.countPages() && hits.length < maxHits; i++) {
+    const page = doc.loadPage(i);
+    const found = page.search(needle, maxHits - hits.length);
+    if (!found.length) continue;
+    // The page's text, to show each hit in its words.
+    const text = page.toStructuredText().asText().replace(/\s+/g, " ");
+    const low = text.toLowerCase();
+    let from = 0;
+    for (const quads of found) {
+      const at = low.indexOf(lower, from);
+      from = at < 0 ? from : at + lower.length;
+      const snippet =
+        at < 0
+          ? needle
+          : `${at > 50 ? "…" : ""}${text.slice(Math.max(0, at - 50), at + lower.length + 70).trim()}…`;
+      hits.push({
+        page: i,
+        rects: quads.map((q) => {
+          const xs = [q[0], q[2], q[4], q[6]];
+          const ys = [q[1], q[3], q[5], q[7]];
+          return [
+            Math.min(...xs),
+            Math.min(...ys),
+            Math.max(...xs),
+            Math.max(...ys),
+          ] as [number, number, number, number];
+        }),
+        snippet,
+      });
+    }
+  }
+  return hits;
+};
+
 // RPC message handler
 self.onmessage = async (event: MessageEvent) => {
   const [func, id, args] = event.data as [string, number, unknown[]];
