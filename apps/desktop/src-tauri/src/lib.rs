@@ -1,26 +1,38 @@
 #![recursion_limit = "512"]
 
+#[cfg(desktop)]
 mod agents;
+#[cfg(desktop)]
 mod anthropic_proxy;
 mod bug_report;
+#[cfg(desktop)]
 mod claude;
+#[cfg(desktop)]
 mod claude_process;
 mod collab;
-mod p2p;
-mod sync_commands;
 mod dictionary;
 mod grammar;
 mod history;
 mod language_packs;
+#[cfg(desktop)]
 mod languagetool;
+#[cfg(desktop)]
 mod latex;
+mod p2p;
 mod projects;
+#[cfg(desktop)]
 mod skills;
+#[cfg(desktop)]
 mod skills_manager;
+#[cfg(desktop)]
 mod slash_commands;
 mod spellcheck;
+mod sync_commands;
+#[cfg(desktop)]
 mod synctex;
+#[cfg(desktop)]
 mod updater;
+#[cfg(desktop)]
 mod uv;
 mod vault_webdav;
 mod wordnet;
@@ -29,7 +41,9 @@ mod zotero_db;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager};
+#[cfg(desktop)]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 /// Set once the window has saved everything (or had its time): quitting
 /// then goes ahead instead of waiting again.
@@ -46,6 +60,7 @@ use tauri_plugin_fs::FsExt;
 /// Entry point for the `--tectonic-compile` subprocess mode.
 /// Runs tectonic compilation in an isolated process so that C-level global state
 /// (font cache, etc.) is cleaned up on exit, preventing assertion failures on retry.
+#[cfg(desktop)]
 pub fn tectonic_compile_subprocess(work_dir: &Path, main_file: &str) -> Result<(), String> {
     latex::compile_with_tectonic(work_dir, main_file)
 }
@@ -299,6 +314,7 @@ fn set_macos_app_icon() {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn create_new_window(app: tauri::AppHandle) -> Result<(), String> {
     let label = format!(
@@ -429,11 +445,13 @@ fn apply_windows_titlebar_theme(window: &tauri::WebviewWindow, dark: bool) -> Re
     Ok(())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn open_devtools(window: tauri::WebviewWindow) {
     window.open_devtools();
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn set_native_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
     let theme = theme.trim().to_ascii_lowercase();
@@ -490,7 +508,7 @@ async fn trash_file(path: String) -> Result<(), String> {
         if p.parent().is_none() || home.as_deref() == Some(p) {
             return Err("That folder can't be deleted from here.".to_string());
         }
-        trash::delete(p).map_err(|e| format!("Couldn't move it to the Trash: {}", e))
+        projects::to_trash(p)
     })
     .await
     .map_err(|e| format!("Delete task panicked: {}", e))?
@@ -572,10 +590,15 @@ fn project_modified_ms(dir: &Path) -> u64 {
     // Its history, now kept with the app: its last snapshot.
     let history = history::history_path(&dir.to_string_lossy());
     for branch in ["master", "main"] {
-        latest = latest.max(modified_ms(&history.join("refs").join("heads").join(branch)));
+        latest = latest.max(modified_ms(
+            &history.join("refs").join("heads").join(branch),
+        ));
     }
-    let build = latex::persistent_build_dir(&dir.to_string_lossy());
-    latest = latest.max(modified_ms(&build.join("main.pdf")));
+    #[cfg(desktop)]
+    {
+        let build = latex::persistent_build_dir(&dir.to_string_lossy());
+        latest = latest.max(modified_ms(&build.join("main.pdf")));
+    }
 
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -636,6 +659,7 @@ fn js_log(msg: String) {
 
 // --- Debug window ---
 
+#[cfg(desktop)]
 #[tauri::command]
 fn open_debug_window(app: tauri::AppHandle) -> Result<(), String> {
     // If a debug window already exists, just focus it
@@ -747,58 +771,39 @@ pub fn run() {
     let _ = dotenvy::dotenv();
 
     #[allow(clippy::expect_used)]
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The desktop's own parts: updates, LaTeX, Claude, LanguageTool. The
+    // iPad build has none of them (it reads, plans and takes notes).
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(claude::ClaudeProcessState::default())
+        .manage(latex::LatexCompilerState::default())
+        .manage(languagetool::LanguageToolProcess::default());
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_process::init())
         // latex4all:// links, e.g. from a project note in Obsidian.
         .plugin(tauri_plugin_deep_link::init())
-        .manage(claude::ClaudeProcessState::default())
-        .manage(latex::LatexCompilerState::default())
-        .manage(languagetool::LanguageToolProcess::default())
         .manage(zotero::ZoteroOAuthState::default())
         .manage(collab::CollabState::default())
-        .setup(|app| {
+        .setup(|_app| {
             // "This computer as a server": every shared project kept in sync,
             // and the app kept running in the menu bar or tray.
             p2p::serve_all();
-            if p2p::keeps_running() {
-                if let Err(e) = server_tray(app.handle()) {
-                    eprintln!("[sync] tray: {e}");
-                }
-            }
-            // Build folders no project needs any more (see cleanup_builds).
-            std::thread::spawn(|| {
-                std::thread::sleep(std::time::Duration::from_secs(60));
-                let removed = latex::cleanup_builds();
-                if !removed.is_empty() {
-                    eprintln!("[latex] removed {} unused build folders", removed.len());
-                }
-            });
-            // Safety net: force-show the main window after a timeout if the
-            // frontend JS never calls `getCurrentWindow().show()`.
-            // This prevents the window from staying permanently hidden when
-            // WKWebView fails to execute JS (e.g. WebKit top-level-await bug
-            // on macOS 12). See https://bugs.webkit.org/show_bug.cgi?id=242740
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
-                if let Some(window) = handle.get_webview_window("main") {
-                    if !window.is_visible().unwrap_or(true) {
-                        eprintln!("[safety] Main window still hidden after 8s, force-showing");
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
-                }
-            });
+            #[cfg(desktop)]
+            desktop_setup(_app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             finish_quit,
+            #[cfg(desktop)]
             create_new_window,
+            #[cfg(desktop)]
             set_native_window_theme,
+            #[cfg(desktop)]
             open_devtools,
             allow_project_directory,
             move_project,
@@ -808,6 +813,7 @@ pub fn run() {
             list_default_projects,
             detect_editors,
             open_in_editor,
+            #[cfg(desktop)]
             latex::project_build_dir,
             reveal_in_file_manager,
             open_pdf_externally,
@@ -823,56 +829,106 @@ pub fn run() {
             language_packs::remove_language_pack,
             grammar::check_grammar,
             grammar::check_grammar_server_available,
+            #[cfg(desktop)]
             languagetool::language_tool_status,
+            #[cfg(desktop)]
             languagetool::install_language_tool,
+            #[cfg(desktop)]
             languagetool::start_language_tool,
+            #[cfg(desktop)]
             languagetool::stop_language_tool,
+            #[cfg(desktop)]
             updater::updater_check,
+            #[cfg(desktop)]
             updater::updater_install,
+            #[cfg(desktop)]
             latex::compile_latex,
+            #[cfg(desktop)]
             latex::synctex_edit,
+            #[cfg(desktop)]
             latex::synctex_view,
+            #[cfg(desktop)]
             latex::detect_texlive,
+            #[cfg(desktop)]
             skills_manager::skills_library,
+            #[cfg(desktop)]
             skills_manager::skills_set,
+            #[cfg(desktop)]
             skills_manager::skills_set_group,
+            #[cfg(desktop)]
             agents::agent_status,
+            #[cfg(desktop)]
             agents::codex_rate_limits,
+            #[cfg(desktop)]
             claude::claude_usage,
             bug_report::send_bug_report,
+            #[cfg(desktop)]
             claude::rename_claude_session,
+            #[cfg(desktop)]
             agents::copilot_quota,
+            #[cfg(desktop)]
             agents::copilot_run_usage,
+            #[cfg(desktop)]
             agents::agent_models,
+            #[cfg(desktop)]
             agents::agent_install,
+            #[cfg(desktop)]
             agents::agent_login,
+            #[cfg(desktop)]
             agents::agent_logout,
+            #[cfg(desktop)]
             agents::execute_agent,
+            #[cfg(desktop)]
             claude::check_claude_status,
+            #[cfg(desktop)]
             claude::install_claude_cli,
+            #[cfg(desktop)]
             claude::login_claude,
+            #[cfg(desktop)]
             claude::submit_login_code,
+            #[cfg(desktop)]
             claude::cancel_login_claude,
+            #[cfg(desktop)]
             claude::save_anthropic_api_key,
+            #[cfg(desktop)]
             claude::verify_openai_compatible_api_key,
+            #[cfg(desktop)]
             claude::list_openai_compatible_models,
+            #[cfg(desktop)]
             claude::list_openai_compatible_credential_models,
+            #[cfg(desktop)]
             claude::clear_anthropic_api_key,
+            #[cfg(desktop)]
             claude::list_openai_compatible_credentials,
+            #[cfg(desktop)]
             claude::delete_openai_compatible_credential,
+            #[cfg(desktop)]
             claude::set_active_openai_compatible_credential,
+            #[cfg(desktop)]
             claude::execute_claude_code,
+            #[cfg(desktop)]
             claude::continue_claude_code,
+            #[cfg(desktop)]
             claude::resume_claude_code,
+            #[cfg(desktop)]
             claude::cancel_claude_execution,
+            #[cfg(desktop)]
             claude::interrupt_claude_execution,
+            #[cfg(desktop)]
             claude::run_shell_command,
+            #[cfg(desktop)]
             claude::migrate_project_sessions,
+            #[cfg(desktop)]
             claude::get_claude_fast_mode,
+            #[cfg(desktop)]
             claude::set_claude_fast_mode,
+            #[cfg(desktop)]
             claude::list_claude_sessions,
+            #[cfg(desktop)]
             claude::generate_claude_session_title,
+            #[cfg(desktop)]
             claude::load_session_history,
+            #[cfg(desktop)]
             claude::delete_claude_session,
             zotero::zotero_start_oauth,
             zotero::zotero_complete_oauth,
@@ -921,25 +977,44 @@ pub fn run() {
             history::commands::history_restore,
             history::commands::history_add_label,
             history::commands::history_remove_label,
+            #[cfg(desktop)]
             slash_commands::slash_commands_list,
+            #[cfg(desktop)]
             slash_commands::slash_command_get,
+            #[cfg(desktop)]
             slash_commands::slash_command_save,
+            #[cfg(desktop)]
             slash_commands::slash_command_delete,
+            #[cfg(desktop)]
             skills::install_scientific_skills,
+            #[cfg(desktop)]
             skills::install_scientific_skills_global,
+            #[cfg(desktop)]
             skills::import_skill_from_folder,
+            #[cfg(desktop)]
             skills::check_skills_installed,
+            #[cfg(desktop)]
             skills::list_installed_skills,
+            #[cfg(desktop)]
             skills::delete_installed_skill,
+            #[cfg(desktop)]
             skills::uninstall_scientific_skills,
+            #[cfg(desktop)]
             skills::get_skill_categories,
+            #[cfg(desktop)]
             skills::get_skill_content,
+            #[cfg(desktop)]
             uv::check_uv_status,
+            #[cfg(desktop)]
             uv::install_uv,
+            #[cfg(desktop)]
             uv::setup_project_venv,
+            #[cfg(desktop)]
             uv::uv_add_packages,
+            #[cfg(desktop)]
             uv::uv_run_command,
             get_system_info,
+            #[cfg(desktop)]
             open_debug_window,
         ])
         .build(tauri::generate_context!())
@@ -992,6 +1067,7 @@ pub fn run() {
             }
             // As a server, closing the last window hides it: the app keeps
             // syncing; the Dock icon or the tray brings it back.
+            #[cfg(desktop)]
             tauri::RunEvent::WindowEvent {
                 ref label,
                 event: tauri::WindowEvent::CloseRequested { ref api, .. },
@@ -1013,7 +1089,8 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
-                has_visible_windows, ..
+                has_visible_windows,
+                ..
             } => {
                 if !has_visible_windows {
                     show_windows(app_handle);
@@ -1025,12 +1102,17 @@ pub fn run() {
                 ..
             } => {
                 // Kill Claude process associated with this window
-                let claude_state = app_handle.state::<claude::ClaudeProcessState>();
-                let label_clone = label.clone();
-                let state_clone = claude_state.inner().clone();
-                tauri::async_runtime::spawn(async move {
-                    claude::kill_process_for_window(&state_clone, &label_clone).await;
-                });
+                #[cfg(desktop)]
+                {
+                    let claude_state = app_handle.state::<claude::ClaudeProcessState>();
+                    let label_clone = label.clone();
+                    let state_clone = claude_state.inner().clone();
+                    tauri::async_runtime::spawn(async move {
+                        claude::kill_process_for_window(&state_clone, &label_clone).await;
+                    });
+                }
+                #[cfg(mobile)]
+                let _ = label;
 
                 // Quit the app when the last window is closed
                 if app_handle.webview_windows().is_empty() {
@@ -1053,22 +1135,26 @@ pub fn run() {
                     return;
                 }
                 // Clean up LaTeX build temp directories
-                let latex_state = app_handle.state::<latex::LatexCompilerState>();
-                let state_clone = latex_state.inner().clone();
-                tauri::async_runtime::spawn(async move {
-                    latex::cleanup_all_builds(&state_clone).await;
-                });
+                #[cfg(desktop)]
+                {
+                    let latex_state = app_handle.state::<latex::LatexCompilerState>();
+                    let state_clone = latex_state.inner().clone();
+                    tauri::async_runtime::spawn(async move {
+                        latex::cleanup_all_builds(&state_clone).await;
+                    });
 
-                // Stop the grammar server, if this app is the one that started
-                // it — otherwise it would outlive the window that needs it.
-                let language_tool = app_handle.state::<languagetool::LanguageToolProcess>();
-                tauri::async_runtime::block_on(languagetool::shutdown(language_tool.inner()));
+                    // Stop the grammar server, if this app is the one that started
+                    // it — otherwise it would outlive the window that needs it.
+                    let language_tool = app_handle.state::<languagetool::LanguageToolProcess>();
+                    tauri::async_runtime::block_on(languagetool::shutdown(language_tool.inner()));
+                }
             }
             _ => {}
         }
     });
 }
 
+#[cfg(desktop)]
 /// Shows the app's windows again (after closing them as a server).
 fn show_windows(app: &tauri::AppHandle) {
     for window in app.webview_windows().values() {
@@ -1077,6 +1163,7 @@ fn show_windows(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 /// The menu bar (or tray) icon while this computer is a sync server.
 fn server_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
@@ -1097,4 +1184,39 @@ fn server_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// The desktop's start: the tray when serving, old build folders cleared,
+/// and the window shown even if the page never asks.
+#[cfg(desktop)]
+fn desktop_setup(app: &mut tauri::App) {
+    if p2p::keeps_running() {
+        if let Err(e) = server_tray(app.handle()) {
+            eprintln!("[sync] tray: {e}");
+        }
+    }
+    // Build folders no project needs any more (see cleanup_builds).
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        let removed = latex::cleanup_builds();
+        if !removed.is_empty() {
+            eprintln!("[latex] removed {} unused build folders", removed.len());
+        }
+    });
+    // Safety net: force-show the main window after a timeout if the
+    // frontend JS never calls `getCurrentWindow().show()`.
+    // This prevents the window from staying permanently hidden when
+    // WKWebView fails to execute JS (e.g. WebKit top-level-await bug
+    // on macOS 12). See https://bugs.webkit.org/show_bug.cgi?id=242740
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        if let Some(window) = handle.get_webview_window("main") {
+            if !window.is_visible().unwrap_or(true) {
+                eprintln!("[safety] Main window still hidden after 8s, force-showing");
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+    });
 }

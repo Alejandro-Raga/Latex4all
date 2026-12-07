@@ -234,7 +234,34 @@ pub fn trash_project_folder(path: &Path) -> Result<(), String> {
     if path.parent().is_none() || home.as_deref() == Some(path) {
         return Err("That folder can't be deleted from here.".into());
     }
+    to_trash(path)
+}
+
+/// Moves a file or folder to the Trash, so it can be got back.
+#[cfg(desktop)]
+pub fn to_trash(path: &Path) -> Result<(), String> {
     trash::delete(path).map_err(|e| format!("Couldn't move it to the Trash: {}", e))
+}
+
+/// The iPad has no Trash an app can use: what's deleted goes to the app's
+/// own (Latex4All/Trash in its data), named by when, so it can be got back.
+#[cfg(mobile)]
+pub fn to_trash(path: &Path) -> Result<(), String> {
+    let base = dirs::data_local_dir()
+        .ok_or("Couldn't find the app's data folder.")?
+        .join("Latex4All")
+        .join("Trash");
+    std::fs::create_dir_all(&base).map_err(|e| format!("Couldn't move it to the Trash: {}", e))?;
+    let when = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "item".into());
+    let target = base.join(format!("{when}-{name}"));
+    std::fs::rename(path, &target).map_err(|e| format!("Couldn't move it to the Trash: {}", e))
 }
 
 #[cfg(test)]

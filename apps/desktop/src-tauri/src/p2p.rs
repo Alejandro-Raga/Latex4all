@@ -242,6 +242,7 @@ pub fn serve_all() {
 }
 
 /// Whether closing the last window should keep the app running.
+#[cfg(desktop)]
 pub fn keeps_running() -> bool {
     enabled() && settings().storage == "computer"
 }
