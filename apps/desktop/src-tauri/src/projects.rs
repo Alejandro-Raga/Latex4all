@@ -52,8 +52,123 @@ pub fn move_project_folder(old: &Path, new: &Path) -> Result<(), String> {
     })
 }
 
+/// A file in a project folder, as `scan_project_folder` lists it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedFile {
+    relative_path: String,
+    absolute_path: String,
+    size: Option<u64>,
+    /// Last modified, in milliseconds since 1970.
+    mtime: Option<u64>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ScannedFolder {
+    files: Vec<ScannedFile>,
+    folders: Vec<String>,
+}
+
+/// Folders a project scan never goes into (as lib/tauri/fs.ts says).
+fn skipped_folder(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(
+            name.to_lowercase().as_str(),
+            "node_modules" | "__pycache__" | "venv" | "env"
+        )
+}
+
+fn scan_into(
+    dir: &Path,
+    prefix: &str,
+    out: &mut ScannedFolder,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        let relative = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        // Followed through links, as the page's own listing did.
+        let meta = std::fs::metadata(&path).ok();
+        if meta.as_ref().map(|m| m.is_dir()).unwrap_or(false) {
+            if skipped_folder(&name) {
+                continue;
+            }
+            out.folders.push(relative.clone());
+            scan_into(&path, &relative, out)?;
+        } else {
+            out.files.push(ScannedFile {
+                relative_path: relative,
+                absolute_path: path.to_string_lossy().into_owned(),
+                size: meta.as_ref().map(|m| m.len()),
+                mtime: meta
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Every file of a project folder with its size and date, in one call: the
+/// page used to ask for each file's on its own (thousands of calls a sync
+/// round). Which files count is still decided by the page.
+#[tauri::command]
+pub async fn scan_project_folder(root: String) -> Result<ScannedFolder, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut out = ScannedFolder {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        scan_into(Path::new(&root), "", &mut out).map_err(|e| e.to_string())?;
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_project_scan_lists_files_with_sizes_and_skips_hidden_and_tool_folders() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("chapters")).expect("chapters");
+        std::fs::create_dir_all(root.join(".latex4all")).expect("hidden");
+        std::fs::create_dir_all(root.join("Node_Modules/x")).expect("tools");
+        std::fs::write(root.join("main.tex"), "abc").expect("main");
+        std::fs::write(root.join("chapters/intro.tex"), "hello").expect("intro");
+        std::fs::write(root.join(".latex4all/link"), "x").expect("link");
+        std::fs::write(root.join("Node_Modules/x/a.js"), "x").expect("js");
+
+        let mut out = ScannedFolder {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        scan_into(root, "", &mut out).expect("scan");
+        let mut files: Vec<_> = out
+            .files
+            .iter()
+            .map(|f| (f.relative_path.clone(), f.size))
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            vec![
+                ("chapters/intro.tex".to_string(), Some(5)),
+                ("main.tex".to_string(), Some(3)),
+            ]
+        );
+        assert_eq!(out.folders, vec!["chapters".to_string()]);
+        assert!(out.files.iter().all(|f| f.mtime.is_some()));
+    }
+
     use super::*;
     use std::path::PathBuf;
 

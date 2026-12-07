@@ -1,12 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  readDir,
-  readTextFile,
-  rename,
-  stat,
-  writeTextFile,
-} from "@tauri-apps/plugin-fs";
+import { fakeScan } from "../mocks/tauri";
+import { readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 import {
   useDocumentStore,
   getCurrentPdfBytes,
@@ -106,45 +101,37 @@ describe("useDocumentStore", () => {
         resolveAuthorization = resolve;
       });
 
-      vi.mocked(invoke).mockReturnValue(
-        authorizationPromise as ReturnType<typeof invoke>,
+      await fakeScan(["main.tex"], (cmd) =>
+        cmd === "allow_project_directory" ? authorizationPromise : undefined,
       );
-      vi.mocked(readDir).mockResolvedValue([
-        { name: "main.tex", isDirectory: false },
-      ] as any);
       vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
 
       const openProjectPromise = useDocumentStore
         .getState()
         .openProject(projectPath);
+      const scanned = () =>
+        vi
+          .mocked(invoke)
+          .mock.calls.some(([cmd]) => cmd === "scan_project_folder");
 
       expect(invoke).toHaveBeenCalledWith("allow_project_directory", {
         rootPath: projectPath,
       });
-      expect(readDir).not.toHaveBeenCalled();
+      expect(scanned()).toBe(false);
 
       resolveAuthorization();
       await openProjectPromise;
 
-      expect(readDir).toHaveBeenCalled();
+      expect(scanned()).toBe(true);
     });
 
     it("skips Python cache directories and bytecode files during open", async () => {
-      vi.mocked(invoke).mockResolvedValue(undefined as never);
-      vi.mocked(readDir).mockImplementation(async (dir: string | URL) => {
-        const dirPath = String(dir);
-        if (dirPath === "/project") {
-          return [
-            { name: "__pycache__", isDirectory: true },
-            { name: "main.tex", isDirectory: false },
-            { name: "tool.py", isDirectory: false },
-            { name: "compiled.pyc", isDirectory: false },
-          ] as any;
-        }
-
-        throw new Error(`Unexpected readDir path: ${dirPath}`);
-      });
-      vi.mocked(stat).mockResolvedValue({ size: 32 } as any);
+      // The folder itself (__pycache__) is left out by the Rust side.
+      await fakeScan([
+        "main.tex",
+        { path: "tool.py", size: 32 },
+        "compiled.pyc",
+      ]);
       vi.mocked(readTextFile).mockImplementation(async (path: string | URL) => {
         const filePath = String(path);
         if (filePath === "/project/main.tex") {
@@ -158,10 +145,6 @@ describe("useDocumentStore", () => {
 
       await useDocumentStore.getState().openProject("/project");
 
-      expect(readDir).toHaveBeenCalledWith("/project");
-      expect(readDir).not.toHaveBeenCalledWith("/project/__pycache__");
-      expect(stat).toHaveBeenCalledTimes(1);
-      expect(stat).toHaveBeenCalledWith("/project/tool.py");
       expect(readTextFile).toHaveBeenCalledTimes(2);
       expect(readTextFile).not.toHaveBeenCalledWith("/project/compiled.pyc");
       expect(
@@ -172,10 +155,7 @@ describe("useDocumentStore", () => {
 
   describe("renameProject", () => {
     it("renames the project folder and reopens the new path", async () => {
-      vi.mocked(invoke).mockResolvedValue(undefined as never);
-      vi.mocked(readDir).mockResolvedValue([
-        { name: "main.tex", isDirectory: false },
-      ] as any);
+      await fakeScan(["main.tex"]);
       vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
       useProjectStore.setState({
         recentProjects: [{ path: "/work/old", name: "old", lastOpened: 1 }],
@@ -210,11 +190,8 @@ describe("useDocumentStore", () => {
     });
 
     it("saves dirty files before renaming the project folder", async () => {
-      vi.mocked(invoke).mockResolvedValue(undefined as never);
+      await fakeScan(["main.tex"]);
       vi.mocked(writeTextFile).mockResolvedValue(undefined);
-      vi.mocked(readDir).mockResolvedValue([
-        { name: "main.tex", isDirectory: false },
-      ] as any);
       vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
       useDocumentStore.setState({
         projectRoot: "/work/old",
@@ -236,10 +213,7 @@ describe("useDocumentStore", () => {
 
   describe("moveProject", () => {
     it("moves the folder to the chosen place and reopens it there", async () => {
-      vi.mocked(invoke).mockResolvedValue(undefined as never);
-      vi.mocked(readDir).mockResolvedValue([
-        { name: "main.tex", isDirectory: false },
-      ] as any);
+      await fakeScan(["main.tex"]);
       vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
       useProjectStore.setState({
         recentProjects: [
@@ -707,8 +681,7 @@ describe("useDocumentStore", () => {
       useDocumentStore.setState({
         files: [makeFile({ content: "Unsaved words", isDirty: true })],
       });
-      vi.mocked(invoke).mockResolvedValue(undefined as never);
-      vi.mocked(readDir).mockResolvedValue([] as never);
+      await fakeScan([]);
       await useDocumentStore.getState().openProject("/other");
       expect(writeTextFile).toHaveBeenCalledWith(
         "/project/main.tex",

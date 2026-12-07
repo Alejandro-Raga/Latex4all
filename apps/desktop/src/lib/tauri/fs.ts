@@ -3,7 +3,6 @@ import { writeTextSafely } from "@/lib/safe-write";
 import {
   readTextFile,
   writeTextFile,
-  readDir,
   exists,
   mkdir,
   readFile,
@@ -32,6 +31,21 @@ export interface FsProjectFile {
   absolutePath: string;
   type: ProjectFileType;
   fileSize: number;
+  /** On disk, as the scan found it (any type): size in bytes and when it
+   * last changed (ms), for telling a changed file from the same one. */
+  diskSize?: number;
+  mtime?: number;
+}
+
+/** A project folder as the Rust side lists it (projects.rs). */
+interface RawScan {
+  files: {
+    relativePath: string;
+    absolutePath: string;
+    size: number | null;
+    mtime: number | null;
+  }[];
+  folders: string[];
 }
 
 /** Files larger than this (1 MB) are not auto-loaded into memory during project open. */
@@ -151,56 +165,37 @@ async function settleCutShortSave(path: string) {
 }
 
 export async function scanProjectFolder(rootPath: string): Promise<ScanResult> {
+  // One call for the whole folder, sizes and dates included (one a file
+  // made a sync round thousands of calls); which files count is decided
+  // here, as before.
+  const raw = await invoke<RawScan>("scan_project_folder", { root: rootPath });
   const files: FsProjectFile[] = [];
-  const folders: string[] = [];
-
-  async function walk(dir: string, prefix: string) {
-    const entries = await readDir(dir);
-    for (const entry of entries) {
-      const entryPath = await join(dir, entry.name);
-      const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
-
-      if (entry.isDirectory) {
-        // Skip hidden directories and common non-project dirs
-        if (shouldSkipProjectDirectory(entry.name)) {
-          continue;
-        }
-        folders.push(relativePath);
-        await walk(entryPath, relativePath);
-      } else {
-        if (SAVE_UNDER_WAY.test(entry.name)) {
-          await settleCutShortSave(entryPath);
-          continue;
-        }
-        const type = getProjectFileType(entry.name);
-        if (type) {
-          // Sized: images and others for the large-file threshold, PDFs so
-          // a shared project can tell a changed one from the same one (with
-          // no size every PDF looked changed, and was sent again and again).
-          // tex/bib/style are loaded, and measured by their content.
-          let fileSize = 0;
-          if (type === "image" || type === "other" || type === "pdf") {
-            try {
-              const info = await stat(entryPath);
-              fileSize = info.size;
-            } catch {
-              /* stat failed — treat as 0 */
-            }
-          }
-          files.push({
-            relativePath,
-            absolutePath: entryPath,
-            type,
-            fileSize,
-          });
-        }
-      }
+  for (const f of raw.files) {
+    const name = f.relativePath.slice(f.relativePath.lastIndexOf("/") + 1);
+    if (SAVE_UNDER_WAY.test(name)) {
+      await settleCutShortSave(f.absolutePath);
+      continue;
     }
+    const type = getProjectFileType(name);
+    if (!type) continue;
+    // Sized: images and others for the large-file threshold, PDFs so a
+    // shared project can tell a changed one from the same one (with no
+    // size every PDF looked changed, and was sent again and again).
+    // tex/bib/style are loaded, and measured by their content.
+    const sized = type === "image" || type === "other" || type === "pdf";
+    files.push({
+      relativePath: f.relativePath,
+      absolutePath: f.absolutePath,
+      type,
+      fileSize: sized ? (f.size ?? 0) : 0,
+      diskSize: f.size ?? undefined,
+      mtime: f.mtime ?? undefined,
+    });
   }
-
-  await walk(rootPath, "");
-  log.info(`Scanned project: ${files.length} files, ${folders.length} folders`);
-  return { files, folders };
+  log.info(
+    `Scanned project: ${files.length} files, ${raw.folders.length} folders`,
+  );
+  return { files, folders: raw.folders };
 }
 
 export async function readTexFileContent(
@@ -481,10 +476,10 @@ export async function folderState(
   for (const f of files.sort((a, b) =>
     a.relativePath < b.relativePath ? -1 : 1,
   )) {
-    const info = await stat(f.absolutePath).catch(() => null);
-    const at = info?.mtime ? new Date(info.mtime).getTime() : 0;
+    // From the scan itself: no call a file.
+    const at = f.mtime ?? 0;
     if (at > newest) newest = at;
-    parts.push(`${f.relativePath}:${info?.size ?? "?"}:${at || "?"}`);
+    parts.push(`${f.relativePath}:${f.diskSize ?? "?"}:${at || "?"}`);
   }
   let h = 0;
   const text = parts.join("\n");

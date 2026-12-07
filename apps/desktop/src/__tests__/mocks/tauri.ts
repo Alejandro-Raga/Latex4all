@@ -90,3 +90,38 @@ vi.mock("@/lib/safe-write", async () => {
       fs.writeTextFile(path, text),
   };
 });
+
+/**
+ * The folder a test opens, as the Rust side's scan (projects.rs) lists it:
+ * these files under whatever root is asked for. Other commands answer
+ * `other` (nothing by default).
+ */
+export async function fakeScan(
+  files: (string | { path: string; size?: number })[],
+  other: (cmd: string, args?: unknown) => unknown = () => undefined,
+) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const list = files.map((f) => (typeof f === "string" ? { path: f } : f));
+  vi.mocked(invoke).mockImplementation((async (
+    cmd: string,
+    args?: { root?: string },
+  ) => {
+    if (cmd !== "scan_project_folder") return other(cmd, args);
+    const root = args?.root ?? "";
+    return {
+      files: list.map((f) => ({
+        relativePath: f.path,
+        absolutePath: `${root}/${f.path}`,
+        size: f.size ?? 0,
+        mtime: 1,
+      })),
+      folders: [
+        ...new Set(
+          list
+            .filter((f) => f.path.includes("/"))
+            .map((f) => f.path.slice(0, f.path.lastIndexOf("/"))),
+        ),
+      ],
+    };
+  }) as never);
+}

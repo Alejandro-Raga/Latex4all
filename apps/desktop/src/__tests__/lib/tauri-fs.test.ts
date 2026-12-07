@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { readDir, stat } from "@tauri-apps/plugin-fs";
+import { invoke } from "@tauri-apps/api/core";
+import { fakeScan } from "../mocks/tauri";
 import {
   getProjectFileType,
   scanProjectFolder,
@@ -57,31 +58,21 @@ describe("tauri fs helpers", () => {
   });
 
   describe("scanProjectFolder", () => {
-    it("does not recurse into generated cache directories", async () => {
-      vi.mocked(readDir).mockImplementation(async (dir: string | URL) => {
-        const dirPath = String(dir);
-        if (dirPath === "/project") {
-          return [
-            { name: "__pycache__", isDirectory: true },
-            { name: "node_modules", isDirectory: true },
-            { name: "main.tex", isDirectory: false },
-            { name: "chapters", isDirectory: true },
-          ] as any;
-        }
-
-        if (dirPath === "/project/chapters") {
-          return [{ name: "intro.tex", isDirectory: false }] as any;
-        }
-
-        throw new Error(`Unexpected readDir path: ${dirPath}`);
-      });
+    it("lists the folder in one call, deciding here which files count", async () => {
+      await fakeScan([
+        "main.tex",
+        "chapters/intro.tex",
+        "main.aux",
+        "main.tex.ab12cd.saving",
+      ]);
 
       const result = await scanProjectFolder("/project");
 
-      expect(readDir).toHaveBeenCalledWith("/project");
-      expect(readDir).toHaveBeenCalledWith("/project/chapters");
-      expect(readDir).not.toHaveBeenCalledWith("/project/__pycache__");
-      expect(readDir).not.toHaveBeenCalledWith("/project/node_modules");
+      expect(
+        vi
+          .mocked(invoke)
+          .mock.calls.filter(([cmd]) => cmd === "scan_project_folder"),
+      ).toHaveLength(1);
       expect(result.folders).toEqual(["chapters"]);
       expect(result.files.map((file) => file.relativePath)).toEqual([
         "main.tex",
@@ -90,11 +81,10 @@ describe("tauri fs helpers", () => {
     });
 
     it("keeps arbitrary file formats visible as other files", async () => {
-      vi.mocked(readDir).mockResolvedValue([
-        { name: "worker.py", isDirectory: false },
-        { name: "notes.txt", isDirectory: false },
-      ] as any);
-      vi.mocked(stat).mockResolvedValue({ size: 128 } as any);
+      await fakeScan([
+        { path: "worker.py", size: 128 },
+        { path: "notes.txt", size: 128 },
+      ]);
 
       const result = await scanProjectFolder("/project");
 
@@ -102,15 +92,12 @@ describe("tauri fs helpers", () => {
         "worker.py",
         "notes.txt",
       ]);
-      expect(stat).toHaveBeenCalledTimes(2);
       expect(result.files.every((file) => file.type === "other")).toBe(true);
+      expect(result.files.every((file) => file.fileSize === 128)).toBe(true);
     });
 
     it("knows a PDF's size, so a shared one isn't taken as changed", async () => {
-      vi.mocked(readDir).mockResolvedValue([
-        { name: "paper.pdf", isDirectory: false },
-      ] as any);
-      vi.mocked(stat).mockResolvedValue({ size: 1935820 } as any);
+      await fakeScan([{ path: "paper.pdf", size: 1935820 }]);
 
       const result = await scanProjectFolder("/project");
 

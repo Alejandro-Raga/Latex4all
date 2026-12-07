@@ -827,6 +827,7 @@ pub fn run() {
             open_devtools,
             allow_project_directory,
             move_project,
+            projects::scan_project_folder,
             duplicate_project,
             trash_project,
             trash_file,
