@@ -16,6 +16,7 @@ import {
 } from "@tauri-apps/plugin-fs";
 import { useSettingsStore } from "@/stores/settings-store";
 import { downloadAttachmentFile } from "./zotero-api";
+import { IS_IPAD } from "./platform";
 
 async function cacheDir() {
   const dir = await join(await appDataDir(), "zotero", "pdfs");
@@ -47,7 +48,8 @@ export async function zoteroPdfBytes(
   userID: string,
   attachment: { key: string; md5?: string | null },
 ): Promise<Uint8Array> {
-  const keep = useSettingsStore.getState().keepZoteroPdfs;
+  // Always on the iPad: a paper downloaded every time it opened.
+  const keep = useSettingsStore.getState().keepZoteroPdfs || IS_IPAD;
   if (keep) {
     try {
       const path = await cached(attachment.key, attachment.md5);
@@ -75,11 +77,38 @@ export async function zoteroPdfBytes(
         await join(dir, fileName(attachment.key, attachment.md5)),
         bytes,
       );
+      if (IS_IPAD) await keepWithin(IPAD_CACHE_BYTES);
     } catch {
       // Not cached this time; it still opens.
     }
   }
   return bytes;
+}
+
+/** How much the iPad keeps: the papers opened longest ago go first. */
+const IPAD_CACHE_BYTES = 1_500_000_000;
+
+async function keepWithin(limit: number) {
+  const dir = await cacheDir();
+  const files: { path: string; size: number; at: number }[] = [];
+  for (const e of await readDir(dir)) {
+    if (!e.name.endsWith(".pdf")) continue;
+    const path = await join(dir, e.name);
+    const info = await stat(path).catch(() => null);
+    if (!info) continue;
+    const at = info.atime ?? info.mtime;
+    files.push({
+      path,
+      size: info.size,
+      at: at ? new Date(at).getTime() : 0,
+    });
+  }
+  let total = files.reduce((n, f) => n + f.size, 0);
+  for (const f of files.sort((a, b) => a.at - b.at)) {
+    if (total <= limit) break;
+    await remove(f.path).catch(() => {});
+    total -= f.size;
+  }
 }
 
 /** How many PDFs are kept, and how much space they take. */

@@ -303,3 +303,203 @@ export function selectionLineRects(range: Range): DOMRect[] {
     .map(([x1, y1, x2, y2]) => new DOMRect(x1, y1, x2 - x1, y2 - y1))
     .sort((a, b) => a.top - b.top || a.left - b.left);
 }
+
+/** A place in the text, as the touch selection works with it. */
+export interface TextPos {
+  node: Text;
+  offset: number;
+  /** Which page (in document order) and which line on it. */
+  page: number;
+  line: number;
+}
+
+interface LineGeo {
+  node: Text;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  /** Each letter's left and right edge, in page points. */
+  edges: [number, number][];
+}
+
+interface PageGeo {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  /** Screen pixels a page point. */
+  scale: number;
+  el: Element;
+  lines: LineGeo[] | null;
+}
+
+/** A line's letters' edges from its own attributes: no layout asked for. */
+function lineGeo(el: SVGTextElement): LineGeo | null {
+  const node = lineText(el);
+  if (!node || !node.length) return null;
+  const top = Number(el.dataset.top);
+  const height = Number(el.dataset.height);
+  if (!Number.isFinite(top) || !Number.isFinite(height)) return null;
+  let edges: [number, number][] = [];
+  const printed = el.dataset.chars;
+  if (printed) {
+    edges = printed.split(",").map((pair) => {
+      const [a, b] = pair.split(" ").map(Number);
+      return [a, b] as [number, number];
+    });
+  } else {
+    const left = Number(el.getAttribute("x"));
+    const width = Number(el.getAttribute("textLength"));
+    if (!Number.isFinite(left) || !Number.isFinite(width) || width <= 0)
+      return null;
+    const step = width / node.length;
+    edges = Array.from(
+      { length: node.length },
+      (_, i) => [left + i * step, left + (i + 1) * step] as [number, number],
+    );
+  }
+  if (!edges.length) return null;
+  return {
+    node,
+    top,
+    bottom: top + height,
+    left: edges[0][0],
+    right: edges[edges.length - 1][1],
+    edges,
+  };
+}
+
+/**
+ * Selecting by touch, fast: every page's box is measured once and each
+ * line's letters are read from the numbers the text layer keeps (where
+ * mupdf says each letter is printed), so finding the letter under a finger
+ * and drawing the selection are arithmetic, not layout. The page's own
+ * selection is set once, at the end.
+ */
+export function textSelector(container: HTMLElement) {
+  const pages: PageGeo[] = [
+    ...container.querySelectorAll(".mupdf-page"),
+  ].flatMap((el) => {
+    const svg = el.querySelector<SVGSVGElement>(".mupdf-text-layer");
+    const r = el.getBoundingClientRect();
+    const width = svg?.viewBox.baseVal.width || 0;
+    if (!svg || !width) return [];
+    return [
+      {
+        el,
+        top: r.top + container.scrollTop,
+        bottom: r.bottom + container.scrollTop,
+        left: r.left,
+        right: r.right,
+        scale: svg.getBoundingClientRect().width / width,
+        lines: null,
+      },
+    ];
+  });
+  const linesOf = (p: PageGeo) => {
+    p.lines ??= [...p.el.querySelectorAll<SVGTextElement>(LINES)].flatMap(
+      (el) => {
+        const g = lineGeo(el);
+        return g ? [g] : [];
+      },
+    );
+    return p.lines;
+  };
+
+  /** The place nearest a point on screen. */
+  const at = (x: number, clientY: number): TextPos | null => {
+    const y = clientY + container.scrollTop;
+    let page = -1;
+    let bestDist = Infinity;
+    pages.forEach((p, i) => {
+      if (bestDist === 0) return;
+      const d = y < p.top ? p.top - y : y > p.bottom ? y - p.bottom : 0;
+      if (d < bestDist) {
+        bestDist = d;
+        page = i;
+      }
+    });
+    if (page < 0) return null;
+    const p = pages[page];
+    const px = (x - p.left) / p.scale;
+    const py = (y - p.top) / p.scale;
+    const lines = linesOf(p);
+    let line = -1;
+    let bestScore = Infinity;
+    lines.forEach((l, i) => {
+      const dy = py < l.top ? l.top - py : py > l.bottom ? py - l.bottom : 0;
+      const dx = px < l.left ? l.left - px : px > l.right ? px - l.right : 0;
+      const score = dy * 1000 + dx;
+      if (score < bestScore) {
+        bestScore = score;
+        line = i;
+      }
+    });
+    if (line < 0) return null;
+    const l = lines[line];
+    let offset = l.edges.length;
+    for (let i = 0; i < l.edges.length; i++) {
+      const [a, b] = l.edges[i];
+      if (px < b) {
+        offset = px < (a + b) / 2 ? i : i + 1;
+        break;
+      }
+    }
+    return {
+      node: l.node,
+      offset: Math.min(offset, l.node.length),
+      page,
+      line,
+    };
+  };
+
+  /** The place of a text node and offset (the page's selection's ends). */
+  const locate = (node: Node, offset: number): TextPos | null => {
+    for (let page = 0; page < pages.length; page++) {
+      if (!pages[page].el.contains(node)) continue;
+      const line = linesOf(pages[page]).findIndex((l) => l.node === node);
+      if (line >= 0) return { node: node as Text, offset, page, line };
+    }
+    return null;
+  };
+
+  const before = (a: TextPos, b: TextPos) =>
+    a.page !== b.page
+      ? a.page < b.page
+      : a.line !== b.line
+        ? a.line < b.line
+        : a.offset <= b.offset;
+
+  /** The selection between two places, one box a line, on screen. */
+  const boxes = (a: TextPos, b: TextPos): DOMRect[] => {
+    const [from, to] = before(a, b) ? [a, b] : [b, a];
+    const out: DOMRect[] = [];
+    for (let page = from.page; page <= to.page; page++) {
+      const p = pages[page];
+      const lines = linesOf(p);
+      const first = page === from.page ? from.line : 0;
+      const last = page === to.page ? to.line : lines.length - 1;
+      for (let i = first; i <= last; i++) {
+        const l = lines[i];
+        const start = page === from.page && i === from.line ? from.offset : 0;
+        const end =
+          page === to.page && i === to.line ? to.offset : l.edges.length;
+        if (end <= start || !l.node.data.slice(start, end).trim()) continue;
+        const x1 = l.edges[start][0];
+        const x2 = l.edges[end - 1][1];
+        out.push(
+          new DOMRect(
+            p.left + x1 * p.scale,
+            p.top - container.scrollTop + l.top * p.scale,
+            (x2 - x1) * p.scale,
+            (l.bottom - l.top) * p.scale,
+          ),
+        );
+      }
+    }
+    return out;
+  };
+
+  return { at, locate, boxes, before };
+}

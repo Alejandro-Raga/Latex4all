@@ -241,6 +241,36 @@ export function InkPalette({
               />
             </button>
           ))}
+          {/* Any color: the system's own picker. */}
+          <label
+            title="Another color"
+            className="relative flex size-11 cursor-pointer items-center justify-center"
+          >
+            <span
+              className={cn(
+                "size-7 rounded-full ring-offset-2 ring-offset-popover",
+                !PENS[pen].colors.includes(choice.color[pen]) &&
+                  "ring-2 ring-ring",
+              )}
+              style={{
+                background: PENS[pen].colors.includes(choice.color[pen])
+                  ? "conic-gradient(#e03e3e, #ffd400, #2f9e44, #2ea8e5, #7c4dff, #e03e3e)"
+                  : choice.color[pen],
+              }}
+            />
+            <input
+              type="color"
+              aria-label="Another color"
+              value={choice.color[pen]}
+              onChange={(e) =>
+                onChange({
+                  ...choice,
+                  color: { ...choice.color, [pen]: e.target.value },
+                })
+              }
+              className="absolute inset-0 cursor-pointer opacity-0"
+            />
+          </label>
           <span className="mx-1 h-7 w-px bg-border" />
           {([0, 1, 2] as const).map((i) => (
             <button

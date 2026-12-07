@@ -40,6 +40,8 @@ import { pdfSelectionText } from "@/lib/mupdf/selection-text";
 import {
   caretFinder,
   caretNear,
+  type TextPos,
+  textSelector,
   selectionLineRects,
 } from "@/lib/mupdf/text-layer-selection";
 
@@ -430,7 +432,10 @@ export function PdfViewer({
   // A selection handle being dragged (iPad): the end of the selection that
   // stays where it is.
   const handleFixedRef = useRef<{ node: Node; offset: number } | null>(null);
-  const handleFinderRef = useRef<ReturnType<typeof caretFinder> | null>(null);
+  const handleSelectorRef = useRef<ReturnType<typeof textSelector> | null>(
+    null,
+  );
+  const handleFocusRef = useRef<TextPos | null>(null);
   const handleFrameRef = useRef(0);
   /** A selection handle dragged to a point (iPad): that end follows it;
    * let go, the selection is reported as a mouse selection is. */
@@ -447,12 +452,28 @@ export function PdfViewer({
             : { node: r.startContainer, offset: r.startOffset };
       }
       const fixed = handleFixedRef.current;
-      handleFinderRef.current ??= caretFinder(container);
-      const find = handleFinderRef.current;
+      handleSelectorRef.current ??= textSelector(container);
+      const selector = handleSelectorRef.current;
+      const fixedPos = selector.locate(fixed.node, fixed.offset);
+      // Drawn from the two ends while dragging; the page's own selection
+      // set when the handle is let go.
       const move = () => {
         handleFrameRef.current = 0;
-        const at = find(x, y);
-        if (at) {
+        const at = selector.at(x, y);
+        if (!at) return;
+        handleFocusRef.current = at;
+        const root = rootRef.current?.getBoundingClientRect();
+        if (fixedPos && root && !done) {
+          setSelectionBoxes(
+            selector.boxes(fixedPos, at).map((r) => ({
+              left: r.left - root.left,
+              top: r.top - root.top,
+              width: r.width,
+              height: r.height,
+            })),
+          );
+        }
+        if (done || !fixedPos) {
           sel.setBaseAndExtent(fixed.node, fixed.offset, at.node, at.offset);
         }
       };
@@ -463,7 +484,8 @@ export function PdfViewer({
       }
       move();
       handleFixedRef.current = null;
-      handleFinderRef.current = null;
+      handleSelectorRef.current = null;
+      handleFocusRef.current = null;
       container.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     },
     [],
@@ -1530,7 +1552,8 @@ export function PdfViewer({
             : 0;
       if (step) {
         container.scrollTop += Math.max(-40, Math.min(40, step));
-        extend();
+        if (touchSel) touchExtend();
+        else extend();
       }
     };
     const onUp = (e: MouseEvent) => {
@@ -1587,18 +1610,50 @@ export function PdfViewer({
     const touchOf = (e: TouchEvent) => e.touches[0] ?? e.changedTouches[0];
     const isPen = (t: Touch) =>
       (t as Touch & { touchType?: string }).touchType === "stylus";
+    // Selecting by touch (textSelector): the two ends kept here and the
+    // selection drawn from them while the finger moves; the page's own
+    // selection is set once, when it's lifted (setting it at every move
+    // made the system redraw the whole text layer each time).
+    let touchSel: ReturnType<typeof textSelector> | null = null;
+    let anchorPos: TextPos | null = null;
+    let focusPos: TextPos | null = null;
+    const showTouchSelection = () => {
+      const root = rootRef.current?.getBoundingClientRect();
+      if (!touchSel || !anchorPos || !focusPos || !root) return;
+      setSelectionBoxes(
+        touchSel.boxes(anchorPos, focusPos).map((r) => ({
+          left: r.left - root.left,
+          top: r.top - root.top,
+          width: r.width,
+          height: r.height,
+        })),
+      );
+    };
+    const touchExtend = () => {
+      if (!touchSel) return;
+      const at = touchSel.at(lastPoint.x, lastPoint.y);
+      if (!at) return;
+      focusPos = at;
+      showTouchSelection();
+    };
     const begin = (x: number, y: number, word: boolean) => {
-      const at = caretNear(container, x, y);
-      if (!at) return false;
-      const sel = window.getSelection();
-      if (word) {
-        const [from, to] = wordAround(at.node.textContent ?? "", at.offset);
-        anchor = { node: at.node, offset: from };
-        sel?.setBaseAndExtent(at.node, from, at.node, to);
-      } else {
-        anchor = at;
-        sel?.collapse(at.node, at.offset);
+      touchSel = textSelector(container);
+      const at = touchSel.at(x, y);
+      if (!at) {
+        touchSel = null;
+        return false;
       }
+      window.getSelection()?.removeAllRanges();
+      if (word) {
+        const [from, to] = wordAround(at.node.data, at.offset);
+        anchorPos = { ...at, offset: from };
+        focusPos = { ...at, offset: to };
+      } else {
+        anchorPos = at;
+        focusPos = at;
+      }
+      anchor = { node: at.node, offset: anchorPos.offset };
+      showTouchSelection();
       lastPoint = { x, y };
       downAt = lastPoint;
       // A word held is a selection already, not a tap.
@@ -1740,7 +1795,12 @@ export function PdfViewer({
         draggedRef.current = true;
       }
       lastPoint = { x: t.clientX, y: t.clientY };
-      extendSoon();
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          touchExtend();
+        });
+      }
     };
     const onTouchEnd = () => {
       cancelHold();
@@ -1749,7 +1809,23 @@ export function PdfViewer({
         return;
       }
       if (!anchor) return;
-      extendNow();
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      touchExtend();
+      // Now the page's own selection, once, for the highlight prompt.
+      if (anchorPos && focusPos) {
+        window
+          .getSelection()
+          ?.setBaseAndExtent(
+            anchorPos.node,
+            anchorPos.offset,
+            focusPos.node,
+            focusPos.offset,
+          );
+      }
+      touchSel = null;
+      anchorPos = null;
+      focusPos = null;
       finder = null;
       anchor = null;
       if (scrollTimer !== null) window.clearInterval(scrollTimer);

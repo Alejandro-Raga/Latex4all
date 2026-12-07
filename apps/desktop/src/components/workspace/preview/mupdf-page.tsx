@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, memo } from "react";
+import { IS_IPAD } from "@/lib/platform";
 import { mergeLineRects } from "@/lib/pdf-line-rects";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { toast } from "sonner";
@@ -12,7 +13,12 @@ import type { PdfMark } from "@/lib/annotations/pdf-placement";
 const toldNoText = new Set<number>();
 
 const log = createLogger("mupdf-page");
-const RENDER_SCALE_DEBOUNCE_MS = 260;
+// On the iPad a pinch ends once (pdf-viewer): drawn sharp at once.
+const RENDER_SCALE_DEBOUNCE_MS = IS_IPAD ? 0 : 260;
+/** The most pixels a page is drawn with on the iPad: past it the system
+ * runs out of room for pages (they go blank or blurry and are drawn again),
+ * so a page zoomed far in is drawn a little less sharp instead. */
+const IPAD_MAX_PAGE_PIXELS = 10_000_000;
 
 interface MupdfPageProps {
   docId: number;
@@ -84,7 +90,13 @@ export const MupdfPage = memo(function MupdfPage({
 
     const gen = ++renderGenRef.current;
     const client = getMupdfClient();
-    const dpr = window.devicePixelRatio || 1;
+    let dpr = window.devicePixelRatio || 1;
+    if (IS_IPAD) {
+      const pixels = pageWidth * pageHeight * (renderScale * dpr) ** 2;
+      if (pixels > IPAD_MAX_PAGE_PIXELS) {
+        dpr *= Math.sqrt(IPAD_MAX_PAGE_PIXELS / pixels);
+      }
+    }
     const dpi = renderScale * 72 * dpr;
 
     client
@@ -108,7 +120,22 @@ export const MupdfPage = memo(function MupdfPage({
         if (gen !== renderGenRef.current) return;
         log.error(`Render error page ${pageIndex}`, { error: String(err) });
       });
-  }, [docId, pageIndex, renderScale, isVisible]);
+  }, [docId, pageIndex, renderScale, isVisible, pageWidth, pageHeight]);
+
+  // On the iPad, a page a moment out of view gives its picture back (drawn
+  // again when it returns): kept, they filled the room the system allows
+  // for pictures, and pages went blank.
+  useEffect(() => {
+    if (!IS_IPAD || isVisible) return;
+    const timer = window.setTimeout(() => {
+      const canvas = canvasRef.current;
+      if (!canvas || canvas.width === 0) return;
+      renderGenRef.current++;
+      canvas.width = 0;
+      canvas.height = 0;
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [isVisible]);
 
   // Render the canvas immediately on load, then at debounced high-quality zoom.
   useEffect(() => {

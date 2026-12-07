@@ -612,7 +612,7 @@ export function VaultGraph({
       moved: boolean;
     } | null = null;
 
-    const local = (e: PointerEvent | WheelEvent): Point => {
+    const local = (e: { clientX: number; clientY: number }): Point => {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
@@ -700,6 +700,26 @@ export function VaultGraph({
     canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("pointerleave", leave);
     canvas.addEventListener("wheel", wheel, { passive: false });
+    // A two-finger pinch (iPad): zooms about the point between the fingers.
+    let pinched = 1;
+    const pinchStart = (e: Event) => {
+      e.preventDefault();
+      pinched = 1;
+    };
+    const pinch = (e: Event) => {
+      e.preventDefault();
+      const g = e as Event & {
+        scale: number;
+        clientX: number;
+        clientY: number;
+      };
+      const factor = g.scale / pinched;
+      pinched = g.scale;
+      viewRef.current = zoomAt(viewRef.current, local(g), factor);
+      redraw();
+    };
+    canvas.addEventListener("gesturestart", pinchStart, { passive: false });
+    canvas.addEventListener("gesturechange", pinch, { passive: false });
     canvas.addEventListener("dblclick", fit);
     const menu = (e: MouseEvent) => {
       const rect = canvas.getBoundingClientRect();
@@ -718,6 +738,8 @@ export function VaultGraph({
       canvas.removeEventListener("pointercancel", up);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("wheel", wheel);
+      canvas.removeEventListener("gesturestart", pinchStart);
+      canvas.removeEventListener("gesturechange", pinch);
       canvas.removeEventListener("dblclick", fit);
     };
   }, [fit, redraw]);

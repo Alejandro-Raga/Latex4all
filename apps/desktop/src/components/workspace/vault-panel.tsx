@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePinchZoom } from "@/hooks/use-pinch-zoom";
 import {
   enterLibraryVault,
   enterProjectVault,
@@ -2352,8 +2353,15 @@ function NoteMarkdown({
   const shown = useMemo(() => withoutBlockIds(markdown), [markdown]);
   const index = useVaultStore((s) => s.index);
   const quotedIn = useMemo(() => notesByHighlight(index), [index]);
+  // A pinch makes the note's text larger or smaller (iPad), remembered.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const zoom = usePinchZoom(bodyRef, "vault-note-zoom");
   return (
-    <div className={MARKDOWN_CLASSES}>
+    <div
+      ref={bodyRef}
+      className={MARKDOWN_CLASSES}
+      style={zoom !== 1 ? { zoom } : undefined}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[attachComments]}
