@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { inkBox } from "@/lib/zotero-api";
 import { inkPathData } from "@/components/workspace/preview/mupdf-page";
-import { erase, touches } from "@/components/workspace/preview/ink-tools";
+import {
+  erase,
+  erasePart,
+  touches,
+} from "@/components/workspace/preview/ink-tools";
 import { inkPosition } from "@/lib/zotero-api";
 
 describe("drawings (ink) on a page", () => {
@@ -72,5 +76,31 @@ describe("a drawing's place, as Zotero keeps it", () => {
         }),
       ).latex4all,
     ).toEqual({ tool: "fountain", pressures: [[0.5, 1.23]] });
+  });
+});
+
+describe("the eraser that takes only what it passes over", () => {
+  it("cuts a line in two where it crosses it, pressures in step", () => {
+    const line = {
+      paths: [[0, 0, 10, 0, 20, 0, 30, 0, 40, 0]],
+      pressures: [[0.1, 0.2, 0.3, 0.4, 0.5]],
+      width: 2,
+    };
+    expect(erasePart(line, 20, 0, 2)).toEqual({
+      paths: [
+        [0, 0, 10, 0],
+        [30, 0, 40, 0],
+      ],
+      pressures: [
+        [0.1, 0.2],
+        [0.4, 0.5],
+      ],
+    });
+  });
+  it("leaves out pieces too short to draw, and touches nothing far away", () => {
+    const line = { paths: [[0, 0, 10, 0, 20, 0]], width: 2 };
+    expect(erasePart(line, 0, 0, 2)?.paths).toEqual([[10, 0, 20, 0]]);
+    expect(erasePart(line, 10, 0, 2)?.paths).toEqual([]);
+    expect(erasePart(line, 10, 50, 2)).toBeNull();
   });
 });

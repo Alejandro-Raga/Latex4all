@@ -1724,12 +1724,13 @@ export function PdfViewer({
       const px = ((x - box.left) / box.width) * size.width;
       const py = size.height - ((y - box.top) / box.height) * size.height;
       if (ink.erasing) {
-        // About a fingertip's width on screen, whatever the zoom.
+        // The eraser's width on screen (its size), whatever the zoom.
         onEraseRef.current?.({
           pageIndex: ink.pageIndex,
           x: px,
           y: py,
-          radius: (12 * size.width) / box.width,
+          radius:
+            (((drawingRef.current?.width ?? 24) / 2) * size.width) / box.width,
         });
         return;
       }

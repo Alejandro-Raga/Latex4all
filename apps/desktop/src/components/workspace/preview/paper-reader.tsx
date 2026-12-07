@@ -91,6 +91,7 @@ import { FullWindowButton } from "./full-window-button";
 import {
   drawingFor,
   erase,
+  erasePart,
   type InkDraft,
   InkPalette,
   inkAnnotation,
@@ -756,9 +757,11 @@ export function PaperReader({
   const erased = useRef(new Set<string>());
   const onErase = useCallback(
     (at: { pageIndex: number; x: number; y: number; radius: number }) => {
+      // Whole lines, or only the part passed over (the palette says).
+      const rub = choiceRef.current.eraser.mode === "part" ? erasePart : erase;
       const d = draftRef.current;
       if (d && d.pageIndex === at.pageIndex) {
-        const left = erase(d, at.x, at.y, at.radius);
+        const left = rub(d, at.x, at.y, at.radius);
         if (left) {
           const next = left.paths.length
             ? { ...d, paths: left.paths, pressures: left.pressures ?? [] }
@@ -770,7 +773,7 @@ export function PaperReader({
       for (const a of annotationsRef.current) {
         if (a.type !== "ink" || a.pageIndex !== at.pageIndex || !a.key)
           continue;
-        const left = erase(a, at.x, at.y, at.radius);
+        const left = rub(a, at.x, at.y, at.radius);
         if (!left) continue;
         erased.current.add(a.key);
         change(
@@ -862,6 +865,24 @@ export function PaperReader({
   }, [local, change]);
   const onEraseEndRef = useRef(onEraseEnd);
   onEraseEndRef.current = onEraseEnd;
+  // The Apple Pencil's double-tap (main.mm passes it on): the eraser and
+  // back to the pen, as Settings › Apple Pencil asks.
+  useEffect(() => {
+    if (!drawingOn) return;
+    const onTap = (e: Event) => {
+      const action = (e as CustomEvent<{ action: string }>).detail?.action;
+      if (action !== "eraser" && action !== "previous") return;
+      const c = choiceRef.current;
+      commitInk();
+      setChoice(
+        c.tool === "eraser"
+          ? { ...c, tool: c.lastPen }
+          : { ...c, tool: "eraser", lastPen: c.tool },
+      );
+    };
+    window.addEventListener("pencil-double-tap", onTap);
+    return () => window.removeEventListener("pencil-double-tap", onTap);
+  }, [drawingOn, commitInk, setChoice]);
   // Leaving (or the app going away): what's drawn is saved now.
   useEffect(() => {
     const off = onFlush(commitInk);

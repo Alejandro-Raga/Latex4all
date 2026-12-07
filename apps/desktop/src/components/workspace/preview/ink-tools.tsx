@@ -47,7 +47,18 @@ export interface InkChoice {
   tool: DrawTool;
   color: Record<InkTool, string>;
   size: Record<InkTool, 0 | 1 | 2>;
+  /** The eraser: whole lines it touches, or only the part it passes over;
+   *  and how wide it is. */
+  eraser: { mode: EraserMode; size: 0 | 1 | 2 };
+  /** The pen in hand before the eraser (the Pencil's double-tap goes back
+   *  to it). */
+  lastPen: InkTool;
 }
+
+export type EraserMode = "line" | "part";
+
+/** The eraser's width on screen, fine to wide (pixels across). */
+export const ERASER_SIZES = [14, 26, 44] as const;
 
 const CHOICE_KEY = "reader-ink-choice";
 const FIRST: InkChoice = {
@@ -58,6 +69,8 @@ const FIRST: InkChoice = {
     highlighter: PENS.highlighter.colors[0],
   },
   size: { pen: 1, fountain: 1, highlighter: 1 },
+  eraser: { mode: "line", size: 1 },
+  lastPen: "pen",
 };
 
 /** The pen chosen, kept from one reading to the next. */
@@ -65,7 +78,9 @@ export function useInkChoice(): [InkChoice, (next: InkChoice) => void] {
   const [choice, setChoice] = useState<InkChoice>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? "null");
-      return saved?.tool ? { ...FIRST, ...saved } : FIRST;
+      return saved?.tool
+        ? { ...FIRST, ...saved, eraser: { ...FIRST.eraser, ...saved.eraser } }
+        : FIRST;
     } catch {
       return FIRST;
     }
@@ -86,7 +101,12 @@ export function useInkChoice(): [InkChoice, (next: InkChoice) => void] {
 /** What the viewer draws with for a choice. */
 export function drawingFor(choice: InkChoice) {
   if (choice.tool === "eraser") {
-    return { tool: "eraser" as const, color: "#000000", width: 1 };
+    // Its width on screen, whatever the zoom.
+    return {
+      tool: "eraser" as const,
+      color: "#000000",
+      width: ERASER_SIZES[choice.eraser.size],
+    };
   }
   const tool = choice.tool;
   return {
@@ -157,6 +177,48 @@ export function touches(
 }
 
 /**
+ * A drawing with only what the eraser passed over taken out: a line it
+ * crosses is cut there into the pieces either side (the points within its
+ * reach go). Null if it touched nothing.
+ */
+export function erasePart(
+  a: { paths?: number[][]; pressures?: number[][]; width?: number },
+  x: number,
+  y: number,
+  radius: number,
+): { paths: number[][]; pressures?: number[][] } | null {
+  const reach = radius + (a.width ?? 2) / 2;
+  let touched = false;
+  const paths: number[][] = [];
+  const pressures: number[][] = [];
+  (a.paths ?? []).forEach((path, pi) => {
+    const p = a.pressures?.[pi];
+    let piece: number[] = [];
+    let piecePressure: number[] = [];
+    const end = () => {
+      if (piece.length >= 4) {
+        paths.push(piece);
+        pressures.push(piecePressure);
+      }
+      piece = [];
+      piecePressure = [];
+    };
+    for (let i = 0; i + 1 < path.length; i += 2) {
+      if (Math.hypot(path[i] - x, path[i + 1] - y) <= reach) {
+        touched = true;
+        end();
+      } else {
+        piece.push(path[i], path[i + 1]);
+        piecePressure.push(p?.[i / 2] ?? 0.5);
+      }
+    }
+    end();
+  });
+  if (!touched) return null;
+  return { paths, pressures: a.pressures ? pressures : undefined };
+}
+
+/**
  * A drawing with the strokes the eraser touched taken out (whole strokes,
  * as the Notes app's object eraser): null if none was touched.
  */
@@ -212,7 +274,13 @@ export function InkPalette({
           title={label}
           aria-label={label}
           aria-pressed={choice.tool === tool}
-          onClick={() => onChange({ ...choice, tool })}
+          onClick={() =>
+            onChange({
+              ...choice,
+              tool,
+              lastPen: tool === "eraser" ? choice.lastPen : tool,
+            })
+          }
           className={cn(
             "flex size-11 items-center justify-center rounded-xl text-muted-foreground",
             choice.tool === tool && "bg-muted text-foreground",
@@ -221,6 +289,56 @@ export function InkPalette({
           <Icon className="size-5" />
         </button>
       ))}
+      {choice.tool === "eraser" && (
+        <>
+          <span className="mx-1 h-7 w-px bg-border" />
+          {(
+            [
+              ["line", "Whole line"],
+              ["part", "Part"],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={choice.eraser.mode === mode}
+              onClick={() =>
+                onChange({ ...choice, eraser: { ...choice.eraser, mode } })
+              }
+              className={cn(
+                "flex h-11 items-center rounded-xl px-3 text-sm",
+                choice.eraser.mode === mode
+                  ? "bg-muted font-medium text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="mx-1 h-7 w-px bg-border" />
+          {([0, 1, 2] as const).map((i) => (
+            <button
+              key={i}
+              type="button"
+              title={["Fine", "Medium", "Wide"][i]}
+              aria-label={`Eraser ${["fine", "medium", "wide"][i]}`}
+              aria-pressed={choice.eraser.size === i}
+              onClick={() =>
+                onChange({ ...choice, eraser: { ...choice.eraser, size: i } })
+              }
+              className={cn(
+                "flex size-11 items-center justify-center rounded-xl",
+                choice.eraser.size === i && "bg-muted",
+              )}
+            >
+              <span
+                className="rounded-full border-2 border-foreground/70"
+                style={{ width: 8 + i * 7, height: 8 + i * 7 }}
+              />
+            </button>
+          ))}
+        </>
+      )}
       {pen && (
         <>
           <span className="mx-1 h-7 w-px bg-border" />
