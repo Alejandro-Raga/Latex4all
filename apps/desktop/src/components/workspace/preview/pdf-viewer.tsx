@@ -1,4 +1,5 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+import { citationAt } from "@/lib/plan/references";
 import { getMupdfClient, type PdfSearchHit } from "@/lib/mupdf/mupdf-client";
 import { PdfSearchBar } from "./pdf-search";
 import { inkOutline } from "./ink-tools";
@@ -322,6 +323,13 @@ interface PdfViewerProps {
   /** A tap on a page that did nothing else (no highlight, link or
    *  selection there). */
   onPageTap?: () => void;
+  /** A citation tapped ("[12]", "(Rossman, 1998)"), a link or not: the
+   *  reader shows its reference. */
+  onCitationTap?: (cite: {
+    text: string;
+    pageNumber: number;
+    position: { left: number; top: number };
+  }) => void;
   onFirstPageSize?: (width: number, height: number) => void;
   onContainerResize?: (width: number, height: number) => void;
   onCurrentPageChange?: (page: number) => void;
@@ -364,6 +372,7 @@ export function PdfViewer({
   onEraseEnd,
   onScrollBy,
   onPageTap,
+  onCitationTap,
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
@@ -467,6 +476,45 @@ export function PdfViewer({
   onScrollByRef.current = onScrollBy;
   const onPageTapRef = useRef(onPageTap);
   onPageTapRef.current = onPageTap;
+  const onCitationTapRef = useRef(onCitationTap);
+  onCitationTapRef.current = onCitationTap;
+  // A citation tapped: its reference, instead of following its link (a
+  // jump to the bibliography and back) or anything else a tap does there.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const onClick = (e: MouseEvent) => {
+      const show = onCitationTapRef.current;
+      if (!show || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey)
+        return;
+      const picked = window.getSelection();
+      if (picked && !picked.isCollapsed && picked.toString().trim()) return;
+      const selector = textSelector(container);
+      const at = selector.at(e.clientX, e.clientY);
+      const line = at && selector.lineBox(at);
+      // On the line itself, not merely the nearest one to a tap in a margin.
+      if (
+        !at ||
+        !line ||
+        e.clientY < line.top - 4 ||
+        e.clientY > line.bottom + 4 ||
+        e.clientX < line.left - 4 ||
+        e.clientX > line.right + 4
+      )
+        return;
+      const text = citationAt(at.node.data, at.offset);
+      if (!text) return;
+      e.preventDefault();
+      e.stopPropagation();
+      show({
+        text,
+        pageNumber: at.page + 1,
+        position: { left: e.clientX, top: line.bottom + 6 },
+      });
+    };
+    container.addEventListener("click", onClick, true);
+    return () => container.removeEventListener("click", onClick, true);
+  }, []);
   // The pages' scroll, told as it moves (the iPad reader's bars follow it).
   useEffect(() => {
     const container = containerRef.current;

@@ -501,5 +501,18 @@ export function textSelector(container: HTMLElement) {
     return out;
   };
 
-  return { at, locate, boxes, before };
+  /** A place's whole line, on screen. */
+  const lineBox = (pos: TextPos): DOMRect | null => {
+    const p = pages[pos.page];
+    const l = p ? linesOf(p)[pos.line] : undefined;
+    if (!p || !l) return null;
+    return new DOMRect(
+      p.left + l.left * p.scale,
+      p.top - container.scrollTop + l.top * p.scale,
+      (l.right - l.left) * p.scale,
+      (l.bottom - l.top) * p.scale,
+    );
+  };
+
+  return { at, locate, boxes, before, lineBox };
 }

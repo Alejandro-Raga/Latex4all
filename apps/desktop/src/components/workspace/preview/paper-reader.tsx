@@ -1675,6 +1675,13 @@ export function PaperReader({
         onInk={onInk}
         onScrollBy={IS_IPAD ? onScrollBy : undefined}
         onPageTap={IS_IPAD ? onPageTap : undefined}
+        onCitationTap={(cite) =>
+          setCiting({
+            text: cite.text,
+            pageNumber: cite.pageNumber,
+            position: cite.position,
+          } as PdfTextSelection)
+        }
         onErase={onErase}
         onEraseEnd={onEraseEnd}
         onAnnotationContextMenu={

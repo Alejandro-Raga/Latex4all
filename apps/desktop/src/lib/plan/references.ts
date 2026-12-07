@@ -197,3 +197,25 @@ export const citeText = (cite: Cite) =>
   cite.number !== undefined
     ? `[${cite.number}]`
     : `${cite.surname}, ${cite.year}`;
+
+/**
+ * The citation printed around a letter of a line, if one is: "[12]",
+ * "[3, 5–7]", "(Rossman, 1998)", "(Kuhn 1962; Popper 1959)" or
+ * "Rossman (1998)". Checked as inTextCites reads them, so a parenthesis
+ * that merely holds a year isn't one.
+ */
+export function citationAt(line: string, offset: number): string | null {
+  const patterns = [
+    /\[\s*\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\s*\]/g,
+    /\p{Lu}[\p{L}'’-]+(?:\s+(?:et al\.?|and|&)\s*(?:\p{Lu}[\p{L}'’-]+)?)?\s*\(\d{4}[a-z]?\)/gu,
+    /\([^()]{2,150}?\b\d{4}[a-z]?\)/gu,
+  ];
+  for (const re of patterns) {
+    for (const m of line.matchAll(re)) {
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      if (offset >= start && offset <= end && inTextCites(m[0])) return m[0];
+    }
+  }
+  return null;
+}

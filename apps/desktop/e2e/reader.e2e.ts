@@ -121,3 +121,41 @@ test("finding text in a paper: every place marked, the one shown apart, a list o
     .press("Escape");
   await expect(marks).toHaveCount(0);
 });
+
+test("a citation tapped shows its reference, ready to add to read", async ({
+  page,
+}) => {
+  await page.route(/api\.(crossref|openalex)\.org/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ message: { items: [] }, results: [] }),
+    }),
+  );
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await open(page, "scenario=reader&pdf=paper-ieee");
+  const lines = page.locator('[data-page-number="1"] .mupdf-text-layer text');
+  await expect
+    .poll(() => lines.count(), { timeout: 30_000 })
+    .toBeGreaterThan(8);
+  // The middle of "[4]" in "inference attacks [4]".
+  const point = await page.evaluate(() => {
+    const t = [
+      ...document.querySelectorAll(
+        '[data-page-number="1"] .mupdf-text-layer text',
+      ),
+    ].find((x) =>
+      (x.textContent ?? "").includes("inference attacks [4]"),
+    ) as SVGTextElement;
+    const i = (t.textContent ?? "").indexOf("[4]") + 1;
+    const box = t.getExtentOfChar(i);
+    const p = new DOMPoint(
+      box.x + box.width / 2,
+      box.y + box.height / 2,
+    ).matrixTransform(t.getScreenCTM() as DOMMatrix);
+    return { x: p.x, y: p.y };
+  });
+  await page.mouse.click(point.x, point.y);
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
+    "Comprehensive privacy analysis of deep learning",
+  );
+});
