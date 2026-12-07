@@ -36,6 +36,8 @@ interface MupdfPageProps {
   /** Where a search found its text on this page (page points, top left),
    *  the one shown marked apart. */
   searchMarks?: { rect: [number, number, number, number]; current: boolean }[];
+  /** Drawn in two colors (the App theme page colors): "#paper,#ink". */
+  recolor?: string;
 }
 
 /** Check if a canvas appears blank (GPU context was silently invalidated).
@@ -66,6 +68,7 @@ export const MupdfPage = memo(function MupdfPage({
   notes,
   overlayFilter,
   searchMarks,
+  recolor,
 }: MupdfPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [textData, setTextData] = useState<StructuredTextData | null>(null);
@@ -106,7 +109,7 @@ export const MupdfPage = memo(function MupdfPage({
 
     // Made into a picture in the worker: this thread only paints it.
     client
-      .drawPageBitmap(docId, pageIndex, dpi)
+      .drawPageBitmap(docId, pageIndex, dpi, twoColors(recolor))
       .then((bitmap) => {
         const canvas = canvasRef.current;
         if (gen !== renderGenRef.current || !canvas) {
@@ -122,7 +125,15 @@ export const MupdfPage = memo(function MupdfPage({
         if (gen !== renderGenRef.current) return;
         log.error(`Render error page ${pageIndex}`, { error: String(err) });
       });
-  }, [docId, pageIndex, renderScale, isVisible, pageWidth, pageHeight]);
+  }, [
+    docId,
+    pageIndex,
+    renderScale,
+    isVisible,
+    pageWidth,
+    pageHeight,
+    recolor,
+  ]);
 
   // On the iPad, a page a moment out of view gives its picture back (drawn
   // again when it returns): kept, they filled the room the system allows
@@ -499,4 +510,18 @@ export function inkPathData(points: number[], pageHeight: number): string {
   }
   const [lx, ly] = pts[pts.length - 1];
   return `${d}L${f(lx)} ${f(ly)}`;
+}
+
+/** "#paper,#ink" as the worker takes two colors: RGB numbers each. */
+function twoColors(
+  recolor: string | undefined,
+): { paper: number[]; ink: number[] } | undefined {
+  if (!recolor) return undefined;
+  const [paper, ink] = recolor
+    .split(",")
+    .map((hex) =>
+      [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)),
+    );
+  if (!paper || !ink || [...paper, ...ink].some(Number.isNaN)) return undefined;
+  return { paper, ink };
 }

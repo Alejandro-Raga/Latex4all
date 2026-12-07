@@ -4,6 +4,7 @@
  * overlays get the inverse filter to keep their true colours.
  */
 export type PdfTheme =
+  | "match"
   | "light"
   | "soft"
   | "sepia"
@@ -22,11 +23,52 @@ export interface PdfThemeInfo {
   paper: string;
   ink: string;
   dark: boolean;
+  /** Drawn in the app theme's own colors (its background for the paper,
+   *  its text for the ink, the greys between), rather than filtered. */
+  recolor?: boolean;
+}
+
+/**
+ * Gentler on the eyes, over any of them: warmer (less blue light), dimmer
+ * and softer (black text less stark on a bright page). 0 warmth, 1
+ * brightness and 1 contrast leave a page as it is.
+ */
+export interface PdfComfort {
+  warmth: number;
+  brightness: number;
+  contrast: number;
+}
+
+export const PLAIN_COMFORT: PdfComfort = {
+  warmth: 0,
+  brightness: 1,
+  contrast: 1,
+};
+
+/** The comfort settings as a CSS filter (nothing when they're plain). */
+export function comfortFilter(c: PdfComfort | undefined): string {
+  if (!c) return "";
+  const parts: string[] = [];
+  if (c.brightness < 0.995) parts.push(`brightness(${c.brightness})`);
+  if (c.contrast < 0.995) parts.push(`contrast(${c.contrast})`);
+  if (c.warmth > 0.005) {
+    parts.push(`sepia(${(c.warmth * 0.55).toFixed(3)})`);
+    parts.push(`saturate(${(1 + c.warmth * 0.35).toFixed(3)})`);
+  }
+  return parts.join(" ");
 }
 
 const UNINVERT = "invert(1) hue-rotate(180deg)";
 
 export const PDF_THEMES: PdfThemeInfo[] = [
+  {
+    id: "match",
+    label: "App theme",
+    paper: "var(--background)",
+    ink: "var(--foreground)",
+    dark: false,
+    recolor: true,
+  },
   {
     id: "light",
     label: "Light",

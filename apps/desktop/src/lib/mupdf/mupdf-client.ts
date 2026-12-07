@@ -25,6 +25,7 @@ export interface MupdfClient {
     docId: number,
     pageIndex: number,
     dpi: number,
+    recolor?: { paper: number[]; ink: number[] },
   ): Promise<ImageBitmap>;
   getPageText(docId: number, pageIndex: number): Promise<StructuredTextData>;
   getPageLinks(docId: number, pageIndex: number): Promise<LinkData[]>;
@@ -152,8 +153,8 @@ function createClient(): MupdfClient {
       call("drawPage", docId, pageIndex, dpi),
     searchDocument: (docId, query) => call("searchDocument", docId, query),
     getOutline: (docId) => call("getOutline", docId),
-    drawPageBitmap: (docId, pageIndex, dpi) =>
-      call("drawPageBitmap", docId, pageIndex, dpi),
+    drawPageBitmap: (docId, pageIndex, dpi, recolor) =>
+      call("drawPageBitmap", docId, pageIndex, dpi, recolor),
     getPageText: (docId, pageIndex) => call("getPageText", docId, pageIndex),
     getPageLinks: (docId, pageIndex) => call("getPageLinks", docId, pageIndex),
     getPageChars: (docId, pageIndex) => call("getPageChars", docId, pageIndex),

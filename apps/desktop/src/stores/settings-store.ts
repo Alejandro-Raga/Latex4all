@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { type PdfComfort, PLAIN_COMFORT } from "@/lib/pdf-themes";
 import { persist } from "zustand/middleware";
 import { isPdfTheme, type PdfTheme } from "@/lib/pdf-themes";
 import { DEFAULT_CUSTOM_COLORS, type ThemeColors } from "@/lib/app-themes";
@@ -129,6 +130,9 @@ interface SettingsState {
   setGlass: (level: GlassLevel) => void;
   background: BackgroundStyle;
   setBackground: (style: BackgroundStyle) => void;
+  /** Gentler PDF pages: warmth, brightness, contrast (lib/pdf-themes). */
+  pdfComfort: PdfComfort;
+  setPdfComfort: (comfort: PdfComfort) => void;
   /** The Gradient background's own colors, angle and strength; null for
    *  the theme's. */
   gradientWash: GradientWash | null;
@@ -254,6 +258,8 @@ export const useSettingsStore = create<SettingsState>()(
       setGlass: (level) => set({ glass: level }),
       background: "flat",
       setBackground: (style) => set({ background: style }),
+      pdfComfort: PLAIN_COMFORT,
+      setPdfComfort: (comfort) => set({ pdfComfort: comfort }),
       gradientWash: null,
       setGradientWash: (wash) => set({ gradientWash: wash }),
       memory: DEFAULT_MEMORY,

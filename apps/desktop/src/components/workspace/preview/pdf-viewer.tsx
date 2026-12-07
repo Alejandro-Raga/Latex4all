@@ -1,4 +1,10 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+import { useSettingsStore } from "@/stores/settings-store";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { citationAt } from "@/lib/plan/references";
 import {
   getMupdfClient,
@@ -38,12 +44,12 @@ import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
 import type { PageSize } from "@/lib/mupdf/types";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { PDF_THEMES, type PdfTheme, pdfTheme } from "@/lib/pdf-themes";
+  comfortFilter,
+  PDF_THEMES,
+  PLAIN_COMFORT,
+  type PdfTheme,
+  pdfTheme,
+} from "@/lib/pdf-themes";
 import { pdfSelectionText } from "@/lib/mupdf/selection-text";
 import {
   caretFinder,
@@ -402,6 +408,9 @@ export function PdfViewer({
   pageSizesRef.current = pageSizes;
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set());
   const look = pdfTheme(theme);
+  const comfort = useSettingsStore((s) => s.pdfComfort);
+  const setComfort = useSettingsStore((s) => s.setPdfComfort);
+  const appColors = useAppPageColors(Boolean(look.recolor));
   const [loading, setLoading] = useState(true);
   const docIdRef = useRef(0);
   /** docIdRef as state, so placing highlights follows a newly opened PDF. */
@@ -2396,7 +2405,10 @@ export function PdfViewer({
         style={{
           cursor: captureMode ? "crosshair" : undefined,
           touchAction: captureMode ? "none" : "pan-x pan-y",
-          filter: look.filter,
+          // The look, then the comfort settings over it.
+          filter:
+            [look.filter, comfortFilter(comfort)].filter(Boolean).join(" ") ||
+            undefined,
         }}
         onCopy={(e) => {
           // Copy what's selected as readable text, not run-together lines.
@@ -2434,6 +2446,7 @@ export function PdfViewer({
               notes={marksByPage.get(i)}
               searchMarks={searchByPage.get(i)}
               overlayFilter={look.overlayFilter}
+              recolor={look.recolor ? appColors : undefined}
             />
           ))}
         </div>
@@ -2456,9 +2469,10 @@ export function PdfViewer({
           Back to p. {linkTrail[linkTrail.length - 1].page}
         </Button>
       )}
-      {/* Bottom left: the bottom right corner is the chat button's. */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      {/* Bottom left: the bottom right corner is the chat button's. The
+          page's colors, and gentler reading over any of them. */}
+      <Popover>
+        <PopoverTrigger asChild>
           <Button
             variant="secondary"
             size="icon"
@@ -2472,10 +2486,18 @@ export function PdfViewer({
               <SunIcon className="size-4" />
             )}
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" className="w-40">
+        </PopoverTrigger>
+        <PopoverContent side="top" align="start" className="w-64 p-1">
           {PDF_THEMES.map((t) => (
-            <DropdownMenuItem key={t.id} onSelect={() => onThemeChange(t.id)}>
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onThemeChange(t.id)}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted",
+                IS_IPAD ? "min-h-11" : "py-1.5",
+              )}
+            >
               <span
                 className="flex size-5 shrink-0 items-center justify-center rounded border border-border font-serif text-[10px]"
                 style={{ backgroundColor: t.paper, color: t.ink }}
@@ -2484,10 +2506,47 @@ export function PdfViewer({
               </span>
               <span className="flex-1">{t.label}</span>
               {t.id === look.id && <CheckIcon className="size-3.5" />}
-            </DropdownMenuItem>
+            </button>
           ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          <div className="mt-1 space-y-2 border-border border-t px-2 pt-2 pb-1.5">
+            <ComfortSlider
+              label="Warmth"
+              min={0}
+              max={1}
+              value={comfort.warmth}
+              shown={`${Math.round(comfort.warmth * 100)}%`}
+              onChange={(warmth) => setComfort({ ...comfort, warmth })}
+            />
+            <ComfortSlider
+              label="Brightness"
+              min={0.55}
+              max={1}
+              value={comfort.brightness}
+              shown={`${Math.round(comfort.brightness * 100)}%`}
+              onChange={(brightness) => setComfort({ ...comfort, brightness })}
+            />
+            <ComfortSlider
+              label="Contrast"
+              min={0.6}
+              max={1}
+              value={comfort.contrast}
+              shown={`${Math.round(comfort.contrast * 100)}%`}
+              onChange={(contrast) => setComfort({ ...comfort, contrast })}
+            />
+            {(comfort.warmth > 0 ||
+              comfort.brightness < 1 ||
+              comfort.contrast < 1) && (
+              <button
+                type="button"
+                onClick={() => setComfort(PLAIN_COMFORT)}
+                className="text-muted-foreground text-xs hover:underline"
+              >
+                As printed
+              </button>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -2558,4 +2617,77 @@ function SelectionHandle({
       <span className="w-[2px] flex-1 bg-[rgb(56,132,255)]" />
     </div>
   );
+}
+
+/** One of the page's comfort settings: a slider and its value. */
+function ComfortSlider({
+  label,
+  min,
+  max,
+  value,
+  shown,
+  onChange,
+}: {
+  label: string;
+  min: number;
+  max: number;
+  value: number;
+  shown: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <span className="w-16 shrink-0">{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={0.01}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="min-w-0 flex-1"
+      />
+      <span className="w-9 shrink-0 text-right text-muted-foreground tabular-nums">
+        {shown}
+      </span>
+    </label>
+  );
+}
+
+/**
+ * The app theme's background and text colors, as "#paper,#ink" for pages
+ * drawn in them; followed as the theme changes. Undefined when not asked.
+ */
+function useAppPageColors(on: boolean): string | undefined {
+  const read = () => {
+    const style = getComputedStyle(document.documentElement);
+    const hex = (name: string) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "#ffffff";
+      ctx.fillStyle = style.getPropertyValue(name).trim() || "#ffffff";
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+    };
+    return `${hex("--background")},${hex("--foreground")}`;
+  };
+  const [colors, setColors] = useState<string | undefined>(() =>
+    on ? read() : undefined,
+  );
+  useEffect(() => {
+    if (!on) {
+      setColors(undefined);
+      return;
+    }
+    setColors(read());
+    const observer = new MutationObserver(() => setColors(read()));
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-background"],
+    });
+    return () => observer.disconnect();
+  }, [on]);
+  return colors;
 }

@@ -91,6 +91,9 @@ methods.drawPage = (
   docId: number,
   pageIndex: number,
   dpi: number,
+  /** Two colors to draw it in (paper and ink, RGB): every shade of the
+   *  page goes between them, as on a two-tone e-reader. */
+  recolor?: { paper: number[]; ink: number[] },
 ): ImageData => {
   const doc = documentMap.get(docId)!;
   const page = doc.loadPage(pageIndex);
@@ -104,11 +107,24 @@ methods.drawPage = (
   pixmap.destroy();
   // Convert RGB (3 bytes/pixel) → RGBA (4 bytes/pixel) for ImageData
   const rgba = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
-    rgba[j] = rgb[i];
-    rgba[j + 1] = rgb[i + 1];
-    rgba[j + 2] = rgb[i + 2];
-    rgba[j + 3] = 255; // fully opaque
+  if (recolor) {
+    const [pr, pg, pb] = recolor.paper;
+    const [ir, ig, ib] = recolor.ink;
+    for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
+      // How light this pixel is (0 ink … 1 paper).
+      const l = (rgb[i] * 299 + rgb[i + 1] * 587 + rgb[i + 2] * 114) / 255000;
+      rgba[j] = ir + (pr - ir) * l;
+      rgba[j + 1] = ig + (pg - ig) * l;
+      rgba[j + 2] = ib + (pb - ib) * l;
+      rgba[j + 3] = 255;
+    }
+  } else {
+    for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
+      rgba[j] = rgb[i];
+      rgba[j + 1] = rgb[i + 1];
+      rgba[j + 2] = rgb[i + 2];
+      rgba[j + 3] = 255; // fully opaque
+    }
   }
   return new ImageData(rgba, w, h);
 };
@@ -223,8 +239,15 @@ methods.renderThumbnail = (
  * thread only paints it): turning the pixels into a picture there took
  * time from touches and scrolling, most of all on the iPad after a zoom.
  */
-methods.drawPageBitmap = (docId: number, pageIndex: number, dpi: number) =>
-  createImageBitmap(methods.drawPage(docId, pageIndex, dpi) as ImageData);
+methods.drawPageBitmap = (
+  docId: number,
+  pageIndex: number,
+  dpi: number,
+  recolor?: { paper: number[]; ink: number[] },
+) =>
+  createImageBitmap(
+    methods.drawPage(docId, pageIndex, dpi, recolor) as ImageData,
+  );
 
 /**
  * Every place a text is found in a document (case-insensitive, as mupdf
