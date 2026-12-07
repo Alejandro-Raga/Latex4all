@@ -711,3 +711,9 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
 .ipad [class*="group-hover/"][class*="opacity-100"] {
   opacity: 1 !important;
 }
+/* In the PDF the app selects by touch itself (pdf-viewer.tsx): the system's
+   selection would bring its Copy/Translate menu over the highlight prompt. */
+.ipad .mupdf-text-layer text {
+  -webkit-user-select: none;
+  user-select: none;
+}

@@ -12,6 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
  * like any shared project.
  */
 
+import { IS_IPAD } from "@/lib/platform";
 import { create } from "zustand";
 import * as Y from "yjs";
 import { appLocalDataDir } from "@tauri-apps/api/path";
@@ -513,10 +514,14 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     reconciling = (async () => {
       do {
         again = false;
+        const began = performance.now();
         await reconcileOnce().catch((err) => {
           log.warn("Library sync failed", { error: String(err) });
           set({ error: err instanceof Error ? err.message : String(err) });
         });
+        if (IS_IPAD) {
+          log.info(`pass took ${Math.round(performance.now() - began)} ms`);
+        }
       } while (again && session);
     })().finally(() => {
       reconciling = null;

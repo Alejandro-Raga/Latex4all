@@ -10,6 +10,7 @@ import { APP_VISIBILITY_RESTORED } from "./lib/debug/log-store";
 import "./styles/globals.css";
 import { IS_IPAD } from "./lib/platform";
 import { installLongPress } from "./lib/touch";
+import { installLagMonitor } from "./lib/debug/lag-monitor";
 
 const isDebugWindow = new URLSearchParams(window.location.search).has("debug");
 
@@ -50,6 +51,7 @@ if (IS_IPAD) {
   document.documentElement.classList.add("ipad");
   // A long press is the right-click.
   installLongPress();
+  installLagMonitor();
   document.documentElement.style.setProperty("--titlebar-height", "0px");
   document.documentElement.style.setProperty("--traffic-light-width", "0px");
 } else if (navigator.userAgent.includes("Windows")) {

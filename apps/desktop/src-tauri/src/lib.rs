@@ -655,6 +655,23 @@ fn list_default_projects() -> Result<Vec<ProjectCandidate>, String> {
 #[tauri::command]
 fn js_log(msg: String) {
     eprintln!("[js] {}", msg);
+    // The iPad keeps no console: the lines go to a file in the app's data
+    // (Latex4All/logs/app.log, cut back past 1 MB) to be read from a Mac.
+    #[cfg(mobile)]
+    {
+        use std::io::Write;
+        if let Some(dir) = dirs::data_local_dir().map(|d| d.join("Latex4All").join("logs")) {
+            let _ = std::fs::create_dir_all(&dir);
+            let path = dir.join("app.log");
+            if std::fs::metadata(&path).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+                let _ = std::fs::rename(&path, dir.join("app.old.log"));
+            }
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let now = chrono::Local::now().format("%H:%M:%S%.3f");
+                let _ = writeln!(f, "{now} {msg}");
+            }
+        }
+    }
 }
 
 // --- Debug window ---

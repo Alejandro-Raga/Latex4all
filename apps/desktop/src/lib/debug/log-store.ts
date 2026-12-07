@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { IS_IPAD } from "@/lib/platform";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 
@@ -96,9 +97,15 @@ export const useLogStore = create<LogStore>((set) => ({
       emit("debug-log-entry", entry).catch(() => {});
     }
 
-    // Forward warn/error to Rust stderr via existing js_log command
-    if (level === "warn" || level === "error") {
-      const prefix = level === "error" ? "ERROR" : "WARN";
+    // Forward warn/error to Rust stderr via existing js_log command (and
+    // info too on the iPad, whose log file is all there is to go by).
+    if (
+      level === "warn" ||
+      level === "error" ||
+      (IS_IPAD && level === "info")
+    ) {
+      const prefix =
+        level === "error" ? "ERROR" : level === "warn" ? "WARN" : "INFO";
       const msg = `[${prefix}][${source}] ${message}${data ? ` ${JSON.stringify(data)}` : ""}`;
       invoke("js_log", { msg }).catch(() => {});
     }

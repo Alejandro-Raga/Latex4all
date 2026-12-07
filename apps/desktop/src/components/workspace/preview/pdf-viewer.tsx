@@ -1422,33 +1422,66 @@ export function PdfViewer({
       document.addEventListener("mouseup", onUp, true);
       scrollTimer = window.setInterval(autoScroll, 40);
     };
-    // The Apple Pencil selects as the mouse does: drawn across the text,
-    // without scrolling the page (a finger still scrolls). A tap with it
-    // still opens what's under it (a highlight, a link).
-    const pen = (e: TouchEvent) => {
-      const t = e.touches[0] ?? e.changedTouches[0];
-      return t && (t as Touch & { touchType?: string }).touchType === "stylus"
-        ? t
-        : null;
+    // Selecting by touch, on the iPad (the system's own selection is off in
+    // the PDF: its Copy/Translate menu would cover the highlight prompt).
+    // The Apple Pencil selects as the mouse does, drawn across the text,
+    // without scrolling; a tap with it opens what's under it. A finger held
+    // still on a word selects it, and drawn on from there, extends it; a
+    // finger that moves first scrolls.
+    let hold: number | null = null;
+    let holdAt: { x: number; y: number } | null = null;
+    const cancelHold = () => {
+      if (hold !== null) window.clearTimeout(hold);
+      hold = null;
+      holdAt = null;
     };
-    const onPenStart = (e: TouchEvent) => {
-      const t = e.touches.length === 1 ? pen(e) : null;
+    const touchOf = (e: TouchEvent) => e.touches[0] ?? e.changedTouches[0];
+    const isPen = (t: Touch) =>
+      (t as Touch & { touchType?: string }).touchType === "stylus";
+    const begin = (x: number, y: number, word: boolean) => {
+      const at = caretNear(container, x, y);
+      if (!at) return false;
+      const sel = window.getSelection();
+      if (word) {
+        const [from, to] = wordAround(at.node.textContent ?? "", at.offset);
+        anchor = { node: at.node, offset: from };
+        sel?.setBaseAndExtent(at.node, from, at.node, to);
+      } else {
+        anchor = at;
+        sel?.collapse(at.node, at.offset);
+      }
+      lastPoint = { x, y };
+      downAt = lastPoint;
+      // A word held is a selection already, not a tap.
+      draggedRef.current = word;
+      scrollTimer = window.setInterval(autoScroll, 40);
+      return true;
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      cancelHold();
+      const t = e.touches.length === 1 ? touchOf(e) : null;
       if (!t || captureMode) return;
       const target = e.target as Element;
       if (!container.contains(target) || target.closest("button")) return;
-      const at = caretNear(container, t.clientX, t.clientY);
-      if (!at) return;
-      e.preventDefault();
-      anchor = at;
-      window.getSelection()?.collapse(at.node, at.offset);
-      lastPoint = { x: t.clientX, y: t.clientY };
-      downAt = lastPoint;
-      draggedRef.current = false;
-      scrollTimer = window.setInterval(autoScroll, 40);
+      if (isPen(t)) {
+        if (begin(t.clientX, t.clientY, false)) e.preventDefault();
+        return;
+      }
+      if (!target.closest(".mupdf-text-layer")) return;
+      holdAt = { x: t.clientX, y: t.clientY };
+      hold = window.setTimeout(() => {
+        const at = holdAt;
+        hold = null;
+        holdAt = null;
+        if (at) begin(at.x, at.y, true);
+      }, 350);
     };
-    const onPenMove = (e: TouchEvent) => {
-      const t = anchor ? pen(e) : null;
+    const onTouchMove = (e: TouchEvent) => {
+      const t = touchOf(e);
       if (!t) return;
+      if (holdAt && Math.hypot(t.clientX - holdAt.x, t.clientY - holdAt.y) > 8)
+        cancelHold();
+      if (!anchor) return;
       e.preventDefault();
       if (Math.hypot(t.clientX - downAt.x, t.clientY - downAt.y) > 3) {
         draggedRef.current = true;
@@ -1456,13 +1489,14 @@ export function PdfViewer({
       lastPoint = { x: t.clientX, y: t.clientY };
       extend();
     };
-    const onPenEnd = () => {
+    const onTouchEnd = () => {
+      cancelHold();
       if (!anchor) return;
       anchor = null;
       if (scrollTimer !== null) window.clearInterval(scrollTimer);
       scrollTimer = null;
       if (!draggedRef.current) {
-        // A tap: what's under it gets its click.
+        // A Pencil tap: what's under it gets its click.
         window.getSelection()?.removeAllRanges();
         document.elementFromPoint(lastPoint.x, lastPoint.y)?.dispatchEvent(
           new MouseEvent("click", {
@@ -1479,17 +1513,20 @@ export function PdfViewer({
     };
     container.addEventListener("mousedown", onDown);
     if (IS_IPAD) {
-      container.addEventListener("touchstart", onPenStart, { passive: false });
-      container.addEventListener("touchmove", onPenMove, { passive: false });
-      container.addEventListener("touchend", onPenEnd);
-      container.addEventListener("touchcancel", onPenEnd);
+      container.addEventListener("touchstart", onTouchStart, {
+        passive: false,
+      });
+      container.addEventListener("touchmove", onTouchMove, { passive: false });
+      container.addEventListener("touchend", onTouchEnd);
+      container.addEventListener("touchcancel", onTouchEnd);
     }
     return () => {
       container.removeEventListener("mousedown", onDown);
-      container.removeEventListener("touchstart", onPenStart);
-      container.removeEventListener("touchmove", onPenMove);
-      container.removeEventListener("touchend", onPenEnd);
-      container.removeEventListener("touchcancel", onPenEnd);
+      cancelHold();
+      container.removeEventListener("touchstart", onTouchStart);
+      container.removeEventListener("touchmove", onTouchMove);
+      container.removeEventListener("touchend", onTouchEnd);
+      container.removeEventListener("touchcancel", onTouchEnd);
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp, true);
       if (scrollTimer !== null) window.clearInterval(scrollTimer);
@@ -1861,4 +1898,15 @@ export function PdfViewer({
       </DropdownMenu>
     </div>
   );
+}
+
+/** The word around a letter of a text, as [start, end) offsets. */
+export function wordAround(text: string, at: number): [number, number] {
+  const letter = /[\p{L}\p{N}'’-]/u;
+  let from = Math.min(at, text.length);
+  let to = from;
+  while (from > 0 && letter.test(text[from - 1])) from--;
+  while (to < text.length && letter.test(text[to])) to++;
+  if (from === to) to = Math.min(text.length, to + 1);
+  return [from, to];
 }
