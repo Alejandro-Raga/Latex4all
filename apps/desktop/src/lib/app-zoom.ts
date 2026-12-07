@@ -1,3 +1,4 @@
+import { IS_IPAD } from "./platform";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 export const APP_ZOOM_STORAGE_KEY = "latex4all-app-zoom";
@@ -66,8 +67,19 @@ export function readStoredAppZoom(): number {
 
 async function applyAppZoom(value: number): Promise<number> {
   const zoom = clampAppZoom(value);
+  // The iPad's webview can't zoom: the text size everything is measured
+  // in grows or shrinks instead (the interface follows it).
+  if (IS_IPAD) {
+    applyIPadUiSize(zoom);
+    return zoom;
+  }
   await getCurrentWebview().setZoom(zoom);
   return zoom;
+}
+
+/** The iPad's interface size: the base text size, 16 px at 100%. */
+export function applyIPadUiSize(size: number) {
+  document.documentElement.style.fontSize = `${16 * size}px`;
 }
 
 export async function persistAppZoom(value: number): Promise<number> {

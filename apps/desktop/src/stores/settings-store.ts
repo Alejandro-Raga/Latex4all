@@ -16,6 +16,27 @@ export type UpdateChannel = "release" | "test";
 export type GlassLevel = "clear" | "frosted" | "solid";
 /** The window's backgrounds: one color each, or a soft wash of the theme's. */
 export type BackgroundStyle = "flat" | "gradient";
+/** A Gradient background of one's own: three colors across the window. */
+export interface GradientWash {
+  colors: [string, string, string];
+  /** Degrees, as CSS's linear-gradient takes them. */
+  angle: number;
+  /** How strong the colors are: 1 is the theme's own wash. */
+  strength: number;
+}
+
+/** The wash as CSS (lighter on light themes, as the theme's own is). */
+export function washCss(w: GradientWash, dark: boolean): string {
+  const base = dark ? [26, 18, 26] : [20, 14, 22];
+  const stops = [0, 50, 100];
+  return `linear-gradient(${Math.round(w.angle)}deg, ${w.colors
+    .map(
+      (c, i) =>
+        `color-mix(in oklab, ${c} ${Math.min(100, Math.round(base[i] * w.strength))}%, transparent) ${stops[i]}%`,
+    )
+    .join(", ")})`;
+}
+
 export const BACKGROUND_STYLES: { id: BackgroundStyle; label: string }[] = [
   { id: "flat", label: "Flat" },
   { id: "gradient", label: "Gradient" },
@@ -108,6 +129,10 @@ interface SettingsState {
   setGlass: (level: GlassLevel) => void;
   background: BackgroundStyle;
   setBackground: (style: BackgroundStyle) => void;
+  /** The Gradient background's own colors, angle and strength; null for
+   *  the theme's. */
+  gradientWash: GradientWash | null;
+  setGradientWash: (wash: GradientWash | null) => void;
   /** What the app opens on: where you left off, or a fresh start. */
   memory: MemorySettings;
   setMemory: (change: Partial<MemorySettings>) => void;
@@ -229,6 +254,8 @@ export const useSettingsStore = create<SettingsState>()(
       setGlass: (level) => set({ glass: level }),
       background: "flat",
       setBackground: (style) => set({ background: style }),
+      gradientWash: null,
+      setGradientWash: (wash) => set({ gradientWash: wash }),
       memory: DEFAULT_MEMORY,
       setMemory: (change) =>
         set((s) => ({ memory: { ...DEFAULT_MEMORY, ...s.memory, ...change } })),

@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { initializeAppZoom } from "./lib/app-zoom";
+import { applyIPadUiSize, initializeAppZoom, readUiSize } from "./lib/app-zoom";
 import { installFullTextOnHover } from "./lib/full-text-on-hover";
 import { installWheelSideways } from "./lib/wheel-sideways";
 import { createLogger } from "./lib/debug/logger";
@@ -96,8 +96,10 @@ async function bootstrap() {
   try {
     installWheelSideways();
     installFullTextOnHover();
-    // The webview's zoom: the desktop's only (the iPad's is locked).
-    if (!IS_IPAD) await initializeAppZoom();
+    // The webview's zoom: the desktop's only (the iPad's is locked); the
+    // iPad's interface size is its base text size.
+    if (IS_IPAD) applyIPadUiSize(readUiSize());
+    else await initializeAppZoom();
   } catch (error) {
     log.error("Failed to initialize app zoom", { error: String(error) });
   }

@@ -187,7 +187,12 @@ function useCiteKeyAtCursor(): string | null {
   );
 }
 
-export function VaultPanel({ onClose }: { onClose: () => void }) {
+export function VaultPanel({
+  onClose,
+}: {
+  /** A side panel's ×; none on the Library page (its switches do it). */
+  onClose?: () => void;
+}) {
   const source = useVaultStore((s) => s.source);
   const index = useVaultStore((s) => s.index);
   const loading = useVaultStore((s) => s.loading);
@@ -271,16 +276,18 @@ export function VaultPanel({ onClose }: { onClose: () => void }) {
           </Button>
         )}
         <DockWideButton />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          onClick={onClose}
-          title="Close"
-          aria-label="Close vault"
-        >
-          <XIcon className="size-3.5" />
-        </Button>
+        {onClose && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            onClick={onClose}
+            title="Close"
+            aria-label="Close vault"
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        )}
       </DockHeaderBar>
 
       <CursorCitation onOpen={open} />

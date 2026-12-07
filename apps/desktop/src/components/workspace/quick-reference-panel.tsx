@@ -296,7 +296,9 @@ export function QuickReferencePanel({
   onClose,
   closeOnEscape = true,
 }: {
-  onClose: () => void;
+  /** Closing it (a side panel's ×); none on the Library page, whose
+   *  switches show and hide it. */
+  onClose?: () => void;
   /** Off in the library, where Esc is for the reader and the dialogs. */
   closeOnEscape?: boolean;
 }) {
@@ -758,7 +760,7 @@ export function QuickReferencePanel({
   useEffect(() => {
     if (!closeOnEscape) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onClose?.();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
@@ -930,16 +932,18 @@ export function QuickReferencePanel({
           {refProjectName ?? "Library"}
         </span>
         <DockWideButton />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          onClick={onClose}
-          title="Close"
-          aria-label="Close the Library"
-        >
-          <XIcon className="size-3.5" />
-        </Button>
+        {onClose && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            onClick={onClose}
+            title="Close"
+            aria-label="Close the Library"
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        )}
       </DockHeaderBar>
 
       {!refProjectPath && (

@@ -7,7 +7,7 @@ import {
   themeStyles,
   themeVariables,
 } from "@/lib/app-themes";
-import { useSettingsStore } from "@/stores/settings-store";
+import { useSettingsStore, washCss } from "@/stores/settings-store";
 
 const STYLE_ID = "latex4all-blended-themes";
 
@@ -22,6 +22,7 @@ export function ThemeBridge() {
   const custom = useSettingsStore((s) => s.customTheme);
   const glass = useSettingsStore((s) => s.glass);
   const background = useSettingsStore((s) => s.background);
+  const wash = useSettingsStore((s) => s.gradientWash);
 
   useEffect(() => {
     if (document.getElementById(STYLE_ID)) return;
@@ -51,6 +52,17 @@ export function ThemeBridge() {
   useEffect(() => {
     document.documentElement.dataset.background = background;
   }, [background]);
+
+  // The wash of one's own colors, when chosen (globals.css's otherwise).
+  useEffect(() => {
+    const root = document.documentElement;
+    if (wash) {
+      root.style.setProperty(
+        "--frame-wash",
+        washCss(wash, isDarkTheme(resolvedTheme)),
+      );
+    } else root.style.removeProperty("--frame-wash");
+  }, [wash, resolvedTheme]);
 
   return null;
 }

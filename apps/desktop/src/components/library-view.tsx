@@ -118,10 +118,7 @@ export function LibraryView() {
     >
       <PanelBoundary name="Library">
         <LibraryPage.Provider value>
-          <QuickReferencePanel
-            onClose={() => toggle("reference")}
-            closeOnEscape={false}
-          />
+          <QuickReferencePanel closeOnEscape={false} />
         </LibraryPage.Provider>
       </PanelBoundary>
     </Panel>
@@ -136,7 +133,7 @@ export function LibraryView() {
     >
       <PanelBoundary name="Vault">
         <VaultStandalone.Provider value>
-          <VaultPanel onClose={() => toggle("vault")} />
+          <VaultPanel />
         </VaultStandalone.Provider>
       </PanelBoundary>
     </Panel>

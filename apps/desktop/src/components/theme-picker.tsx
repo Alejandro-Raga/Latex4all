@@ -319,6 +319,7 @@ export function ThemeGrid() {
             ))}
           </div>
         </div>
+        {background === "gradient" && <GradientEditor />}
         <div>
           <p className="mb-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
             Menus
@@ -385,5 +386,101 @@ function GlassPreview({ level }: { level: GlassLevel }) {
         <span className="h-0.5 w-1/2 rounded-full bg-popover-foreground/70" />
       </span>
     </span>
+  );
+}
+
+/** A CSS color (the theme's, in any notation) as #rrggbb, for a picker. */
+function toHex(css: string): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "#888888";
+  ctx.fillStyle = css;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * The Gradient background's own colors, angle and strength (all versions,
+ * synced with the rest of the settings); Theme colors goes back to the
+ * theme's own wash.
+ */
+function GradientEditor() {
+  const wash = useSettingsStore((s) => s.gradientWash);
+  const setWash = useSettingsStore((s) => s.setGradientWash);
+  const themeColors = (): [string, string, string] => {
+    const style = getComputedStyle(document.documentElement);
+    const read = (name: string) => toHex(style.getPropertyValue(name).trim());
+    return [read("--chart-1"), read("--chart-3"), read("--chart-2")];
+  };
+  const current = wash ?? { colors: themeColors(), angle: 135, strength: 1 };
+  const update = (change: Partial<typeof current>) =>
+    setWash({ ...current, ...change });
+  return (
+    <div className="space-y-3 rounded-lg border border-border p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm">Colors</span>
+        {current.colors.map((c, i) => (
+          <label
+            key={i}
+            className="relative size-8 cursor-pointer overflow-hidden rounded-full border border-border"
+            style={{ backgroundColor: c }}
+            title={["Start", "Middle", "End"][i]}
+          >
+            <input
+              type="color"
+              aria-label={`${["Start", "Middle", "End"][i]} color`}
+              value={c}
+              onChange={(e) => {
+                const colors = [...current.colors] as [string, string, string];
+                colors[i] = e.target.value;
+                update({ colors });
+              }}
+              className="absolute inset-0 cursor-pointer opacity-0"
+            />
+          </label>
+        ))}
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={() => setWash(null)}
+          disabled={!wash}
+          className="rounded-md px-2 py-1 text-muted-foreground text-xs hover:bg-muted disabled:opacity-40"
+        >
+          Theme colors
+        </button>
+      </div>
+      <label className="flex items-center gap-3 text-sm">
+        <span className="w-16">Angle</span>
+        <input
+          type="range"
+          min={0}
+          max={360}
+          step={5}
+          value={current.angle}
+          onChange={(e) => update({ angle: Number(e.target.value) })}
+          className="flex-1"
+        />
+        <span className="w-10 text-right text-muted-foreground tabular-nums">
+          {current.angle}°
+        </span>
+      </label>
+      <label className="flex items-center gap-3 text-sm">
+        <span className="w-16">Strength</span>
+        <input
+          type="range"
+          min={0.3}
+          max={2.5}
+          step={0.1}
+          value={current.strength}
+          onChange={(e) => update({ strength: Number(e.target.value) })}
+          className="flex-1"
+        />
+        <span className="w-10 text-right text-muted-foreground tabular-nums">
+          {Math.round(current.strength * 100)}%
+        </span>
+      </label>
+    </div>
   );
 }
