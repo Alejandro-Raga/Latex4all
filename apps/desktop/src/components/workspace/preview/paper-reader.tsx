@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { definable, type Lookup, LookupCard } from "./lookup-card";
 import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
 import { IS_IPAD } from "@/lib/platform";
 import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
@@ -44,6 +45,8 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
+  BookOpenTextIcon,
+  LanguagesIcon,
   ListTreeIcon,
   SearchIcon,
   LibraryIcon,
@@ -955,6 +958,7 @@ export function PaperReader({
   const [filing, setFiling] = useState<PdfTextSelection | null>(null);
   // A reference selected in the paper, being added to a reading list.
   const [citing, setCiting] = useState<PdfTextSelection | null>(null);
+  const [lookup, setLookup] = useState<Lookup | null>(null);
   // A highlight right-clicked: its menu, then the idea or topic picker.
   const [highlightMenu, setHighlightMenu] = useState<{
     annotation: PdfAnnotationRect;
@@ -1007,8 +1011,23 @@ export function PaperReader({
         label: "Add to read…",
         icon: <BookmarkPlusIcon className="size-4" />,
       },
+      // A word looked up, a passage translated.
+      ...(selection && definable(selection.text)
+        ? [
+            {
+              id: "define",
+              label: "Define",
+              icon: <BookOpenTextIcon className="size-4" />,
+            },
+          ]
+        : []),
+      {
+        id: "translate",
+        label: "Translate",
+        icon: <LanguagesIcon className="size-4" />,
+      },
     ],
-    [canHighlight, local],
+    [canHighlight, local, selection],
   );
 
   const recolor = async (a: PdfAnnotationRect, color: AnnotationColor) => {
@@ -1396,6 +1415,13 @@ export function PaperReader({
             } else if (id === "toread") {
               setCiting(selection);
               setSelection(null);
+            } else if (id === "define" || id === "translate") {
+              setLookup({
+                kind: id,
+                text: selection.text,
+                at: selection.position,
+              });
+              dismiss();
             }
           }}
           onHighlight={
@@ -1593,6 +1619,7 @@ export function PaperReader({
           onPick={(name) => fileExisting(paper, highlightMenu.annotation, name)}
         />
       )}
+      {lookup && <LookupCard lookup={lookup} onClose={() => setLookup(null)} />}
       {citing && (
         <CiteToRead
           text={citing.text}
