@@ -180,16 +180,8 @@ function claudeEdits(current: string, base: string, proposed: string) {
   return textChanges(current, mergeText(base, current, proposed).text);
 }
 
-/** Per-file editor state cache: fileId → { cursor, scrollTop } */
-const editorStateCache = new Map<
-  string,
-  { cursor: number; scrollTop: number }
->();
-
-/** Clear editor state cache (e.g., on project close). */
-export function clearEditorStateCache(): void {
-  editorStateCache.clear();
-}
+import { editorStateCache } from "./editor-state-cache";
+export { clearEditorStateCache } from "./editor-state-cache";
 
 /** One-click requests about the selected text: light work, so with "Auto"
  *  they go to the quickest model. */

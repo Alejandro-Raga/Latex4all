@@ -1,5 +1,7 @@
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -118,7 +120,12 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { ProjectWizard, type CreationMode } from "./project-wizard";
+import type { CreationMode } from "./project-wizard";
+
+// New-project wizard and its templates: loaded when asked for.
+const ProjectWizard = lazy(() =>
+  import("./project-wizard").then((m) => ({ default: m.ProjectWizard })),
+);
 import {
   type SettingsSection,
   SettingsView,
@@ -737,7 +744,9 @@ export function ProjectPicker() {
 
   if (wizardMode) {
     return (
-      <ProjectWizard mode={wizardMode} onBack={() => setWizardMode(null)} />
+      <Suspense fallback={null}>
+        <ProjectWizard mode={wizardMode} onBack={() => setWizardMode(null)} />
+      </Suspense>
     );
   }
 

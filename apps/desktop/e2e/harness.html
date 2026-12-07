@@ -105,6 +105,19 @@
               const at = Date.now() - hours * 3_600_000;
               return { mtime: at, birthtime: at - 86_400_000 * 40, isFile: false, isDirectory: true };
             }
+            // The same folder as the Rust side lists it (projects.rs).
+            if (cmd === "scan_project_folder") {
+              const root = String(args?.root ?? "");
+              const f = (rel) => ({ relativePath: rel, absolutePath: `${root}/${rel}`, size: 1000, mtime: 1 });
+              if (root.endsWith("Paper on corporate science")) {
+                const later = (window.__laterFiles ?? []).map(f);
+                return {
+                  files: [f("main.tex"), f("Draft v3.pdf"), f("Comments.docx"), f("figures/Figure 1.pdf"), f("figures/plot.py"), ...later],
+                  folders: ["figures"],
+                };
+              }
+              return { files: [], folders: [] };
+            }
             if (cmd === "plugin:fs|read_dir") {
               // One project with files: PDFs among the rest.
               const path = String(args?.path ?? "");

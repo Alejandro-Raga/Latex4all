@@ -28,7 +28,6 @@ import { cn } from "@/lib/utils";
 import { IS_IPAD } from "@/lib/platform";
 import { HelpDialog } from "@/components/help-view";
 import { ZoteroPdfDialog } from "@/components/zotero-pdf-dialog";
-import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
 import { NewNoteDialog } from "@/components/workspace/topic-menu";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -38,12 +37,27 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { ErrorFallback } from "@/components/error-fallback";
 import { createLogger } from "@/lib/debug/logger";
-import { EnvironmentOnboarding } from "@/components/environment-onboarding";
 import { UpdateManager } from "@/components/updater/update-manager";
 import { ZoteroTagRegistrySync } from "@/components/workspace/zotero-tag-registry-sync";
 import { ZoteroTagNotesSync } from "@/components/workspace/zotero-tag-notes-sync";
 
 const log = createLogger("app");
+
+// Setting up the desktop's tools and AI: loaded on the desktop only.
+const EnvironmentOnboarding = lazy(() =>
+  import("@/components/environment-onboarding").then((m) => ({
+    default: m.EnvironmentOnboarding,
+  })),
+);
+
+// The writing workspace (editor, chat, preview): loaded when a project is
+// opened to write, never by the iPad app, which hasn't it (parsing it at
+// every start made the iPad app slower to open).
+const WorkspaceLayout = lazy(() =>
+  import("@/components/workspace/workspace-layout").then((m) => ({
+    default: m.WorkspaceLayout,
+  })),
+);
 
 const LazyDebugPage = lazy(() =>
   import("@/components/debug/debug-page").then((m) => ({
@@ -207,7 +221,11 @@ function WorkspaceWithClaude() {
     return () => clearTimeout(timer);
   }, [initialized]);
 
-  return <WorkspaceLayout />;
+  return (
+    <Suspense fallback={null}>
+      <WorkspaceLayout />
+    </Suspense>
+  );
 }
 
 export function App({ onReady }: { onReady?: () => void }) {
@@ -345,7 +363,11 @@ export function App({ onReady }: { onReady?: () => void }) {
           </div>
           {/* Setting up the tools and updating: the desktop app's (the iPad
               app has none of those tools, and updates come from AltStore). */}
-          {!IS_IPAD && <EnvironmentOnboarding />}
+          {!IS_IPAD && (
+            <Suspense fallback={null}>
+              <EnvironmentOnboarding />
+            </Suspense>
+          )}
           <BugReportDialog />
           <SyncStoragePrompt />
           <ZoteroPdfDialog />

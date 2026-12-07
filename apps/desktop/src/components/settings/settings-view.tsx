@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { IS_IPAD } from "@/lib/platform";
 import {
   Select,
@@ -30,7 +30,10 @@ import {
   LaptopIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { ClaudeSetup } from "@/components/claude-setup";
+// The AI accounts' setup: loaded when Settings → Accounts is shown.
+const ClaudeSetup = lazy(() =>
+  import("@/components/claude-setup").then((m) => ({ default: m.ClaudeSetup })),
+);
 import { ThemeGrid } from "@/components/theme-picker";
 import { APP_THEMES } from "@/lib/app-themes";
 import { LanguagePacksSettings } from "@/components/settings/language-packs";
@@ -665,7 +668,9 @@ export function SettingsView({
       icon: KeyRoundIcon,
       body: (
         <>
-          <ClaudeSetup variant="embedded" />
+          <Suspense fallback={null}>
+            <ClaudeSetup variant="embedded" />
+          </Suspense>
           <AgentAccounts />
         </>
       ),
