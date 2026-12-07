@@ -167,6 +167,106 @@ export function caretNear(
 }
 
 /**
+ * `caretNear` for a drag: the pages' and lines' boxes are measured once
+ * (in the container's scrolled content, so a scroll meanwhile is allowed
+ * for), not at every move. Measuring every line at every move made
+ * dragging a selection lag on the iPad.
+ */
+export function caretFinder(container: HTMLElement) {
+  type Line = {
+    el: SVGTextElement;
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  };
+  const pages = new Map<Element, Line[]>();
+  const pageBoxes = [...container.querySelectorAll(".mupdf-page")].map(
+    (page) => {
+      const r = page.getBoundingClientRect();
+      return {
+        page,
+        top: r.top + container.scrollTop,
+        bottom: r.bottom + container.scrollTop,
+        left: r.left,
+        right: r.right,
+      };
+    },
+  );
+  const linesOf = (page: Element): Line[] => {
+    let lines = pages.get(page);
+    if (lines) return lines;
+    lines = [];
+    for (const el of page.querySelectorAll<SVGTextElement>(LINES)) {
+      if (!lineText(el) || el.getNumberOfChars() === 0) continue;
+      const r = el.getBoundingClientRect();
+      lines.push({
+        el,
+        top: r.top + container.scrollTop,
+        bottom: r.bottom + container.scrollTop,
+        left: r.left,
+        right: r.right,
+      });
+    }
+    pages.set(page, lines);
+    return lines;
+  };
+  return (x: number, clientY: number): TextPoint | null => {
+    // In content coordinates: the same however far it has scrolled since.
+    const y = clientY + container.scrollTop;
+    let page: Element | null = null;
+    let bestDist = Infinity;
+    for (const b of pageBoxes) {
+      if (
+        y >= b.top &&
+        y <= b.bottom &&
+        x >= b.left - 200 &&
+        x <= b.right + 200
+      ) {
+        page = b.page;
+        break;
+      }
+      const d = y < b.top ? b.top - y : y - b.bottom;
+      if (d < bestDist) {
+        bestDist = d;
+        page = b.page;
+      }
+    }
+    if (!page) return null;
+    let best: SVGTextElement | null = null;
+    let bestScore = Infinity;
+    for (const l of linesOf(page)) {
+      const dy = y < l.top ? l.top - y : y > l.bottom ? y - l.bottom : 0;
+      const dx = x < l.left ? l.left - x : x > l.right ? x - l.right : 0;
+      const score = dy * 1000 + dx;
+      if (score < bestScore) {
+        bestScore = score;
+        best = l.el;
+      }
+    }
+    if (!best) return null;
+    const node = lineText(best) as Text;
+    const m = best.getScreenCTM();
+    if (!m) return { node, offset: 0 };
+    const local = new DOMPoint(x, clientY).matrixTransform(m.inverse());
+    const n = best.getNumberOfChars();
+    for (let i = 0; i < n; i++) {
+      const b = charExtent(best, i);
+      if (local.x < b.x + b.width) {
+        return {
+          node,
+          offset: Math.min(
+            node.length,
+            local.x < b.x + b.width / 2 ? i : i + 1,
+          ),
+        };
+      }
+    }
+    return { node, offset: node.length };
+  };
+}
+
+/**
  * One client-space rectangle per selected line, covering just the selected
  * letters (not the whole line, as the browser reports for SVG text).
  */

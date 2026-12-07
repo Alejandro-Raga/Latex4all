@@ -283,6 +283,9 @@ export const MupdfPage = memo(function MupdfPage({
           {annotations.some((a) => a.type === "ink") && (
             <svg
               className="mupdf-annotation-ink"
+              // Ink keeps its own colors on a dark or tinted page, as the
+              // notes do (the page's filter is undone for it).
+              style={overlayFilter ? { filter: overlayFilter } : undefined}
               viewBox={`0 0 ${pageWidth} ${pageHeight}`}
               preserveAspectRatio="none"
               aria-hidden="true"

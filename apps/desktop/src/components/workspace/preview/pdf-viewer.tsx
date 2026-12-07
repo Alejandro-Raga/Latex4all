@@ -38,6 +38,7 @@ import {
 import { PDF_THEMES, type PdfTheme, pdfTheme } from "@/lib/pdf-themes";
 import { pdfSelectionText } from "@/lib/mupdf/selection-text";
 import {
+  caretFinder,
   caretNear,
   selectionLineRects,
 } from "@/lib/mupdf/text-layer-selection";
@@ -404,6 +405,8 @@ export function PdfViewer({
   // A selection handle being dragged (iPad): the end of the selection that
   // stays where it is.
   const handleFixedRef = useRef<{ node: Node; offset: number } | null>(null);
+  const handleFinderRef = useRef<ReturnType<typeof caretFinder> | null>(null);
+  const handleFrameRef = useRef(0);
   /** A selection handle dragged to a point (iPad): that end follows it;
    * let go, the selection is reported as a mouse selection is. */
   const dragHandle = useCallback(
@@ -419,13 +422,24 @@ export function PdfViewer({
             : { node: r.startContainer, offset: r.startOffset };
       }
       const fixed = handleFixedRef.current;
-      const at = caretNear(container, x, y);
-      if (at)
-        sel.setBaseAndExtent(fixed.node, fixed.offset, at.node, at.offset);
-      if (done) {
-        handleFixedRef.current = null;
-        container.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      handleFinderRef.current ??= caretFinder(container);
+      const find = handleFinderRef.current;
+      const move = () => {
+        handleFrameRef.current = 0;
+        const at = find(x, y);
+        if (at) {
+          sel.setBaseAndExtent(fixed.node, fixed.offset, at.node, at.offset);
+        }
+      };
+      if (handleFrameRef.current) cancelAnimationFrame(handleFrameRef.current);
+      if (!done) {
+        handleFrameRef.current = requestAnimationFrame(move);
+        return;
       }
+      move();
+      handleFixedRef.current = null;
+      handleFinderRef.current = null;
+      container.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     },
     [],
   );
@@ -1273,6 +1287,9 @@ export function PdfViewer({
       if (!start) return;
 
       event.preventDefault();
+      // On the iPad the touch pinch below zooms (smoothly); this only keeps
+      // the system from zooming the whole app.
+      if (IS_IPAD) return;
       const factor =
         (start.scale * readGestureScale(gesture)) / scaleRef.current;
       zoomAtPoint(scaleRef.current * factor, gesture.clientX, gesture.clientY);
@@ -1317,6 +1334,11 @@ export function PdfViewer({
       };
     };
 
+    // On the iPad the pages are only stretched while the fingers move (no
+    // page is drawn again), around the point between them, and drawn once
+    // at the new size when they let go: drawing every page at every step
+    // made pinching lag.
+    let stretch = 1;
     const handleTouchStart = (event: TouchEvent) => {
       const pinch = readTouchPinch(event.touches);
       if (!pinch) return;
@@ -1325,6 +1347,13 @@ export function PdfViewer({
         ...pinch,
         scale: scaleRef.current,
       };
+      stretch = 1;
+      const content = contentRef.current;
+      if (IS_IPAD && content) {
+        const box = content.getBoundingClientRect();
+        content.style.transformOrigin = `${pinch.x - box.left}px ${pinch.y - box.top}px`;
+        content.style.willChange = "transform";
+      }
     };
 
     const handleTouchMove = (event: TouchEvent) => {
@@ -1332,14 +1361,34 @@ export function PdfViewer({
       const pinch = readTouchPinch(event.touches);
       if (!start || !pinch || start.distance <= 0) return;
       event.preventDefault();
+      if (IS_IPAD) {
+        const target = clampPdfScale(
+          start.scale * (pinch.distance / start.distance),
+        );
+        stretch = target / start.scale;
+        const content = contentRef.current;
+        if (content) content.style.transform = `scale(${stretch})`;
+        return;
+      }
       const factor =
         (start.scale * (pinch.distance / start.distance)) / scaleRef.current;
       zoomAtPoint(scaleRef.current * factor, pinch.x, pinch.y);
     };
 
     const handleTouchEnd = () => {
-      if (containerRef.current && touchPinchRef.current) {
-        touchPinchRef.current = null;
+      const start = touchPinchRef.current;
+      if (!containerRef.current || !start) return;
+      touchPinchRef.current = null;
+      if (IS_IPAD) {
+        const content = contentRef.current;
+        if (content) {
+          content.style.transform = "";
+          content.style.willChange = "";
+        }
+        if (Math.abs(stretch - 1) > 0.01) {
+          zoomAtPoint(start.scale * stretch, start.x, start.y);
+        }
+        stretch = 1;
       }
     };
 
@@ -1406,9 +1455,27 @@ export function PdfViewer({
     let downAt = { x: 0, y: 0 };
     let scrollTimer: number | null = null;
 
+    // Lines measured once per drag (caretFinder), and the selection moved
+    // at most once a frame.
+    let finder: ReturnType<typeof caretFinder> | null = null;
+    let frame = 0;
+    const extendSoon = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          extend();
+        });
+      }
+    };
+    const extendNow = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      extend();
+    };
     const extend = () => {
       if (!anchor) return;
-      const focus = caretNear(container, lastPoint.x, lastPoint.y);
+      finder ??= caretFinder(container);
+      const focus = finder(lastPoint.x, lastPoint.y);
       if (!focus) return;
       window
         .getSelection()
@@ -1424,7 +1491,7 @@ export function PdfViewer({
         draggedRef.current = true;
       }
       lastPoint = { x: e.clientX, y: e.clientY };
-      extend();
+      extendSoon();
     };
     // Past the top or bottom edge, keep scrolling and selecting.
     const autoScroll = () => {
@@ -1442,6 +1509,8 @@ export function PdfViewer({
       }
     };
     const onUp = (e: MouseEvent) => {
+      extendNow();
+      finder = null;
       anchor = null;
       if (scrollTimer !== null) window.clearInterval(scrollTimer);
       scrollTimer = null;
@@ -1619,7 +1688,7 @@ export function PdfViewer({
         draggedRef.current = true;
       }
       lastPoint = { x: t.clientX, y: t.clientY };
-      extend();
+      extendSoon();
     };
     const onTouchEnd = () => {
       cancelHold();
@@ -1628,6 +1697,8 @@ export function PdfViewer({
         return;
       }
       if (!anchor) return;
+      extendNow();
+      finder = null;
       anchor = null;
       if (scrollTimer !== null) window.clearInterval(scrollTimer);
       scrollTimer = null;
@@ -1659,6 +1730,7 @@ export function PdfViewer({
     return () => {
       container.removeEventListener("mousedown", onDown);
       cancelHold();
+      if (frame) cancelAnimationFrame(frame);
       container.removeEventListener("touchstart", onTouchStart);
       container.removeEventListener("touchmove", onTouchMove);
       container.removeEventListener("touchend", onTouchEnd);

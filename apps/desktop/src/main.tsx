@@ -49,6 +49,21 @@ if (IS_IPAD) {
   // The iPad app: no title bar (the system's status bar is above), and a
   // class for touch-sized controls.
   document.documentElement.classList.add("ipad");
+  // The app never zooms as a whole (a pinch zooms the PDF it's on, see
+  // pdf-viewer): a zoomed app put menus and touches off from the finger,
+  // and was slow. No double-tap zoom either, so a tap isn't held back
+  // waiting for a second one.
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute(
+      "content",
+      "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+    );
+  for (const name of ["gesturestart", "gesturechange"]) {
+    document.addEventListener(name, (e) => e.preventDefault(), {
+      passive: false,
+    });
+  }
   // A long press is the right-click.
   installLongPress();
   installLagMonitor();
