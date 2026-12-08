@@ -3,6 +3,7 @@ import * as React from "react";
  * Pages for the WebKit end-to-end tests: one piece of the app at a time,
  * picked by ?scenario=, with Tauri stubbed out (no native side here).
  */
+import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorState } from "@codemirror/state";
@@ -814,6 +815,9 @@ if (scenario === "library") {
   // Zotero and the vault side by side, no project open; with ?vault=1, a
   // small linked vault (papers, topics, ideas) for the map.
   useDocumentStore.setState({ projectRoot: null } as never);
+  // The reader's full screen and split view, for tests to switch.
+  (window as any).readerFull = useReaderFull;
+  (window as any).readerSplit = useReaderSplit;
   if (params.get("vault")) {
     const files = new Map<string, string>();
     const papers = Array.from({ length: 14 }, (_, i) => `Paper${i + 1}`);

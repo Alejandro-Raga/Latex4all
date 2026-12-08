@@ -15,7 +15,11 @@ import { CiteToRead } from "@/components/planner/cite-to-read";
 import { paperLines } from "@/lib/mupdf/paper-lines";
 import { type Cite, findReference } from "@/lib/plan/references";
 import { useBookmarkStore } from "@/stores/bookmark-store";
-import { useReaderChrome, useReaderFull } from "@/stores/reader-full-store";
+import {
+  useReaderChrome,
+  useReaderFull,
+  useReaderSplit,
+} from "@/stores/reader-full-store";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { getOrOpenDocument } from "@/lib/mupdf/pdf-doc-cache";
 import {
@@ -45,6 +49,7 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
+  NotebookTextIcon,
   BookOpenTextIcon,
   LanguagesIcon,
   ListTreeIcon,
@@ -1184,6 +1189,7 @@ export function PaperReader({
             <span className="min-w-0 flex-1 truncate text-center font-medium text-[15px]">
               {paper.label}
             </span>
+            <NoteBeside itemKey={itemKey} />
             <RecentPapers current={itemKey} />
           </>
         )}
@@ -1867,5 +1873,32 @@ function Contents({
         </ul>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * The paper's note beside it (iPad split view): the vault opens to the
+ * right of the reader, on the note this paper has in it, if it has one.
+ */
+function NoteBeside({ itemKey }: { itemKey?: string }) {
+  const on = useReaderSplit((st) => st.on);
+  useEffect(() => () => useReaderSplit.setState({ on: false }), []);
+  return (
+    <Button
+      variant={on ? "secondary" : "ghost"}
+      className="h-10 shrink-0 gap-1.5 px-2 text-[15px]"
+      aria-pressed={on}
+      onClick={() => {
+        const next = !on;
+        useReaderSplit.setState({ on: next });
+        if (!next || !itemKey) return;
+        const vault = useVaultStore.getState();
+        const note = vault.index?.list.find((n) => n.zoteroKey === itemKey);
+        if (note) vault.open(note.name);
+      }}
+    >
+      <NotebookTextIcon className="size-5" />
+      Note
+    </Button>
   );
 }

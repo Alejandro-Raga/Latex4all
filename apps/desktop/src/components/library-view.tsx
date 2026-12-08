@@ -17,7 +17,7 @@ import {
   VaultStandalone,
 } from "@/components/workspace/vault-standalone";
 import { cn } from "@/lib/utils";
-import { useReaderFull } from "@/stores/reader-full-store";
+import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
 import { useLibraryPreview } from "@/components/zotero-pdf-dialog";
 import { confirmLeaveVaultEdit, useVaultStore } from "@/stores/vault-store";
 
@@ -106,13 +106,16 @@ export function LibraryView() {
   // Reading across the whole window: the Zotero library alone, the same
   // pane (not a new one), so the paper open stays open.
   const readerFull = useReaderFull((s) => s.on);
-  const both = layout.reference && layout.vault && !readerFull;
+  // Reading across the screen beside the vault (iPad's split view).
+  const split = useReaderSplit((s) => s.on) && readerFull;
+  const vaultShown = split || (layout.vault && !readerFull);
+  const both = layout.reference && vaultShown;
 
   const reference = layout.reference && (
     <Panel
       key="reference"
       id="reference"
-      order={layout.swapped ? 2 : 1}
+      order={layout.swapped && !split ? 2 : 1}
       minSize={25}
       className="min-h-0 min-w-0"
     >
@@ -123,11 +126,11 @@ export function LibraryView() {
       </PanelBoundary>
     </Panel>
   );
-  const vault = layout.vault && !readerFull && (
+  const vault = vaultShown && (
     <Panel
       key="vault"
       id="vault"
-      order={layout.swapped ? 1 : 2}
+      order={layout.swapped && !split ? 1 : 2}
       minSize={25}
       className="min-h-0 min-w-0"
     >
@@ -138,10 +141,12 @@ export function LibraryView() {
       </PanelBoundary>
     </Panel>
   );
+  // Split view is always side by side, the paper first.
+  const stacked = layout.stacked && !split;
   const handle = both && (
     <ResizeHandle
       key="handle"
-      direction={layout.stacked ? "horizontal" : "vertical"}
+      direction={stacked ? "horizontal" : "vertical"}
     />
   );
   const Swap = layout.stacked ? ArrowUpDownIcon : ArrowLeftRightIcon;
@@ -199,8 +204,8 @@ export function LibraryView() {
         )}
       </div>
       <PanelGroup
-        key={layout.stacked ? "stacked" : "side"}
-        direction={layout.stacked ? "vertical" : "horizontal"}
+        key={stacked ? "stacked" : split ? "split" : "side"}
+        direction={stacked ? "vertical" : "horizontal"}
         autoSaveId={
           both && !readerFull
             ? `library-view${layout.stacked ? "-stacked" : ""}${layout.swapped ? "-swapped" : ""}`
@@ -210,7 +215,7 @@ export function LibraryView() {
         // The bar sits under the drag strip, so the panes' headers needn't.
         style={{ "--titlebar-height": "0px" } as CSSProperties}
       >
-        {layout.swapped
+        {layout.swapped && !split
           ? [vault, handle, reference]
           : [reference, handle, vault]}
       </PanelGroup>

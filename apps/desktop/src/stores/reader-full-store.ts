@@ -52,3 +52,9 @@ export function setEditorFull(on: boolean) {
 export const useReaderChrome = create<{ hidden: boolean }>(() => ({
   hidden: false,
 }));
+
+/**
+ * The full-screen reader beside the vault (iPad): a paper and its note
+ * side by side, to take notes while reading.
+ */
+export const useReaderSplit = create<{ on: boolean }>(() => ({ on: false }));

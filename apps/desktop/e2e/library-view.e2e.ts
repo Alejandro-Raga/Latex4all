@@ -93,3 +93,23 @@ test("recently opened papers, at the top of the library", async ({ page }) => {
     page.getByRole("button", { name: "The simple economics" }),
   ).toBeVisible();
 });
+
+test("split view: the full-screen reader with the vault beside it", async ({
+  page,
+}) => {
+  await page.goto("/e2e/harness.html?scenario=library&vault=1&ipad");
+  const panes = page.locator(
+    '[data-panel-id="reference"], [data-panel-id="vault"]',
+  );
+  await expect(panes).toHaveCount(2);
+  // Reading across the screen: the vault goes.
+  await page.evaluate(() => (window as any).readerFull.setState({ on: true }));
+  await expect(panes).toHaveCount(1);
+  // Beside the paper: the vault back, to the right of it.
+  await page.evaluate(() => (window as any).readerSplit.setState({ on: true }));
+  await expect(panes).toHaveCount(2);
+  const [first, second] = await panes.evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-panel-id")),
+  );
+  expect([first, second]).toEqual(["reference", "vault"]);
+});
