@@ -100,7 +100,7 @@ export function LookupCard({
       <div
         role="dialog"
         aria-label={lookup.kind === "define" ? "Definition" : "Translation"}
-        className="fixed z-50 rounded-xl border border-border bg-popover p-3 shadow-xl"
+        className="glass fixed z-50 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
         style={{
           width,
           left: Math.max(

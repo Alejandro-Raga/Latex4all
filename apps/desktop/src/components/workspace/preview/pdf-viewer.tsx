@@ -551,20 +551,22 @@ export function PdfViewer({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const onClick = (e: MouseEvent) => {
+    // A citation at a point (a tap's, or a click's): its bubble shown, and
+    // true, so the tap does nothing else (its link isn't followed).
+    const tryCitation = (
+      clientX: number,
+      clientY: number,
+      target: Element | null,
+    ): boolean => {
       const show = onCitationTapRef.current;
-      if (!show || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey)
-        return;
-      if (draggedRef.current) return; // the end of a drag across text
+      if (!show) return false;
       // On a link inside the paper (a citation's, to the bibliography): the
       // link's own middle, as a finger's tap is given to the link near it.
-      const link = (e.target as Element | null)?.closest?.(
-        ".mupdf-link-layer a",
-      );
+      const link = target?.closest?.(".mupdf-link-layer a");
       const href = link?.getAttribute("href") ?? "";
-      if (link && !href.includes("#page=")) return;
-      let x = e.clientX;
-      let y = e.clientY;
+      if (link && !href.includes("#page=")) return false;
+      let x = clientX;
+      let y = clientY;
       if (link) {
         const r = link.getBoundingClientRect();
         x = r.left + r.width / 2;
@@ -584,7 +586,7 @@ export function PdfViewer({
         x < line.left - slack ||
         x > line.right + slack
       )
-        return;
+        return false;
       // The line with the ones before and after it, as a citation may be
       // broken across lines ("(Cohen & Levinthal, 1990; Zahra &" …).
       const lineEl = at.node.parentElement;
@@ -603,18 +605,59 @@ export function PdfViewer({
         text = citationAt(joined, base + i);
         if (text) break;
       }
-      if (!text) return;
+      if (!text) return false;
       window.getSelection()?.removeAllRanges();
-      e.preventDefault();
-      e.stopPropagation();
       show({
         text,
         pageNumber: at.page + 1,
         position: { left: x, top: line.bottom + 6 },
       });
+      return true;
+    };
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (draggedRef.current) return; // the end of a drag across text
+      if (!tryCitation(e.clientX, e.clientY, e.target as Element | null))
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    // On the iPad, the tap itself: a finger lifted where it went down, soon
+    // after. Its click (and the link's jump) is cancelled when it was on a
+    // citation.
+    let tap: { x: number; y: number; at: number } | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      const t = e.touches.length === 1 ? e.touches[0] : null;
+      tap =
+        t && (t as Touch & { touchType?: string }).touchType !== "stylus"
+          ? { x: t.clientX, y: t.clientY, at: e.timeStamp }
+          : null;
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      const t = e.changedTouches[0];
+      const start = tap;
+      tap = null;
+      if (!start || !t || e.touches.length > 0) return;
+      if (
+        Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10 ||
+        e.timeStamp - start.at > 350
+      )
+        return;
+      const target = document.elementFromPoint(t.clientX, t.clientY);
+      if (tryCitation(t.clientX, t.clientY, target)) e.preventDefault();
     };
     container.addEventListener("click", onClick, true);
-    return () => container.removeEventListener("click", onClick, true);
+    if (IS_IPAD) {
+      container.addEventListener("touchstart", onTouchStart, {
+        passive: true,
+      });
+      container.addEventListener("touchend", onTouchEnd, { passive: false });
+    }
+    return () => {
+      container.removeEventListener("click", onClick, true);
+      container.removeEventListener("touchstart", onTouchStart);
+      container.removeEventListener("touchend", onTouchEnd);
+    };
   }, []);
   // The pages' scroll, told as it moves (the iPad reader's bars follow it).
   useEffect(() => {

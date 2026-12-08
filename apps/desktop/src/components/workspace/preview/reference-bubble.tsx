@@ -60,7 +60,7 @@ export function ReferenceBubble({
       <div
         role="dialog"
         aria-label="Reference"
-        className="fixed z-50 max-h-[60vh] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl"
+        className="glass fixed z-50 max-h-[60vh] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
         style={{
           width,
           left: Math.max(

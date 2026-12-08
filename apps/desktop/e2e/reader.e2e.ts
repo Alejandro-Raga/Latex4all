@@ -283,3 +283,56 @@ test("iPad: a word held is selected whole, a citation tapped near shows its refe
   // Its note isn't typed into unasked: no keyboard on the iPad.
   await expect(page.getByPlaceholder(/Their measure of/)).not.toBeFocused();
 });
+
+test("iPad: a finger's tap on a citation's link shows the bubble and stays put", async ({
+  page,
+}) => {
+  await page.route(/api\.(crossref|openalex)\.org/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ message: { items: [] }, results: [] }),
+    }),
+  );
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await open(page, "scenario=reader&pdf=paper-ieee&ipad");
+  const lines = page.locator('[data-page-number="1"] .mupdf-text-layer text');
+  await expect
+    .poll(() => lines.count(), { timeout: 30_000 })
+    .toBeGreaterThan(8);
+  const scrolled = await page.evaluate(async () => {
+    const t = [
+      ...document.querySelectorAll(
+        '[data-page-number="1"] .mupdf-text-layer text',
+      ),
+    ].find((x) =>
+      (x.textContent ?? "").includes("inference attacks [4]"),
+    ) as SVGTextElement;
+    const i = (t.textContent ?? "").indexOf("[4]") + 1;
+    const [a, b] = (t.dataset.chars ?? "").split(",")[i].split(" ").map(Number);
+    const y0 = Number(t.dataset.top) + Number(t.dataset.height) / 2;
+    const p = new DOMPoint((a + b) / 2, y0).matrixTransform(
+      (t.ownerSVGElement as SVGSVGElement).getScreenCTM() as DOMMatrix,
+    );
+    const el = document.elementFromPoint(p.x, p.y) as Element;
+    const scroller = el.closest(".overflow-auto") as HTMLElement;
+    const before = scroller.scrollTop;
+    const touch = { identifier: 1, target: el, clientX: p.x, clientY: p.y };
+    const fire = (type: string, on: object[]) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, "touches", { value: on });
+      Object.defineProperty(ev, "targetTouches", { value: on });
+      Object.defineProperty(ev, "changedTouches", { value: [touch] });
+      el.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    fire("touchstart", [touch]);
+    const cancelled = fire("touchend", []);
+    await new Promise((r) => setTimeout(r, 300));
+    return { cancelled, moved: scroller.scrollTop - before };
+  });
+  expect(scrolled.cancelled).toBe(true);
+  expect(scrolled.moved).toBe(0);
+  await expect(page.getByRole("dialog", { name: "Reference" })).toContainText(
+    "Comprehensive privacy analysis of deep learning",
+  );
+});
