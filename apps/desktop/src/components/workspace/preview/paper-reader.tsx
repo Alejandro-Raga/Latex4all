@@ -17,10 +17,9 @@ import { paperLines } from "@/lib/mupdf/paper-lines";
 import { type Cite, citeText, findReference } from "@/lib/plan/references";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import {
-  setReaderFull,
+  useIPadPanels,
   useReaderChrome,
   useReaderFull,
-  useReaderSplit,
 } from "@/stores/reader-full-store";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { getOrOpenDocument } from "@/lib/mupdf/pdf-doc-cache";
@@ -51,8 +50,8 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
-  Maximize2Icon,
-  Minimize2Icon,
+  PanelLeftIcon,
+  PanelTopIcon,
   NotebookTextIcon,
   BookOpenTextIcon,
   LanguagesIcon,
@@ -542,6 +541,11 @@ export function PaperReader({
   // once you move through it (a look isn't reading), and the last page is
   // kept there once it has stayed put a moment.
   const itemKey = paper.zotero?.itemKey;
+  // The iPad's main reader (it has Back): its paper is the one whose note
+  // the vault pane shows.
+  useEffect(() => {
+    if (onBack) useIPadPanels.setState({ itemKey });
+  }, [onBack, itemKey]);
   useEffect(() => {
     if (!visible || !itemKey) return;
     useBookmarkStore.getState().opened(itemKey, paper.label);
@@ -898,6 +902,16 @@ export function PaperReader({
   // the palette. Not drawing, either one starts drawing.
   useEffect(() => {
     const onGesture = (e: Event) => {
+      // Two papers side by side: the one in use takes it (the main one has
+      // Back; the second hasn't).
+      const panels = useIPadPanels.getState();
+      if (
+        IS_IPAD &&
+        panels.side === "paper" &&
+        panels.second &&
+        (panels.active === "main") !== Boolean(onBack)
+      )
+        return;
       const { action, x, y } =
         (e as CustomEvent<{ action: string; x?: number; y?: number }>).detail ??
         {};
@@ -936,7 +950,7 @@ export function PaperReader({
       window.removeEventListener("pencil-double-tap", onGesture);
       window.removeEventListener("pencil-squeeze", onGesture);
     };
-  }, [drawingOn, commitInk, setChoice]);
+  }, [drawingOn, commitInk, setChoice, onBack]);
   // Leaving (or the app going away): what's drawn is saved now.
   useEffect(() => {
     const off = onFlush(commitInk);
@@ -1235,12 +1249,12 @@ export function PaperReader({
               <ChevronLeftIcon className="size-5" />
               Library
             </Button>
+            <PanelButtons at="start" />
             <span className="min-w-0 flex-1 truncate text-center font-medium text-[15px]">
               {paper.label}
             </span>
-            <NoteBeside itemKey={itemKey} />
             <RecentPapers current={itemKey} />
-            <FullScreenButton />
+            <PanelButtons at="end" />
           </>
         )}
         {!inline && (
@@ -1940,46 +1954,53 @@ function Contents({
 }
 
 /**
- * The paper's note beside it (iPad split view): the vault opens in a pane to
- * the right of the reader, on this paper's note when it has one. It stays
- * open as other papers are read, each with its own note.
+ * The iPad reader's buttons for what's around the paper: the library slid
+ * over it, and the vault (the paper's note, or a second paper) beside it.
+ * Each sits on the side its panel comes from: the library's at the start
+ * of the bar when it comes from the left (or top), else at the end.
  */
-function NoteBeside({ itemKey }: { itemKey?: string }) {
-  const on = useReaderSplit((st) => st.on);
-  useEffect(() => {
-    if (on) useReaderSplit.setState({ itemKey });
-  }, [on, itemKey]);
-  return (
+function PanelButtons({ at }: { at: "start" | "end" }) {
+  const library = useIPadPanels((st) => st.library);
+  const side = useIPadPanels((st) => st.side);
+  const edges = useIPadPanels((st) => st.edges);
+  const libraryFirst = edges.library === "left" || edges.library === "top";
+  const showLibrary = (at === "start") === libraryFirst;
+  const LibraryPanelIcon =
+    edges.library === "right"
+      ? PanelRightIcon
+      : edges.library === "top"
+        ? PanelTopIcon
+        : PanelLeftIcon;
+  return showLibrary ? (
     <Button
-      variant={on ? "secondary" : "ghost"}
-      className="h-10 shrink-0 gap-1.5 px-2 text-[15px]"
-      aria-pressed={on}
+      variant={library ? "secondary" : "ghost"}
+      size="icon"
+      className="size-10 shrink-0"
+      aria-pressed={library}
+      title="Library"
+      aria-label="Show the library"
+      onClick={() =>
+        useIPadPanels.setState({ library: !library, picking: false })
+      }
+    >
+      <LibraryPanelIcon className="size-5" />
+    </Button>
+  ) : (
+    <Button
+      variant={side ? "secondary" : "ghost"}
+      size="icon"
+      className="size-10 shrink-0"
+      aria-pressed={Boolean(side)}
+      title="Vault"
+      aria-label="Show the vault"
       onClick={() => {
-        const next = !on;
-        useReaderSplit.setState({ on: next, itemKey });
-        if (next) setReaderFull(true);
+        const st = useIPadPanels.getState();
+        useIPadPanels.setState({
+          side: st.side ? null : st.second ? "paper" : "note",
+        });
       }}
     >
       <NotebookTextIcon className="size-5" />
-      Note
-    </Button>
-  );
-}
-
-/** Reading across the whole screen, or back beside the list. */
-function FullScreenButton() {
-  const full = useReaderFull((st) => st.on);
-  const Icon = full ? Minimize2Icon : Maximize2Icon;
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-10 shrink-0"
-      onClick={() => setReaderFull(!full)}
-      title={full ? "Exit full screen" : "Full screen"}
-      aria-label={full ? "Exit full screen" : "Full screen"}
-    >
-      <Icon className="size-5" />
     </Button>
   );
 }

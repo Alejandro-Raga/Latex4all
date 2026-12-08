@@ -17,7 +17,14 @@ import {
   VaultStandalone,
 } from "@/components/workspace/vault-standalone";
 import { cn } from "@/lib/utils";
-import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
+import {
+  type Edge,
+  resetIPadPanels,
+  useIPadPanels,
+  useReaderFull,
+} from "@/stores/reader-full-store";
+import { InUse, IPadSidePane } from "@/components/ipad-side-pane";
+import { IS_IPAD } from "@/lib/platform";
 import { useLibraryPreview } from "@/components/zotero-pdf-dialog";
 import { confirmLeaveVaultEdit, useVaultStore } from "@/stores/vault-store";
 
@@ -105,28 +112,46 @@ export function LibraryView() {
   };
   // Reading across the whole window: the Zotero library alone, the same
   // pane (not a new one), so the paper open stays open.
-  // Full screen and split view end when the page goes.
+  // Full screen and what's around it end when the page goes.
   useEffect(
     () => () => {
       useReaderFull.getState().set(false);
-      useReaderSplit.setState({ on: false });
+      resetIPadPanels();
     },
     [],
   );
   const readerFull = useReaderFull((s) => s.on);
-  // Reading across the screen beside the vault (iPad's split view).
-  const split = useReaderSplit((s) => s.on) && readerFull;
-  const vaultShown = split || (layout.vault && !readerFull);
+  const vaultShown = layout.vault && !readerFull;
   const both = layout.reference && vaultShown;
+  // iPad: a paper open fills the screen; the library slides over it and
+  // the vault (or a second paper) comes in beside it, from the sides the
+  // Library's arrangement puts them on. One above the other only standing
+  // up (lying down, a pane at the bottom leaves too little height).
+  const portrait = usePortrait();
+  const edges: { library: Edge; side: Edge } =
+    layout.stacked && portrait
+      ? layout.swapped
+        ? { library: "bottom", side: "top" }
+        : { library: "top", side: "bottom" }
+      : layout.swapped
+        ? { library: "right", side: "left" }
+        : { library: "left", side: "right" };
+  useEffect(() => {
+    if (IS_IPAD) useIPadPanels.setState({ edges });
+  }, [edges.library, edges.side]);
+  // The paper closed: what was around it goes too.
+  useEffect(() => {
+    if (IS_IPAD && !readerFull) resetIPadPanels();
+  }, [readerFull]);
+  const twoPapers = useIPadPanels((s) => s.side === "paper" && !!s.second);
+  const mainActive = useIPadPanels((s) => s.active === "main");
 
   const reference = layout.reference && (
     <Panel
       key="reference"
       id="reference"
-      order={layout.swapped && !split ? 2 : 1}
+      order={layout.swapped ? 2 : 1}
       minSize={25}
-      // Split view: the paper wide, its note in a pane beside.
-      defaultSize={split ? 62 : undefined}
       className="min-h-0 min-w-0"
     >
       <PanelBoundary name="Library">
@@ -140,9 +165,8 @@ export function LibraryView() {
     <Panel
       key="vault"
       id="vault"
-      order={layout.swapped && !split ? 1 : 2}
+      order={layout.swapped ? 1 : 2}
       minSize={25}
-      defaultSize={split ? 38 : undefined}
       className="min-h-0 min-w-0"
     >
       <PanelBoundary name="Vault">
@@ -152,8 +176,7 @@ export function LibraryView() {
       </PanelBoundary>
     </Panel>
   );
-  // Split view is always side by side, the paper first.
-  const stacked = layout.stacked && !split;
+  const stacked = layout.stacked;
   const handle = both && (
     <ResizeHandle
       key="handle"
@@ -214,24 +237,41 @@ export function LibraryView() {
           </>
         )}
       </div>
-      <PanelGroup
-        // Not rebuilt for split view: that would reload the paper (and the
-        // library pane, leaving, ends full screen).
-        key={layout.stacked ? "stacked" : "side"}
-        direction={stacked ? "vertical" : "horizontal"}
-        autoSaveId={
-          both && !readerFull
-            ? `library-view${layout.stacked ? "-stacked" : ""}${layout.swapped ? "-swapped" : ""}`
-            : undefined
-        }
-        className="min-h-0 flex-1"
-        // The bar sits under the drag strip, so the panes' headers needn't.
-        style={{ "--titlebar-height": "0px" } as CSSProperties}
+      <div
+        className={cn(
+          "relative flex min-h-0 flex-1",
+          (edges.side === "top" || edges.side === "bottom") && "flex-col",
+        )}
       >
-        {layout.swapped && !split
-          ? [vault, handle, reference]
-          : [reference, handle, vault]}
-      </PanelGroup>
+        <div
+          className="relative flex min-h-0 min-w-0 flex-1"
+          style={{ order: 1 }}
+          onPointerDownCapture={
+            IS_IPAD && twoPapers
+              ? () => useIPadPanels.setState({ active: "main" })
+              : undefined
+          }
+        >
+          {IS_IPAD && twoPapers && mainActive && <InUse />}
+          <PanelGroup
+            key={layout.stacked ? "stacked" : "side"}
+            direction={stacked ? "vertical" : "horizontal"}
+            autoSaveId={
+              both && !readerFull
+                ? `library-view${layout.stacked ? "-stacked" : ""}${layout.swapped ? "-swapped" : ""}`
+                : undefined
+            }
+            className="min-h-0 flex-1"
+            // The bar sits under the drag strip, so the panes' headers needn't.
+            style={{ "--titlebar-height": "0px" } as CSSProperties}
+          >
+            {layout.swapped
+              ? [vault, handle, reference]
+              : [reference, handle, vault]}
+          </PanelGroup>
+        </div>
+        {IS_IPAD && <IPadSidePane edge={edges.side} />}
+      </div>
     </div>
   );
 }
@@ -263,4 +303,20 @@ function PaneToggle({
       {label}
     </button>
   );
+}
+
+/** Whether the screen is standing up (taller than wide), followed. */
+function usePortrait(): boolean {
+  const query = "(orientation: portrait)";
+  const [portrait, setPortrait] = useState(
+    () => window.matchMedia?.(query).matches ?? false,
+  );
+  useEffect(() => {
+    const list = window.matchMedia?.(query);
+    if (!list) return;
+    const change = () => setPortrait(list.matches);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, []);
+  return portrait;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, memo } from "react";
+import { liveViewers } from "@/lib/mupdf/viewers";
 import { inkOutline, strokePoints } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
 import { mergeLineRects } from "@/lib/pdf-line-rects";
@@ -101,8 +102,10 @@ export const MupdfPage = memo(function MupdfPage({
     let dpr = window.devicePixelRatio || 1;
     if (IS_IPAD) {
       const pixels = pageWidth * pageHeight * (renderScale * dpr) ** 2;
-      if (pixels > IPAD_MAX_PAGE_PIXELS) {
-        dpr *= Math.sqrt(IPAD_MAX_PAGE_PIXELS / pixels);
+      // Two papers open: each page a little less sharp, both within memory.
+      const budget = IPAD_MAX_PAGE_PIXELS / (liveViewers.count > 1 ? 1.8 : 1);
+      if (pixels > budget) {
+        dpr *= Math.sqrt(budget / pixels);
       }
     }
     const dpi = renderScale * 72 * dpr;

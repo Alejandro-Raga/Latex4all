@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { addPaperToVault } from "@/lib/vault/add-paper";
-import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
+import { useIPadPanels, useReaderFull } from "@/stores/reader-full-store";
 import { HOLD, IS_IPAD } from "@/lib/platform";
 import { usePinchZoom } from "@/hooks/use-pinch-zoom";
 import {
@@ -235,7 +235,9 @@ export function VaultPanel({
   const ready = Boolean(index);
   // Beside a paper read across the screen (iPad split view): that paper's
   // note, when it has one, rather than where the Library's vault was.
-  const splitKey = useReaderSplit((s) => (s.on ? s.itemKey : undefined));
+  const splitKey = useIPadPanels((s) =>
+    s.side === "note" ? s.itemKey : undefined,
+  );
   const readerFull = useReaderFull((s) => s.on);
   const paperNote = (() => {
     if (!standalone || !readerFull || !splitKey || !index) return undefined;
@@ -248,9 +250,9 @@ export function VaultPanel({
     if (!ready) return;
     if (standalone)
       void enterLibraryVault().then(() => {
-        const s = useReaderSplit.getState();
+        const s = useIPadPanels.getState();
         const name =
-          s.on && useReaderFull.getState().on && s.itemKey
+          s.side === "note" && useReaderFull.getState().on && s.itemKey
             ? useVaultStore
                 .getState()
                 .index?.list.find((n) => n.zoteroKey === s.itemKey)?.name

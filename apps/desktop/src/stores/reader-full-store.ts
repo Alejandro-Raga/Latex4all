@@ -53,11 +53,49 @@ export const useReaderChrome = create<{ hidden: boolean }>(() => ({
   hidden: false,
 }));
 
+/** A side of the screen a panel slides in from. */
+export type Edge = "left" | "right" | "top" | "bottom";
+
 /**
- * The full-screen reader beside the vault (iPad): a paper and its note
- * side by side, to take notes while reading. Stays on from paper to paper
- * until turned off; itemKey is the paper read, whose note the vault opens.
+ * The iPad's Library page around a paper read across the screen: the
+ * library list slid over it (from `edges.library`), and a pane beside it
+ * (from `edges.side`) holding the paper's note or a second paper. The
+ * edges follow the Library's own arrangement (swapped, stacked).
  */
-export const useReaderSplit = create<{ on: boolean; itemKey?: string }>(() => ({
-  on: false,
+export interface IPadPanels {
+  library: boolean;
+  side: "note" | "paper" | null;
+  /** The paper read, whose note the pane shows. */
+  itemKey?: string;
+  /** The paper read beside it. */
+  second?: {
+    itemKey: string;
+    label: string;
+    /** Where in it to show (a note's "p. 4" link). */
+    focus?: { annotationKey: string | null; page: number | null; at: number };
+  };
+  /** The next paper picked in the library opens beside, not in place. */
+  picking: boolean;
+  /** The reader last touched (Pencil gestures go to it). */
+  active: "main" | "second";
+  edges: { library: Edge; side: Edge };
+}
+
+export const useIPadPanels = create<IPadPanels>(() => ({
+  library: false,
+  side: null,
+  picking: false,
+  active: "main",
+  edges: { library: "left", side: "right" },
 }));
+
+/** Everything around the paper put away (it was closed, or the page left). */
+export function resetIPadPanels() {
+  useIPadPanels.setState({
+    library: false,
+    side: null,
+    second: undefined,
+    picking: false,
+    active: "main",
+  });
+}

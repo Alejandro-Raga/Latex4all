@@ -287,7 +287,8 @@ export function InkPalette({
         "fixed z-40 flex items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl",
         at
           ? "ring-2 ring-primary/40 transition-[left,top] duration-150"
-          : "bottom-6 left-1/2 -translate-x-1/2",
+          : // Above a pane at the bottom of the screen (ipad-side-pane).
+            "bottom-[var(--ink-palette-bottom,1.5rem)] left-1/2 -translate-x-1/2",
       )}
       style={
         at

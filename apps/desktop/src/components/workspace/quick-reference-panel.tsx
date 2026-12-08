@@ -1,4 +1,5 @@
 import { pdfVersion } from "@/lib/pdf-notes";
+import { loadZoteroPaper } from "@/lib/zotero-paper";
 import { IS_IPAD } from "@/lib/platform";
 import { keepPlace, loadCurrent, placeNow } from "@/lib/place-memory";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -16,7 +17,11 @@ import { ResizeHandle } from "@/components/ui/resize-handle";
 import { readFile, stat } from "@tauri-apps/plugin-fs";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Panel, PanelGroup } from "react-resizable-panels";
-import { setReaderFull, useReaderFull } from "@/stores/reader-full-store";
+import {
+  setReaderFull,
+  useIPadPanels,
+  useReaderFull,
+} from "@/stores/reader-full-store";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import { addPdfToZotero } from "@/lib/zotero-file-upload";
 import { inProject, useNav } from "@/stores/nav-store";
@@ -79,11 +84,7 @@ import {
   type FsProjectFile,
   type ProjectFileType,
 } from "@/lib/tauri/fs";
-import {
-  findPdfAttachment,
-  fetchAnnotations,
-  type ZoteroItemSummary,
-} from "@/lib/zotero-api";
+import { type ZoteroItemSummary } from "@/lib/zotero-api";
 import {
   filterByConditions,
   NO_REFERENCE_FILTER,
@@ -119,9 +120,8 @@ import {
 } from "@/lib/reference-import";
 import { cn } from "@/lib/utils";
 import type { CitePlace } from "@/lib/vault/project-note";
-import { itemsIn, pdfOf, useZoteroLibrary } from "@/lib/zotero-library";
+import { itemsIn, useZoteroLibrary } from "@/lib/zotero-library";
 import { usePageCounts, zoteroPageCount } from "@/lib/page-counts";
-import { zoteroPdfBytes } from "@/lib/zotero-pdf-cache";
 import { addPaperToVault } from "@/lib/vault/add-paper";
 import { useVaultStore } from "@/stores/vault-store";
 import { useSettingsWindow } from "@/stores/settings-window-store";
@@ -147,7 +147,6 @@ import { LibraryFilterRow } from "./library-filter";
 import { FilterToggle } from "./vault-filter";
 import { createLogger } from "@/lib/debug/logger";
 import { DockHeaderBar, DockWideButton } from "./dock/dock-section";
-import { canOpenPdf } from "@/lib/zotero-source";
 import { onPdfWritten } from "@/lib/pdf-written";
 
 const log = createLogger("quick-reference");
@@ -454,9 +453,30 @@ export function QuickReferencePanel({
     });
   }, []);
 
+  // A paper picked in the list. On the iPad with a paper open, the list
+  // slid over it goes away again; and when a second paper is being chosen,
+  // it opens beside the one read rather than in its place.
+  const choose = useCallback((file: SelectedFile) => {
+    if (IS_IPAD && useReaderFull.getState().on) {
+      const panels = useIPadPanels.getState();
+      if (panels.picking && file.source === "zotero") {
+        useIPadPanels.setState({
+          second: { itemKey: file.itemKey, label: file.label },
+          side: "paper",
+          picking: false,
+          library: false,
+          active: "second",
+        });
+        return;
+      }
+      useIPadPanels.setState({ library: false, picking: false });
+    }
+    setSelectedFile(file);
+  }, []);
+
   const selectFile = useCallback((node: TreeNode) => {
     if (!node.absolutePath || node.kind === "folder") return;
-    setSelectedFile({
+    choose({
       source: "fs",
       id: node.absolutePath,
       label: node.relativePath,
@@ -501,7 +521,9 @@ export function QuickReferencePanel({
       }
       const file = saved.file as SelectedFile | undefined;
       // A paper asked for meanwhile (from the Planner, a link) stays.
-      if (file && typeof file.id === "string") {
+      // Not on the iPad: a paper there fills the screen, and it opens on
+      // the library (the paper is first among Recently opened).
+      if (file && typeof file.id === "string" && !IS_IPAD) {
         restoredFile.current = file.id;
         setSelectedFile((now) => now ?? file);
       }
@@ -603,7 +625,7 @@ export function QuickReferencePanel({
   }, []);
 
   const showZoteroItem = useCallback((item: ZoteroItemSummary) => {
-    setSelectedFile({
+    choose({
       source: "zotero",
       id: `zotero:${item.key}`,
       label: item.title,
@@ -655,50 +677,11 @@ export function QuickReferencePanel({
         if (!zoteroApiKey || !zoteroUserID) {
           return { kind: "error", message: "Not connected to Zotero." };
         }
-        // Where the PDF is, from the saved library when it knows (offline
-        // too), else asked of Zotero.
-        const known = useZoteroLibrary.getState().mirror;
-        const attachment =
-          (known && pdfOf(known, selectedFile.itemKey)) ??
-          (await findPdfAttachment(
-            zoteroApiKey,
-            zoteroUserID,
-            selectedFile.itemKey,
-          ));
-        if (!attachment) return { kind: "unsupported" };
-        if (!(await canOpenPdf(attachment))) {
-          return {
-            kind: "error",
-            message:
-              "This PDF is a linked file in Zotero, not uploaded to Zotero storage. Open Zotero to view it here.",
-          };
-        }
-        const [data, annotationsResult] = await Promise.all([
-          zoteroPdfBytes(zoteroApiKey, zoteroUserID, attachment),
-          fetchAnnotations(zoteroApiKey, zoteroUserID, attachment.key)
-            .then((annotations) => ({ annotations, error: undefined }))
-            .catch((err) => {
-              const message = err instanceof Error ? err.message : String(err);
-              log.warn("Failed to load Zotero annotations", {
-                attachmentKey: attachment.key,
-                error: message,
-              });
-              return { annotations: [] as PdfAnnotationRect[], error: message };
-            }),
-        ]);
-        log.info("Zotero annotations loaded", {
-          attachmentKey: attachment.key,
-          count: annotationsResult.annotations.length,
-          pageIndexes: annotationsResult.annotations.map((a) => a.pageIndex),
-          error: annotationsResult.error,
-        });
-        return {
-          kind: "pdf",
-          data,
-          annotations: annotationsResult.annotations,
-          annotationsError: annotationsResult.error,
-          attachmentKey: attachment.key,
-        };
+        return loadZoteroPaper(
+          zoteroApiKey,
+          zoteroUserID,
+          selectedFile.itemKey,
+        );
       }
 
       switch (selectedFile.type) {
@@ -913,8 +896,291 @@ export function QuickReferencePanel({
     </>
   );
 
+  // The list to pick from, and a project's files: beside the paper, or on
+  // the iPad slid over it (a paper open there fills the screen).
+  const browseList = (
+    <div className="h-full overflow-y-auto p-2">
+      {recentPapers.length > 0 && (
+        <FoldSection
+          id="recent"
+          title="Recently opened"
+          count={recentPapers.length}
+        >
+          <div className="flex flex-col">
+            {recentPapers.map((r) => (
+              <button
+                key={r.itemKey}
+                type="button"
+                onClick={() =>
+                  selectZoteroItem({
+                    key: r.itemKey,
+                    title: r.label,
+                  } as ZoteroItemSummary)
+                }
+                className={cn(
+                  "flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] hover:bg-muted/70",
+                  selectedFile?.source === "zotero" &&
+                    selectedFile.itemKey === r.itemKey &&
+                    "bg-muted",
+                )}
+              >
+                <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{r.label}</span>
+              </button>
+            ))}
+          </div>
+        </FoldSection>
+      )}
+      <FoldSection
+        id="projects"
+        title="Projects"
+        count={availableProjects.length}
+        action={
+          // Opening a folder: the computers' (none to pick on
+          // the iPad).
+          IS_IPAD ? undefined : (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              onClick={handleBrowse}
+              title="Open folder…"
+              aria-label="Open folder"
+            >
+              <FolderOpenIcon className="size-3.5" />
+            </Button>
+          )
+        }
+      >
+        <ReferenceProjects
+          projects={availableProjects}
+          onOpen={openReferenceProject}
+          onBrowse={handleBrowse}
+        />
+      </FoldSection>
+
+      <FoldSection
+        id="zotero"
+        title="Zotero"
+        action={zoteroAuthenticated ? <ZoteroRefresh /> : undefined}
+      >
+        {!zoteroAuthenticated ? (
+          <button
+            type="button"
+            onClick={() => useSettingsWindow.getState().show("zotero")}
+            className="px-2 py-1 text-left text-muted-foreground text-xs hover:text-foreground"
+          >
+            Connect Zotero in Settings to browse your library here.
+          </button>
+        ) : (
+          <div className="flex flex-col gap-0.5">
+            {/* Narrow sidebar: the order and filters wrap under
+                the search box instead of squeezing it shut. */}
+            <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2">
+              <div className="relative min-w-32 flex-1">
+                <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={zoteroQuery}
+                  onChange={(e) => setZoteroQuery(e.target.value)}
+                  placeholder="Search title or author…"
+                  aria-label="Search references by title or author"
+                  title="Also: author:nelson, year:1990-2005, year:>2010, type:book"
+                  className="h-7 pr-7 pl-7 text-xs"
+                />
+                {zoteroQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setZoteroQuery("")}
+                    aria-label="Clear search"
+                    className="absolute top-1/2 right-1.5 flex size-4 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                )}
+              </div>
+              <Select
+                value={zoteroSort}
+                onValueChange={(value) => setZoteroSort(value as ReferenceSort)}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="h-7! w-auto shrink-0 text-xs"
+                  aria-label="Order references"
+                  title="Order references"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REFERENCE_SORTS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.value === "relevance" && !zoteroQuery.trim()
+                        ? "Default"
+                        : option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FilterToggle
+                open={showZoteroFilters}
+                active={referenceFilterActive(zoteroFilter)}
+                onToggle={() => setShowZoteroFilters((v) => !v)}
+              />
+              {currentProjectRoot && (
+                <CitedToggle on={citedOnly} onChange={setCitedOnly} />
+              )}
+            </div>
+            {showZoteroFilters && (
+              <LibraryFilterRow
+                items={zoteroItemsByCollection.get(MY_LIBRARY_KEY) ?? []}
+                filter={zoteroFilter}
+                onChange={setZoteroFilter}
+              />
+            )}
+            {citedOnly && currentProjectRoot ? (
+              <>
+                <CitedHeader order={citedOrder} onOrder={setCitedOrder}>
+                  {!libraryReady ? (
+                    "Loading your library…"
+                  ) : (
+                    <>
+                      {cited.items.length} cited in this project
+                      {cited.missing.length > 0 && (
+                        <>
+                          {" · "}
+                          <span title={cited.missing.join(", ")}>
+                            {cited.missing.length} not in Zotero:
+                          </span>{" "}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void addCitekeysToZoteroWithToast(cited.missing)
+                            }
+                            className="text-primary hover:underline"
+                          >
+                            add
+                          </button>
+                          {vaultReady && (
+                            <>
+                              {" · "}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void addCitekeysToVault(cited.missing)
+                                }
+                                className="text-primary hover:underline"
+                                title="Adds them to Zotero, then writes their notes"
+                              >
+                                add with notes
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </CitedHeader>
+                {orderCited(
+                  matchingQuery(
+                    cited.items.filter(
+                      (c) =>
+                        filterByConditions([c.item], zoteroFilter).length > 0,
+                    ),
+                    zoteroQuery,
+                  ),
+                  (c) => c.places,
+                  (c) => cited.items.indexOf(c),
+                  citedOrder,
+                ).map(({ item, places }) => (
+                  <ZoteroItemRow
+                    key={item.key}
+                    item={item}
+                    isSelected={selectedZoteroItemKey === item.key}
+                    onSelect={selectZoteroItem}
+                    places={places}
+                  />
+                ))}
+              </>
+            ) : searching ? (
+              <ZoteroSearchResults
+                results={searchResults}
+                loading={zoteroLoadingKeys.has(MY_LIBRARY_KEY)}
+                error={zoteroErrorKeys.get(MY_LIBRARY_KEY)}
+                selectedItemKey={selectedZoteroItemKey}
+                onSelectItem={selectZoteroItem}
+              />
+            ) : (
+              <>
+                <ZoteroTreeRow
+                  icon={BookOpenIcon}
+                  label="My Library"
+                  collectionKey={null}
+                  expanded={expandedZoteroCollections.has(MY_LIBRARY_KEY)}
+                  onToggle={() => toggleZoteroNode(MY_LIBRARY_KEY, null)}
+                />
+                {expandedZoteroCollections.has(MY_LIBRARY_KEY) && (
+                  <ZoteroNestedGroup>
+                    <ZoteroItemsSlot
+                      items={zoteroItemsByCollection.get(MY_LIBRARY_KEY)}
+                      loading={zoteroLoadingKeys.has(MY_LIBRARY_KEY)}
+                      error={zoteroErrorKeys.get(MY_LIBRARY_KEY)}
+                      selectedItemKey={selectedZoteroItemKey}
+                      onSelectItem={selectZoteroItem}
+                      sort={zoteroSort}
+                    />
+                  </ZoteroNestedGroup>
+                )}
+                {zoteroCollectionTree.map((node) => (
+                  <ZoteroCollectionTree
+                    key={node.key}
+                    node={node}
+                    expandedKeys={expandedZoteroCollections}
+                    onToggleExpand={toggleZoteroNode}
+                    itemsByCollection={zoteroItemsByCollection}
+                    loadingKeys={zoteroLoadingKeys}
+                    errorKeys={zoteroErrorKeys}
+                    selectedItemKey={selectedZoteroItemKey}
+                    onSelectItem={selectZoteroItem}
+                    sort={zoteroSort}
+                  />
+                ))}
+              </>
+            )}
+          </div>
+        )}
+      </FoldSection>
+    </div>
+  );
+  const projectTree = (
+    <div className="h-full overflow-y-auto p-1.5">
+      {treeLoading && (
+        <div className="flex items-center gap-2 p-2 text-muted-foreground text-xs">
+          <Loader2Icon className="size-3.5 animate-spin" />
+          Reading project…
+        </div>
+      )}
+      {treeError && <p className="p-2 text-destructive text-xs">{treeError}</p>}
+      {tree && !treeLoading && (
+        <TreeView
+          node={tree}
+          depth={0}
+          expanded={expanded}
+          onToggleFolder={toggleFolder}
+          selectedPath={
+            selectedFile?.source === "fs" ? selectedFile.label : null
+          }
+          onSelectFile={selectFile}
+        />
+      )}
+    </div>
+  );
+
   return (
-    <div className="flex h-full min-w-0 flex-col bg-background">
+    <div className="relative flex h-full min-w-0 flex-col bg-background">
+      {IS_IPAD && fullPreview && (
+        <LibraryDrawer>
+          {refProjectPath ? projectTree : browseList}
+        </LibraryDrawer>
+      )}
       <DockHeaderBar>
         {refProjectPath ? (
           <Button
@@ -963,282 +1229,7 @@ export function QuickReferencePanel({
               minSize={20}
               className="min-h-0"
             >
-              <div className="h-full overflow-y-auto p-2">
-                {recentPapers.length > 0 && (
-                  <FoldSection
-                    id="recent"
-                    title="Recently opened"
-                    count={recentPapers.length}
-                  >
-                    <div className="flex flex-col">
-                      {recentPapers.map((r) => (
-                        <button
-                          key={r.itemKey}
-                          type="button"
-                          onClick={() =>
-                            selectZoteroItem({
-                              key: r.itemKey,
-                              title: r.label,
-                            } as ZoteroItemSummary)
-                          }
-                          className={cn(
-                            "flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] hover:bg-muted/70",
-                            selectedFile?.source === "zotero" &&
-                              selectedFile.itemKey === r.itemKey &&
-                              "bg-muted",
-                          )}
-                        >
-                          <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                          <span className="min-w-0 flex-1 truncate">
-                            {r.label}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </FoldSection>
-                )}
-                <FoldSection
-                  id="projects"
-                  title="Projects"
-                  count={availableProjects.length}
-                  action={
-                    // Opening a folder: the computers' (none to pick on
-                    // the iPad).
-                    IS_IPAD ? undefined : (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6"
-                        onClick={handleBrowse}
-                        title="Open folder…"
-                        aria-label="Open folder"
-                      >
-                        <FolderOpenIcon className="size-3.5" />
-                      </Button>
-                    )
-                  }
-                >
-                  <ReferenceProjects
-                    projects={availableProjects}
-                    onOpen={openReferenceProject}
-                    onBrowse={handleBrowse}
-                  />
-                </FoldSection>
-
-                <FoldSection
-                  id="zotero"
-                  title="Zotero"
-                  action={zoteroAuthenticated ? <ZoteroRefresh /> : undefined}
-                >
-                  {!zoteroAuthenticated ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        useSettingsWindow.getState().show("zotero")
-                      }
-                      className="px-2 py-1 text-left text-muted-foreground text-xs hover:text-foreground"
-                    >
-                      Connect Zotero in Settings to browse your library here.
-                    </button>
-                  ) : (
-                    <div className="flex flex-col gap-0.5">
-                      {/* Narrow sidebar: the order and filters wrap under
-                          the search box instead of squeezing it shut. */}
-                      <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2">
-                        <div className="relative min-w-32 flex-1">
-                          <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                          <Input
-                            value={zoteroQuery}
-                            onChange={(e) => setZoteroQuery(e.target.value)}
-                            placeholder="Search title or author…"
-                            aria-label="Search references by title or author"
-                            title="Also: author:nelson, year:1990-2005, year:>2010, type:book"
-                            className="h-7 pr-7 pl-7 text-xs"
-                          />
-                          {zoteroQuery && (
-                            <button
-                              type="button"
-                              onClick={() => setZoteroQuery("")}
-                              aria-label="Clear search"
-                              className="absolute top-1/2 right-1.5 flex size-4 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            >
-                              <XIcon className="size-3" />
-                            </button>
-                          )}
-                        </div>
-                        <Select
-                          value={zoteroSort}
-                          onValueChange={(value) =>
-                            setZoteroSort(value as ReferenceSort)
-                          }
-                        >
-                          <SelectTrigger
-                            size="sm"
-                            className="h-7! w-auto shrink-0 text-xs"
-                            aria-label="Order references"
-                            title="Order references"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {REFERENCE_SORTS.map((option) => (
-                              <SelectItem
-                                key={option.value}
-                                value={option.value}
-                              >
-                                {option.value === "relevance" &&
-                                !zoteroQuery.trim()
-                                  ? "Default"
-                                  : option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FilterToggle
-                          open={showZoteroFilters}
-                          active={referenceFilterActive(zoteroFilter)}
-                          onToggle={() => setShowZoteroFilters((v) => !v)}
-                        />
-                        {currentProjectRoot && (
-                          <CitedToggle on={citedOnly} onChange={setCitedOnly} />
-                        )}
-                      </div>
-                      {showZoteroFilters && (
-                        <LibraryFilterRow
-                          items={
-                            zoteroItemsByCollection.get(MY_LIBRARY_KEY) ?? []
-                          }
-                          filter={zoteroFilter}
-                          onChange={setZoteroFilter}
-                        />
-                      )}
-                      {citedOnly && currentProjectRoot ? (
-                        <>
-                          <CitedHeader
-                            order={citedOrder}
-                            onOrder={setCitedOrder}
-                          >
-                            {!libraryReady ? (
-                              "Loading your library…"
-                            ) : (
-                              <>
-                                {cited.items.length} cited in this project
-                                {cited.missing.length > 0 && (
-                                  <>
-                                    {" · "}
-                                    <span title={cited.missing.join(", ")}>
-                                      {cited.missing.length} not in Zotero:
-                                    </span>{" "}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        void addCitekeysToZoteroWithToast(
-                                          cited.missing,
-                                        )
-                                      }
-                                      className="text-primary hover:underline"
-                                    >
-                                      add
-                                    </button>
-                                    {vaultReady && (
-                                      <>
-                                        {" · "}
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            void addCitekeysToVault(
-                                              cited.missing,
-                                            )
-                                          }
-                                          className="text-primary hover:underline"
-                                          title="Adds them to Zotero, then writes their notes"
-                                        >
-                                          add with notes
-                                        </button>
-                                      </>
-                                    )}
-                                  </>
-                                )}
-                              </>
-                            )}
-                          </CitedHeader>
-                          {orderCited(
-                            matchingQuery(
-                              cited.items.filter(
-                                (c) =>
-                                  filterByConditions([c.item], zoteroFilter)
-                                    .length > 0,
-                              ),
-                              zoteroQuery,
-                            ),
-                            (c) => c.places,
-                            (c) => cited.items.indexOf(c),
-                            citedOrder,
-                          ).map(({ item, places }) => (
-                            <ZoteroItemRow
-                              key={item.key}
-                              item={item}
-                              isSelected={selectedZoteroItemKey === item.key}
-                              onSelect={selectZoteroItem}
-                              places={places}
-                            />
-                          ))}
-                        </>
-                      ) : searching ? (
-                        <ZoteroSearchResults
-                          results={searchResults}
-                          loading={zoteroLoadingKeys.has(MY_LIBRARY_KEY)}
-                          error={zoteroErrorKeys.get(MY_LIBRARY_KEY)}
-                          selectedItemKey={selectedZoteroItemKey}
-                          onSelectItem={selectZoteroItem}
-                        />
-                      ) : (
-                        <>
-                          <ZoteroTreeRow
-                            icon={BookOpenIcon}
-                            label="My Library"
-                            collectionKey={null}
-                            expanded={expandedZoteroCollections.has(
-                              MY_LIBRARY_KEY,
-                            )}
-                            onToggle={() =>
-                              toggleZoteroNode(MY_LIBRARY_KEY, null)
-                            }
-                          />
-                          {expandedZoteroCollections.has(MY_LIBRARY_KEY) && (
-                            <ZoteroNestedGroup>
-                              <ZoteroItemsSlot
-                                items={zoteroItemsByCollection.get(
-                                  MY_LIBRARY_KEY,
-                                )}
-                                loading={zoteroLoadingKeys.has(MY_LIBRARY_KEY)}
-                                error={zoteroErrorKeys.get(MY_LIBRARY_KEY)}
-                                selectedItemKey={selectedZoteroItemKey}
-                                onSelectItem={selectZoteroItem}
-                                sort={zoteroSort}
-                              />
-                            </ZoteroNestedGroup>
-                          )}
-                          {zoteroCollectionTree.map((node) => (
-                            <ZoteroCollectionTree
-                              key={node.key}
-                              node={node}
-                              expandedKeys={expandedZoteroCollections}
-                              onToggleExpand={toggleZoteroNode}
-                              itemsByCollection={zoteroItemsByCollection}
-                              loadingKeys={zoteroLoadingKeys}
-                              errorKeys={zoteroErrorKeys}
-                              selectedItemKey={selectedZoteroItemKey}
-                              onSelectItem={selectZoteroItem}
-                              sort={zoteroSort}
-                            />
-                          ))}
-                        </>
-                      )}
-                    </div>
-                  )}
-                </FoldSection>
-              </div>
+              {browseList}
             </Panel>
           )}
           {previewPane}
@@ -1260,29 +1251,7 @@ export function QuickReferencePanel({
               minSize={15}
               className="min-h-0"
             >
-              <div className="h-full overflow-y-auto p-1.5">
-                {treeLoading && (
-                  <div className="flex items-center gap-2 p-2 text-muted-foreground text-xs">
-                    <Loader2Icon className="size-3.5 animate-spin" />
-                    Reading project…
-                  </div>
-                )}
-                {treeError && (
-                  <p className="p-2 text-destructive text-xs">{treeError}</p>
-                )}
-                {tree && !treeLoading && (
-                  <TreeView
-                    node={tree}
-                    depth={0}
-                    expanded={expanded}
-                    onToggleFolder={toggleFolder}
-                    selectedPath={
-                      selectedFile?.source === "fs" ? selectedFile.label : null
-                    }
-                    onSelectFile={selectFile}
-                  />
-                )}
-              </div>
+              {projectTree}
             </Panel>
           )}
           {previewPane}
@@ -2583,5 +2552,79 @@ function FilePreview({
         )
       }
     />
+  );
+}
+
+/**
+ * iPad, a paper open across the screen: the library list slid over it from
+ * its side (the Library's arrangement says which), over a shade that puts
+ * it away when tapped. Kept in place while hidden, so it opens where it
+ * was (the folder unfolded, the search typed).
+ */
+function LibraryDrawer({ children }: { children: ReactNode }) {
+  const open = useIPadPanels((s) => s.library);
+  const picking = useIPadPanels((s) => s.picking);
+  const edge = useIPadPanels((s) => s.edges.library);
+  const vertical = edge === "top" || edge === "bottom";
+  const hidden = {
+    left: "translateX(-105%)",
+    right: "translateX(105%)",
+    top: "translateY(-105%)",
+    bottom: "translateY(105%)",
+  }[edge];
+  const close = () =>
+    useIPadPanels.setState({ library: false, picking: false });
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Close the library"
+        tabIndex={open ? 0 : -1}
+        onClick={close}
+        className={cn(
+          "absolute inset-0 z-40 cursor-default bg-black/25 transition-opacity duration-200",
+          open ? "opacity-100" : "pointer-events-none opacity-0",
+        )}
+      />
+      <div
+        role="dialog"
+        aria-label="Library"
+        aria-hidden={!open}
+        className={cn(
+          "absolute z-50 flex flex-col border-border bg-background shadow-2xl",
+          {
+            left: "top-0 bottom-0 left-0 border-r",
+            right: "top-0 right-0 bottom-0 border-l",
+            top: "top-0 right-0 left-0 border-b",
+            bottom: "right-0 bottom-0 left-0 border-t",
+          }[edge],
+          !open && "pointer-events-none",
+        )}
+        style={{
+          ...(vertical
+            ? { height: "min(70%, 640px)" }
+            : { width: "min(420px, 85%)" }),
+          transform: open ? "none" : hidden,
+          transition: "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+          willChange: "transform",
+        }}
+      >
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+          <LibraryIcon className="size-4 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate font-medium text-[15px]">
+            {picking ? "Open beside" : "Library"}
+          </span>
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close"
+            className="flex size-9 items-center justify-center rounded-md text-muted-foreground"
+          >
+            <XIcon className="size-5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">{children}</div>
+      </div>
+    </>
   );
 }

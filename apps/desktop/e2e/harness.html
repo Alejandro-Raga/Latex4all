@@ -14,6 +14,11 @@
           currentWebview: { windowLabel: "main", label: "main" },
         },
         invoke: async (cmd, args, options) => {
+          // A Zotero PDF downloaded: the sample a test names (?zotero=1).
+          if (cmd === "zotero_download_attachment" && window.__zoteroPdf) {
+            const buf = await (await fetch(window.__zoteroPdf)).arrayBuffer();
+            return { bytes: Array.from(new Uint8Array(buf)), source: "web" };
+          }
           // The Planner: a disk held in memory, for projects' Plan.md.
           if (location.search.includes("scenario=planner")) {
             const disk = (window.__disk ??= new Map());

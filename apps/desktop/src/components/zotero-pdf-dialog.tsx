@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useIPadPanels, useReaderFull } from "@/stores/reader-full-store";
+import { IS_IPAD } from "@/lib/platform";
 import { Loader2Icon, PanelRightOpenIcon } from "lucide-react";
 import { create } from "zustand";
 import { Button } from "@/components/ui/button";
@@ -98,6 +100,23 @@ export async function openZoteroPdf(target: Target) {
   };
   const itemKey = await paperOf(target.attachmentKey);
   if (!projectOpen) {
+    // iPad, the note beside a paper: another paper of it opens beside the
+    // one read (in the note's place), not instead of it.
+    const panels = useIPadPanels.getState();
+    if (
+      IS_IPAD &&
+      itemKey &&
+      useReaderFull.getState().on &&
+      panels.side === "note" &&
+      itemKey !== panels.itemKey
+    ) {
+      useIPadPanels.setState({
+        second: { itemKey, label: target.label, focus },
+        side: "paper",
+        active: "second",
+      });
+      return;
+    }
     if (itemKey) library.ask({ itemKey, label: target.label, focus });
     else useZoteroPdf.getState().show(target);
     return;

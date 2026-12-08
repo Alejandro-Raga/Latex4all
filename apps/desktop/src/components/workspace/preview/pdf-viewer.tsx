@@ -1,4 +1,5 @@
 import type { PdfMark } from "@/lib/annotations/pdf-placement";
+import { liveViewers } from "@/lib/mupdf/viewers";
 import { useSettingsStore } from "@/stores/settings-store";
 import {
   Popover,
@@ -544,6 +545,41 @@ export function PdfViewer({
       container.removeEventListener("pointerleave", hide);
     };
   }, [drawingOn]);
+  // Counted while on screen (two papers share the pages' memory), and kept
+  // centred across when its width changes (a pane comes in beside it): the
+  // page stays where it was rather than sliding to the left.
+  useEffect(() => {
+    liveViewers.count++;
+    return () => {
+      liveViewers.count--;
+    };
+  }, []);
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !IS_IPAD) return;
+    let width = container.clientWidth;
+    let centre = 0.5;
+    const remember = () => {
+      if (container.scrollWidth > 0)
+        centre =
+          (container.scrollLeft + container.clientWidth / 2) /
+          container.scrollWidth;
+    };
+    container.addEventListener("scroll", remember, { passive: true });
+    const seen = new ResizeObserver(() => {
+      if (Math.abs(container.clientWidth - width) < 4) return;
+      width = container.clientWidth;
+      container.scrollLeft = Math.max(
+        0,
+        centre * container.scrollWidth - container.clientWidth / 2,
+      );
+    });
+    seen.observe(container);
+    return () => {
+      container.removeEventListener("scroll", remember);
+      seen.disconnect();
+    };
+  }, []);
   const onCitationTapRef = useRef(onCitationTap);
   onCitationTapRef.current = onCitationTap;
   // A citation tapped: its reference, instead of following its link (a

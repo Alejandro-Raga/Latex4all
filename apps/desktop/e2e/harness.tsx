@@ -3,7 +3,7 @@ import * as React from "react";
  * Pages for the WebKit end-to-end tests: one piece of the app at a time,
  * picked by ?scenario=, with Tauri stubbed out (no native side here).
  */
-import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
+import { useIPadPanels, useReaderFull } from "@/stores/reader-full-store";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorState } from "@codemirror/state";
@@ -815,9 +815,39 @@ if (scenario === "library") {
   // Zotero and the vault side by side, no project open; with ?vault=1, a
   // small linked vault (papers, topics, ideas) for the map.
   useDocumentStore.setState({ projectRoot: null } as never);
+  // ?zotero=1: a Zotero library of one paper, whose PDF is a sample.
+  if (params.get("zotero")) {
+    (window as any).__zoteroPdf = "/examples/paper-ieee/main.pdf";
+    useZoteroStore.setState({
+      apiKey: "k",
+      userID: "1",
+      isAuthenticated: true,
+    } as never);
+    const oneZoteroPaper = () =>
+      useZoteroLibrary.setState({
+        mirror: {
+          format: 2,
+          userID: "1",
+          version: 1,
+          items: {},
+          collections: [],
+          attachments: {
+            PDF00002: {
+              key: "PDF00002",
+              parent: "SECOND01",
+              filename: "second.pdf",
+              md5: null,
+              downloadable: true,
+            },
+          },
+        },
+      } as never);
+    (window as any).oneZoteroPaper = oneZoteroPaper;
+    oneZoteroPaper();
+  }
   // The reader's full screen and split view, for tests to switch.
   (window as any).readerFull = useReaderFull;
-  (window as any).readerSplit = useReaderSplit;
+  (window as any).panels = useIPadPanels;
   if (params.get("vault")) {
     const files = new Map<string, string>();
     const papers = Array.from({ length: 14 }, (_, i) => `Paper${i + 1}`);
