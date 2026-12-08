@@ -335,29 +335,6 @@ export const MupdfPage = memo(function MupdfPage({
             );
             return null;
           })()}
-          {/* Drawings (ink): their strokes, in the page's own points, so
-              they scale with it. */}
-          {annotations.some((a) => a.type === "ink") && (
-            <svg
-              className="mupdf-annotation-ink"
-              // Ink keeps its own colors on a dark or tinted page, as the
-              // notes do (the page's filter is undone for it).
-              style={overlayFilter ? { filter: overlayFilter } : undefined}
-              viewBox={`0 0 ${pageWidth} ${pageHeight}`}
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              {annotations
-                .filter((a) => a.type === "ink" && a.paths)
-                .map((a, ai) => (
-                  <InkDrawing
-                    key={a.key ?? ai}
-                    annotation={a}
-                    pageHeight={pageHeight}
-                  />
-                ))}
-            </svg>
-          )}
           {annotations.map((ann, ai) =>
             ann.type === "ink"
               ? null
@@ -403,12 +380,34 @@ export const MupdfPage = memo(function MupdfPage({
           )}
         </div>
       )}
+      {/* Drawings (ink): their strokes, in the page's own points, so
+          they scale with it. */}
+      {annotations?.some((a) => a.type === "ink") && (
+        <svg
+          className="mupdf-annotation-ink"
+          // Ink keeps its own colors on every page color: the page's
+          // filter isn't on it (globals.css).
+          viewBox={`0 0 ${pageWidth} ${pageHeight}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {annotations
+            .filter((a) => a.type === "ink" && a.paths)
+            .map((a, ai) => (
+              <InkDrawing
+                key={a.key ?? ai}
+                annotation={a}
+                pageHeight={pageHeight}
+              />
+            ))}
+        </svg>
+      )}
       {/* The project's own highlights and notes. Hover is detected by
           position in the viewer, so this layer never takes the pointer. */}
       {notes && notes.length > 0 && (
         <div
           className="pdf-notes-layer"
-          style={overlayFilter ? { filter: overlayFilter } : undefined}
+          style={overlayFilter ? { filter: "none" } : undefined}
         >
           {notes.map((mark) =>
             mark.rects.map((rect, i) => (

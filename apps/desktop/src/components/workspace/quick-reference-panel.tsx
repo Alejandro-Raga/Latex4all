@@ -778,8 +778,10 @@ export function QuickReferencePanel({
     const { on } = useReaderFull.getState();
     setReaderFull(typeof next === "function" ? next(on) : next);
   };
-  // Off when the panel goes (or a project opens): never stuck on.
-  useEffect(() => () => useReaderFull.getState().set(false), []);
+  // Off when a project opens (the Library page turns it off as it goes).
+  useEffect(() => {
+    if (currentProjectRoot) useReaderFull.getState().set(false);
+  }, [currentProjectRoot]);
   // Esc leaves the full window; ⌘F (Ctrl+F) goes in and out, while a
   // paper is open here and there's no project (whose editor has ⌘F).
   const canFull = !currentProjectRoot && !!selectedFile;

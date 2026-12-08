@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ReferenceBubble } from "./reference-bubble";
 import { definable, type Lookup, LookupCard } from "./lookup-card";
 import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
 import { IS_IPAD } from "@/lib/platform";
@@ -13,7 +14,7 @@ import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
 import { usePageCounts } from "@/lib/page-counts";
 import { CiteToRead } from "@/components/planner/cite-to-read";
 import { paperLines } from "@/lib/mupdf/paper-lines";
-import { type Cite, findReference } from "@/lib/plan/references";
+import { type Cite, citeText, findReference } from "@/lib/plan/references";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import {
   setReaderFull,
@@ -110,6 +111,7 @@ import {
   InkPalette,
   inkAnnotation,
   useInkChoice,
+  type DrawTool,
 } from "./ink-tools";
 
 /** The app's highlight swatches, in Zotero's own colors. */
@@ -879,23 +881,61 @@ export function PaperReader({
   }, [local, change]);
   const onEraseEndRef = useRef(onEraseEnd);
   onEraseEndRef.current = onEraseEnd;
-  // The Apple Pencil's double-tap (main.mm passes it on): the eraser and
-  // back to the pen, as Settings › Apple Pencil asks.
+  // The tool before this one (the Pencil's "switch to previous").
+  const previousTool = useRef<DrawTool>(choice.tool);
+  const toolNow = useRef<DrawTool>(choice.tool);
+  if (toolNow.current !== choice.tool) {
+    previousTool.current = toolNow.current;
+    toolNow.current = choice.tool;
+  }
+  // The drawing palette brought to the Pencil's tip (squeeze, or a
+  // double-tap set to show the palette), as GoodNotes and Procreate do.
+  const [paletteAt, setPaletteAt] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  // The Apple Pencil's double-tap and squeeze (main.mm passes them on), as
+  // Settings › Apple Pencil asks: the eraser and back, the tool before, or
+  // the palette. Not drawing, either one starts drawing.
   useEffect(() => {
-    if (!drawingOn) return;
-    const onTap = (e: Event) => {
-      const action = (e as CustomEvent<{ action: string }>).detail?.action;
-      if (action !== "eraser" && action !== "previous") return;
+    const onGesture = (e: Event) => {
+      const { action, x, y } =
+        (e as CustomEvent<{ action: string; x?: number; y?: number }>).detail ??
+        {};
+      if (!action || action === "ignore" || action === "shortcut") return;
+      if (!drawingOn) {
+        setDrawingOn(true);
+        return;
+      }
       const c = choiceRef.current;
       commitInk();
-      setChoice(
-        c.tool === "eraser"
-          ? { ...c, tool: c.lastPen }
-          : { ...c, tool: "eraser", lastPen: c.tool },
-      );
+      if (action === "eraser") {
+        setChoice(
+          c.tool === "eraser"
+            ? { ...c, tool: c.lastPen }
+            : { ...c, tool: "eraser", lastPen: c.tool },
+        );
+      } else if (action === "previous") {
+        const to = previousTool.current;
+        if (to === c.tool) return;
+        setChoice({
+          ...c,
+          tool: to,
+          lastPen: c.tool === "eraser" ? c.lastPen : c.tool,
+        });
+      } else {
+        setPaletteAt(
+          x !== undefined && y !== undefined
+            ? { x, y }
+            : { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+        );
+      }
     };
-    window.addEventListener("pencil-double-tap", onTap);
-    return () => window.removeEventListener("pencil-double-tap", onTap);
+    window.addEventListener("pencil-double-tap", onGesture);
+    window.addEventListener("pencil-squeeze", onGesture);
+    return () => {
+      window.removeEventListener("pencil-double-tap", onGesture);
+      window.removeEventListener("pencil-squeeze", onGesture);
+    };
   }, [drawingOn, commitInk, setChoice]);
   // Leaving (or the app going away): what's drawn is saved now.
   useEffect(() => {
@@ -966,6 +1006,12 @@ export function PaperReader({
   const [filing, setFiling] = useState<PdfTextSelection | null>(null);
   // A reference selected in the paper, being added to a reading list.
   const [citing, setCiting] = useState<PdfTextSelection | null>(null);
+  // A citation tapped: its references, in a bubble.
+  const [referring, setReferring] = useState<{
+    text: string;
+    pageNumber: number;
+    position: { left: number; top: number };
+  } | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   // A highlight right-clicked: its menu, then the idea or topic picker.
   const [highlightMenu, setHighlightMenu] = useState<{
@@ -1630,6 +1676,22 @@ export function PaperReader({
         />
       )}
       {lookup && <LookupCard lookup={lookup} onClose={() => setLookup(null)} />}
+      {referring && (
+        <ReferenceBubble
+          text={referring.text}
+          at={referring.position}
+          findReference={findInReferences}
+          onAdd={(cite) => {
+            setCiting({
+              text: citeText(cite),
+              pageNumber: referring.pageNumber,
+              position: referring.position,
+            } as PdfTextSelection);
+            setReferring(null);
+          }}
+          onClose={() => setReferring(null)}
+        />
+      )}
       {citing && (
         <CiteToRead
           text={citing.text}
@@ -1706,12 +1768,15 @@ export function PaperReader({
       {drawingOn && (
         <InkPalette
           choice={choice}
+          at={paletteAt ?? undefined}
+          onAway={() => setPaletteAt(null)}
           onChange={(next) => {
             commitInk();
             setChoice(next);
           }}
           onDone={() => {
             commitInk();
+            setPaletteAt(null);
             setDrawingOn(false);
           }}
           onUndo={undoInk}
@@ -1723,13 +1788,7 @@ export function PaperReader({
         onInk={onInk}
         onScrollBy={IS_IPAD ? onScrollBy : undefined}
         onPageTap={IS_IPAD ? onPageTap : undefined}
-        onCitationTap={(cite) =>
-          setCiting({
-            text: cite.text,
-            pageNumber: cite.pageNumber,
-            position: cite.position,
-          } as PdfTextSelection)
-        }
+        onCitationTap={(cite) => setReferring(cite)}
         onErase={onErase}
         onEraseEnd={onEraseEnd}
         onAnnotationContextMenu={

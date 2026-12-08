@@ -155,6 +155,12 @@ test("a citation tapped shows its reference, ready to add to read", async ({
     return { x: p.x, y: p.y };
   });
   await page.mouse.click(point.x, point.y);
+  // Its entry from the paper's references, in a bubble; Add to read there.
+  const bubble = page.getByRole("dialog", { name: "Reference" });
+  await expect(bubble).toContainText(
+    "Comprehensive privacy analysis of deep learning",
+  );
+  await bubble.getByRole("button", { name: "Add to read" }).click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
     "Comprehensive privacy analysis of deep learning",
   );
@@ -267,6 +273,10 @@ test("iPad: a word held is selected whole, a citation tapped near shows its refe
   // A tap a little below "[4]" and to its side: still the citation.
   const cite = await where("inference attacks [4]", 19);
   await page.mouse.click(cite.x + 4, cite.y + 9);
+  await page
+    .getByRole("dialog", { name: "Reference" })
+    .getByRole("button", { name: "Add to read" })
+    .click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
     "Comprehensive privacy analysis of deep learning",
   );

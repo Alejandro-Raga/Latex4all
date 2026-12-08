@@ -404,6 +404,20 @@
   background-color: transparent;
 }
 
+/* The page's colors and comfort settings (the viewer's --page-filter), on
+   what's painted of it: the page, Zotero's highlights, what a search found.
+   Not the ink, which keeps the colors it was drawn in, nor the project's
+   notes on a dark page (their own colors), nor the invisible text and link
+   layers (a filter on each would only cost the iPad memory). */
+.mupdf-page > canvas,
+.mupdf-page > .mupdf-annotation-layer,
+.mupdf-page > .pdf-search-layer {
+  filter: var(--page-filter, none);
+}
+.mupdf-page > .pdf-notes-layer {
+  filter: var(--page-filter, none);
+}
+
 /* MuPDF link overlay layer */
 .mupdf-link-layer {
   position: absolute;

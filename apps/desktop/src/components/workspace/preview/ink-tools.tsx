@@ -11,7 +11,7 @@ import {
   PenToolIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getStroke } from "perfect-freehand";
 import type { InkTool } from "@/lib/zotero-api";
 import { inkBox } from "@/lib/zotero-api";
@@ -254,18 +254,52 @@ export function InkPalette({
   onChange,
   onDone,
   onUndo,
+  at,
+  onAway,
 }: {
   choice: InkChoice;
   onChange: (next: InkChoice) => void;
   onDone: () => void;
   onUndo: () => void;
+  /** Brought to the Pencil's tip (squeeze, double-tap): there, centred
+   *  above it, until a tool is picked or the page is touched. */
+  at?: { x: number; y: number };
+  onAway?: () => void;
 }) {
   const pen = choice.tool === "eraser" ? null : choice.tool;
+  const ref = useRef<HTMLDivElement>(null);
+  // Back to its place below once the page is touched again.
+  useEffect(() => {
+    if (!at) return;
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onAway?.();
+    };
+    window.addEventListener("pointerdown", away, true);
+    return () => window.removeEventListener("pointerdown", away, true);
+  }, [at, onAway]);
+  const width = ref.current?.offsetWidth ?? 560;
   return (
     <div
+      ref={ref}
       role="toolbar"
       aria-label="Drawing"
-      className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl"
+      className={cn(
+        "fixed z-40 flex items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl",
+        at
+          ? "ring-2 ring-primary/40 transition-[left,top] duration-150"
+          : "bottom-6 left-1/2 -translate-x-1/2",
+      )}
+      style={
+        at
+          ? {
+              left: Math.max(
+                8,
+                Math.min(at.x - width / 2, window.innerWidth - width - 8),
+              ),
+              top: Math.max(8, Math.min(at.y - 80, window.innerHeight - 72)),
+            }
+          : undefined
+      }
     >
       {TOOLS.map(({ tool, label, icon: Icon }) => (
         <button

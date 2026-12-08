@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
+import { addPaperToVault } from "@/lib/vault/add-paper";
 import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
 import { HOLD, IS_IPAD } from "@/lib/platform";
 import { usePinchZoom } from "@/hooks/use-pinch-zoom";
@@ -335,6 +336,8 @@ export function VaultPanel({
         </div>
       ) : error && !index ? (
         <p className="p-4 text-destructive text-xs">{error}</p>
+      ) : index && splitKey && readerFull && standalone && !paperNote ? (
+        <NoPaperNote itemKey={splitKey} onMade={open} />
       ) : index && note ? (
         <NoteView key={note.path} index={index} note={note} onOpen={open} />
       ) : index && current ? (
@@ -2487,6 +2490,43 @@ function NoteMarkdown({
       >
         {shown}
       </ReactMarkdown>
+    </div>
+  );
+}
+
+/** Beside a paper with no note yet (iPad split view): one, made from it. */
+function NoPaperNote({
+  itemKey,
+  onMade,
+}: {
+  itemKey: string;
+  onMade: (name: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex flex-col items-start gap-3 p-5">
+      <p className="text-muted-foreground text-sm">
+        This paper has no note in the vault yet.
+      </p>
+      <Button
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          addPaperToVault(itemKey)
+            .then((made) => onMade(made.name))
+            .catch((err) =>
+              toast.error(err instanceof Error ? err.message : String(err)),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? (
+          <Loader2Icon className="size-4 animate-spin" />
+        ) : (
+          <PlusIcon className="size-4" />
+        )}
+        Make its note
+      </Button>
     </div>
   );
 }

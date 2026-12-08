@@ -3,11 +3,14 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
-// The Apple Pencil's double-tap (Pencil 2, Pro): iPadOS gives it to apps,
-// not to web pages, so it's passed on to the page here as a
-// "pencil-double-tap" event, with what Settings › Apple Pencil asks it to do
-// ("eraser", "previous", "palette" or "ignore"). The reader switches between
-// the eraser and the last pen with it, as note-taking apps do.
+// The Apple Pencil's gestures: iPadOS gives them to apps, not to web pages,
+// so they're passed on to the page here as window events, with what
+// Settings › Apple Pencil asks each to do and where the Pencil hovers (if it
+// does), as GoodNotes and Procreate use them:
+//   "pencil-double-tap"  detail {action, x?, y?}  (Pencil 2, Pro)
+//   "pencil-squeeze"     detail {action, x?, y?}  (Pencil Pro, when let go)
+// action: "eraser", "previous", "palette", "attributes", "contextual",
+// "shortcut" or "ignore".
 
 @interface L4APencil : NSObject <UIPencilInteractionDelegate>
 @property(nonatomic, weak) WKWebView *webView;
@@ -15,24 +18,65 @@
 
 @implementation L4APencil
 
-static NSString *L4APencilAction(void) {
-  switch (UIPencilInteraction.preferredTapAction) {
+static NSString *L4APencilAction(UIPencilPreferredAction action) {
+  switch (action) {
   case UIPencilPreferredActionSwitchEraser:
     return @"eraser";
   case UIPencilPreferredActionSwitchPrevious:
     return @"previous";
   case UIPencilPreferredActionShowColorPalette:
     return @"palette";
+  case UIPencilPreferredActionShowInkAttributes:
+    return @"attributes";
   default:
-    return @"ignore";
+    break;
   }
+  if (@available(iOS 17.5, *)) {
+    if (action == UIPencilPreferredActionShowContextualPalette)
+      return @"contextual";
+    if (action == UIPencilPreferredActionRunSystemShortcut)
+      return @"shortcut";
+  }
+  return @"ignore";
 }
 
+- (void)send:(NSString *)name
+      action:(UIPencilPreferredAction)action
+       hover:(UIPencilHoverPose *)pose API_AVAILABLE(ios(17.5)) {
+  NSString *where = pose ? [NSString stringWithFormat:@",x:%f,y:%f",
+                                                      pose.location.x,
+                                                      pose.location.y]
+                         : @"";
+  NSString *js = [NSString
+      stringWithFormat:@"window.dispatchEvent(new CustomEvent('%@',"
+                       @"{detail:{action:'%@'%@}}))",
+                       name, L4APencilAction(action), where];
+  [self.webView evaluateJavaScript:js completionHandler:nil];
+}
+
+- (void)pencilInteraction:(UIPencilInteraction *)interaction
+            didReceiveTap:(UIPencilInteractionTap *)tap API_AVAILABLE(ios(17.5)) {
+  [self send:@"pencil-double-tap"
+      action:UIPencilInteraction.preferredTapAction
+       hover:tap.hoverPose];
+}
+
+- (void)pencilInteraction:(UIPencilInteraction *)interaction
+        didReceiveSqueeze:(UIPencilInteractionSqueeze *)squeeze
+    API_AVAILABLE(ios(17.5)) {
+  if (squeeze.phase != UIPencilInteractionPhaseEnded)
+    return;
+  [self send:@"pencil-squeeze"
+      action:UIPencilInteraction.preferredSqueezeAction
+       hover:squeeze.hoverPose];
+}
+
+// Before iPadOS 17.5 (not called when the one above is there).
 - (void)pencilInteractionDidTap:(UIPencilInteraction *)interaction {
   NSString *js = [NSString
       stringWithFormat:@"window.dispatchEvent(new CustomEvent("
                        @"'pencil-double-tap',{detail:{action:'%@'}}))",
-                       L4APencilAction()];
+                       L4APencilAction(UIPencilInteraction.preferredTapAction)];
   [self.webView evaluateJavaScript:js completionHandler:nil];
 }
 

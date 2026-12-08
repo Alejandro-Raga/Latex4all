@@ -105,6 +105,14 @@ export function LibraryView() {
   };
   // Reading across the whole window: the Zotero library alone, the same
   // pane (not a new one), so the paper open stays open.
+  // Full screen and split view end when the page goes.
+  useEffect(
+    () => () => {
+      useReaderFull.getState().set(false);
+      useReaderSplit.setState({ on: false });
+    },
+    [],
+  );
   const readerFull = useReaderFull((s) => s.on);
   // Reading across the screen beside the vault (iPad's split view).
   const split = useReaderSplit((s) => s.on) && readerFull;
@@ -207,7 +215,9 @@ export function LibraryView() {
         )}
       </div>
       <PanelGroup
-        key={stacked ? "stacked" : split ? "split" : "side"}
+        // Not rebuilt for split view: that would reload the paper (and the
+        // library pane, leaving, ends full screen).
+        key={layout.stacked ? "stacked" : "side"}
         direction={stacked ? "vertical" : "horizontal"}
         autoSaveId={
           both && !readerFull

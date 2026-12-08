@@ -112,4 +112,10 @@ test("split view: the full-screen reader with the vault beside it", async ({
     els.map((e) => e.getAttribute("data-panel-id")),
   );
   expect([first, second]).toEqual(["reference", "vault"]);
+  // And it stays so: the page isn't rebuilt, which ended full screen.
+  await page.waitForTimeout(500);
+  expect(
+    await page.evaluate(() => (window as any).readerFull.getState().on),
+  ).toBe(true);
+  await expect(panes).toHaveCount(2);
 });

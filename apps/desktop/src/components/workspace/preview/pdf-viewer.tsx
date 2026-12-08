@@ -500,6 +500,50 @@ export function PdfViewer({
   onScrollByRef.current = onScrollBy;
   const onPageTapRef = useRef(onPageTap);
   onPageTapRef.current = onPageTap;
+  // The Pencil hovering over the page while drawing (iPads that sense it):
+  // a dot where it will touch, the pen's size and color, or the eraser's
+  // ring, as note-taking apps show.
+  const hoverRef = useRef<SVGCircleElement>(null);
+  const drawingOn = Boolean(drawing);
+  useEffect(() => {
+    const container = containerRef.current;
+    const root = rootRef.current;
+    if (!container || !root || !drawingOn) return;
+    const hide = () => {
+      if (hoverRef.current) hoverRef.current.style.display = "none";
+    };
+    const move = (e: PointerEvent) => {
+      const dot = hoverRef.current;
+      const pen = drawingRef.current;
+      if (!dot || !pen) return;
+      if (e.pointerType !== "pen" || e.buttons !== 0) return hide();
+      const page = (e.target as Element | null)?.closest?.(".mupdf-page");
+      const size = page
+        ? pageSizesRef.current[
+            Number(page.getAttribute("data-page-number")) - 1
+          ]
+        : undefined;
+      if (!page || !size) return hide();
+      const box = root.getBoundingClientRect();
+      const perPoint = page.getBoundingClientRect().width / size.width;
+      const r =
+        pen.tool === "eraser"
+          ? pen.width / 2
+          : Math.max(1.5, (pen.width * perPoint) / 2);
+      dot.setAttribute("cx", String(e.clientX - box.left));
+      dot.setAttribute("cy", String(e.clientY - box.top));
+      dot.setAttribute("r", String(r));
+      dot.style.display = "";
+    };
+    container.addEventListener("pointermove", move);
+    container.addEventListener("pointerdown", hide);
+    container.addEventListener("pointerleave", hide);
+    return () => {
+      container.removeEventListener("pointermove", move);
+      container.removeEventListener("pointerdown", hide);
+      container.removeEventListener("pointerleave", hide);
+    };
+  }, [drawingOn]);
   const onCitationTapRef = useRef(onCitationTap);
   onCitationTapRef.current = onCitationTap;
   // A citation tapped: its reference, instead of following its link (a
@@ -541,13 +585,22 @@ export function PdfViewer({
         x > line.right + slack
       )
         return;
+      // The line with the ones before and after it, as a citation may be
+      // broken across lines ("(Cohen & Levinthal, 1990; Zahra &" …).
+      const lineEl = at.node.parentElement;
+      const sibling = (el: Element | null | undefined) =>
+        el?.tagName.toLowerCase() === "text" ? (el.textContent ?? "") : "";
+      const before = sibling(lineEl?.previousElementSibling);
+      const after = sibling(lineEl?.nextElementSibling);
+      const joined = [before, at.node.data, after].join(" ");
+      const base = before.length + 1;
       // The letter tapped, or one beside it (a finger covers several).
       const near = IS_IPAD || link ? [0, -1, 1, -2, 2, -3, 3] : [0];
       let text: string | null = null;
       for (const d of near) {
         const i = at.offset + d;
         if (i < 0 || i > at.node.length) continue;
-        text = citationAt(at.node.data, i);
+        text = citationAt(joined, base + i);
         if (text) break;
       }
       if (!text) return;
@@ -2407,6 +2460,16 @@ export function PdfViewer({
           className="pointer-events-none absolute inset-0 z-[6] h-full w-full overflow-hidden"
         >
           <path ref={livePathRef} fill={drawing.color} stroke="none" />
+          {/* Where the Pencil will touch, as it hovers. */}
+          <circle
+            ref={hoverRef}
+            style={{ display: "none" }}
+            fill={drawing.tool === "eraser" ? "none" : drawing.color}
+            fillOpacity={drawing.tool === "highlighter" ? 0.4 : 0.85}
+            stroke={drawing.tool === "eraser" ? "currentColor" : "none"}
+            strokeOpacity={0.6}
+            strokeWidth={1.5}
+          />
         </svg>
       )}
       {selectionBoxes.length > 0 && (
@@ -2458,10 +2521,11 @@ export function PdfViewer({
         style={{
           cursor: captureMode ? "crosshair" : undefined,
           touchAction: captureMode ? "none" : "pan-x pan-y",
-          // The look, then the comfort settings over it.
-          filter:
+          // The look, then the comfort settings over it: for the pages'
+          // layers (globals.css), not ink, which keeps its own colors.
+          ["--page-filter" as string]:
             [look.filter, comfortFilter(comfort)].filter(Boolean).join(" ") ||
-            undefined,
+            "none",
         }}
         onCopy={(e) => {
           // Copy what's selected as readable text, not run-together lines.

@@ -205,10 +205,16 @@ export const citeText = (cite: Cite) =>
  * that merely holds a year isn't one.
  */
 export function citationAt(line: string, offset: number): string | null {
+  // A page or two after a year: "2018: 12", "2018, p. 4", "2018, pp. 4–6".
+  const pages = String.raw`(?:\s*[,:]\s*(?:pp?\.\s*)?\d+(?:\s*[–-]\s*\d+)?)?`;
+  const years = String.raw`\d{4}[a-z]?(?:\s*[,;]\s*\d{4}[a-z]?)*`;
   const patterns = [
     /\[\s*\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*\s*\]/g,
-    /\p{Lu}[\p{L}'’-]+(?:\s+(?:et al\.?|and|&)\s*(?:\p{Lu}[\p{L}'’-]+)?)?\s*\(\d{4}[a-z]?\)/gu,
-    /\([^()]{2,150}?\b\d{4}[a-z]?\)/gu,
+    new RegExp(
+      String.raw`\p{Lu}[\p{L}'’-]+(?:\s+(?:et al\.?|and|&)\s*(?:\p{Lu}[\p{L}'’-]+)?)?\s*\(${years}${pages}\)`,
+      "gu",
+    ),
+    new RegExp(String.raw`\([^()]{2,240}?\b\d{4}[a-z]?${pages}\)`, "gu"),
   ];
   for (const re of patterns) {
     for (const m of line.matchAll(re)) {
