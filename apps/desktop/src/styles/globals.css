@@ -453,8 +453,14 @@
   position: static;
   opacity: 0.55;
 }
+/* On a dark page the letters are light: "lighten" colors the dark paper
+   around them and leaves them as they are (a plain see-through color
+   tinted white letters yellow). */
 .mupdf-page[data-dark] .mupdf-highlight-marks {
-  mix-blend-mode: normal;
+  mix-blend-mode: lighten;
+}
+.mupdf-page[data-dark] .mupdf-highlight-marks .mupdf-annotation-highlight {
+  opacity: 0.6;
 }
 
 /* An area marked (Zotero's image annotation): a frame round it. */

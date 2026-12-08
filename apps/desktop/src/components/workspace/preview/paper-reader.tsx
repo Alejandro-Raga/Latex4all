@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { areaPng, saveAreaImage } from "@/lib/vault/area-image";
+import { ensureAreaImage } from "@/lib/vault/area-image";
 import { ReferenceBubble } from "./reference-bubble";
 import { definable, type Lookup, LookupCard } from "./lookup-card";
 import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
@@ -123,6 +123,29 @@ const ZOTERO_COLOR: Record<AnnotationColor, string> = {
   purple: ZOTERO_HIGHLIGHT_COLORS.purple,
   none: ZOTERO_HIGHLIGHT_COLORS.yellow,
 };
+
+/**
+ * The paper's note in the vault, written again from Zotero after its
+ * highlights changed (a comment, a color, one deleted or extended, an area
+ * marked), so it shows them now rather than at the sync's next pass. Only
+ * a paper that has a note: none is made for it.
+ */
+const refreshing = new Map<string, number>();
+function refreshPaperNote(paper: ReadingPaper) {
+  const itemKey = paper.zotero?.itemKey;
+  if (!itemKey) return;
+  const { index } = useVaultStore.getState();
+  if (!index?.list.some((n) => n.zoteroKey === itemKey)) return;
+  // Several changes in a row: once, after the last.
+  window.clearTimeout(refreshing.get(itemKey));
+  refreshing.set(
+    itemKey,
+    window.setTimeout(() => {
+      refreshing.delete(itemKey);
+      void addPaperToVault(itemKey).catch(() => {});
+    }, 1500),
+  );
+}
 
 /** The highlight color nearest a highlighter's ink. */
 function nearestHighlight(hex: string): AnnotationColor {
@@ -309,19 +332,12 @@ async function fileExisting(
   if (annotation.type === "image" && annotation.key) {
     try {
       const { pageSizes } = await getOrOpenDocument(paper.data);
-      const height = pageSizes[annotation.pageIndex]?.height ?? 0;
-      const bytes = await areaPng(
-        paper.data,
-        annotation.pageIndex,
-        annotation.rects[0],
-        height,
-      );
-      image = await saveAreaImage(
-        bytes,
-        paper.label,
-        annotation.pageIndex + 1,
-        annotation.key,
-      );
+      image = await ensureAreaImage(paper.data, {
+        key: annotation.key,
+        pageIndex: annotation.pageIndex,
+        rect: annotation.rects[0],
+        pageHeight: pageSizes[annotation.pageIndex]?.height ?? 0,
+      });
     } catch (err) {
       toast.error(`Couldn't save the picture: ${errorText(err)}`);
       return;
@@ -1164,7 +1180,6 @@ export function PaperReader({
     at: { left: number; top: number };
     /** Picking the note it goes in. */
     picking?: boolean;
-    confirmDelete?: boolean;
   } | null>(null);
   // The vault notes quoting each highlight, for its menu.
   const vaultIndex = useVaultStore((s) => s.index);
@@ -1274,9 +1289,11 @@ export function PaperReader({
           pageIndex: made.pageNumber - 1,
           rects,
         }),
-      }).catch((err) =>
-        toast.error(`Couldn't extend the highlight: ${errorText(err)}`),
-      );
+      })
+        .then(() => refreshPaperNote(paper))
+        .catch((err) =>
+          toast.error(`Couldn't extend the highlight: ${errorText(err)}`),
+        );
     }
     return true;
   };
@@ -1320,6 +1337,7 @@ export function PaperReader({
     change(a.key, { color: hex });
     try {
       await updateZoteroAnnotation(apiKey, userID, a.key, { color: hex });
+      refreshPaperNote(paper);
     } catch (err) {
       change(a.key, { color: before });
       toast.error(`Couldn't change it in Zotero: ${errorText(err)}`);
@@ -1342,6 +1360,7 @@ export function PaperReader({
     try {
       await updateZoteroAnnotation(apiKey, userID, a.key, { comment });
       await updatePassageComment(a.key, a.comment, comment).catch(() => []);
+      refreshPaperNote(paper);
       toast.success(comment ? "Note saved to Zotero" : "Note removed");
     } catch (err) {
       change(a.key, { comment: a.comment });
@@ -1368,6 +1387,7 @@ export function PaperReader({
     change(a.key, null);
     try {
       await deleteZoteroItem(apiKey, userID, a.key);
+      refreshPaperNote(paper);
     } catch (err) {
       change(a.key, {});
       toast.error(`Couldn't delete it in Zotero: ${errorText(err)}`);
@@ -1846,21 +1866,13 @@ export function PaperReader({
             <button
               type="button"
               onClick={() => {
-                if (!highlightMenu.confirmDelete) {
-                  setHighlightMenu({ ...highlightMenu, confirmDelete: true });
-                  return;
-                }
                 void removeHighlight(highlightMenu.annotation);
                 setHighlightMenu(null);
               }}
               className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-destructive text-xs hover:bg-destructive/10"
             >
               <Trash2Icon className="size-3.5" />
-              {highlightMenu.confirmDelete
-                ? local
-                  ? "Delete it"
-                  : "Delete it, here and in Zotero"
-                : "Delete highlight"}
+              Delete annotation
             </button>
           </div>
         </>
@@ -2016,6 +2028,17 @@ export function PaperReader({
                   "image",
                 ).then((key) => {
                   if (!key) return;
+                  // Its picture in the vault, for the paper's note to show.
+                  if (paper.zotero) {
+                    void ensureAreaImage(paper.data, {
+                      key,
+                      pageIndex: area.pageNumber - 1,
+                      rect: area.rects[0],
+                      pageHeight: area.pageHeight,
+                    })
+                      .then(() => refreshPaperNote(paper))
+                      .catch(() => {});
+                  }
                   // Its menu at once: a comment, Add to note (its picture).
                   setHighlightMenu({
                     annotation: {

@@ -160,6 +160,30 @@ function pageLink(pdfKey: string, a: PaperAnnotation) {
   return `[${label}](zotero://open-pdf/library/items/${pdfKey}?${page}annotation=${a.key})`;
 }
 
+/** A drawing's picture in the vault, as the Zotero sync names it. */
+export const inkFile = (key: string) => `ink-${key.toLowerCase()}.svg`;
+/** An area's picture in the vault (area-image.ts saves it). */
+export const areaFile = (key: string) => `image-${key.toLowerCase()}.png`;
+
+/**
+ * A comment under its passage, as the Zotero sync writes it: faded, in
+ * italics. Links stay outside the HTML (Obsidian doesn't read Markdown
+ * inside it), each in italics of its own.
+ */
+export function thought(comment: string): string {
+  const parts = comment.split(/(\[\[[^\]]+\]\]|\[[^\]]*\]\([^)]*\))/);
+  return parts
+    .map((part, i) =>
+      i % 2
+        ? `*${part}*`
+        : part.trim()
+          ? `<em style="opacity: 0.6">${part.trim()}</em>`
+          : "",
+    )
+    .filter(Boolean)
+    .join(" ");
+}
+
 function annotationBlock(pdfKey: string, a: PaperAnnotation) {
   const color = COLORS[(a.color ?? "").toLowerCase()] ?? "";
   const tag = color ? ` #hl/${color}` : "";
@@ -171,10 +195,16 @@ function annotationBlock(pdfKey: string, a: PaperAnnotation) {
     lines.push(quote(cleanHighlight(a.text)), `> — ${link}${tag}`, "", block);
   } else if (a.type === "note") {
     lines.push(`📝 ${link}${tag} ${block}`);
+  } else if (a.type === "ink") {
+    // As the Zotero sync draws it: an SVG of the strokes beside the notes.
+    lines.push(`![[${inkFile(a.key)}]]`, `✍️ ${link}${tag} ${block}`);
+  } else if (a.type === "image") {
+    // An area of the page (a figure): its picture, saved by the app.
+    lines.push(`![[${areaFile(a.key)}]]`, `🖼️ ${link}${tag} ${block}`);
   } else {
     lines.push(`*(${a.type} annotation)* ${link}${tag} ${block}`);
   }
-  if (a.comment?.trim()) lines.push("", a.comment.trim());
+  if (a.comment?.trim()) lines.push("", thought(a.comment.trim()));
   return lines.join("\n");
 }
 

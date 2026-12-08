@@ -279,7 +279,18 @@ export function HighlightQuote({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <figure className="my-3 overflow-hidden rounded-md border border-border/70 bg-background">
+        <figure
+          className="my-3 cursor-pointer overflow-hidden rounded-md border border-border/70 bg-background"
+          // A tap on the passage: the PDF, at this highlight (not a tap on
+          // one of its links, nor the end of selecting its words).
+          onClick={(e) => {
+            if ((e.target as Element).closest("a, button")) return;
+            const picked = window.getSelection();
+            if (picked && !picked.isCollapsed) return;
+            const pdf = zoteroPdfTarget(h.href, paper?.title ?? title);
+            if (pdf) void openZoteroPdf(pdf);
+          }}
+        >
           <div
             className="border-l-[3px] px-3 py-2 text-[13.5px] text-foreground leading-relaxed [&>p]:my-0"
             style={{ borderLeftColor: h.color ?? HIGHLIGHT_COLORS.yellow }}

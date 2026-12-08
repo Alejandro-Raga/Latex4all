@@ -7,6 +7,7 @@
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { getOrOpenDocument } from "@/lib/mupdf/pdf-doc-cache";
 import { useVaultStore } from "@/stores/vault-store";
+import { areaFile } from "./paper-note";
 
 /** Pixels per PDF point: a figure readable at full width in a note. */
 const SCALE = 3;
@@ -37,26 +38,26 @@ export async function areaPng(
 }
 
 /**
- * Saves the picture in the vault's Attachments folder; returns its file
- * name (what a note embeds it by: ![[name]]).
+ * The area's picture in the vault (Papers/Images/image-<key>.png, beside the
+ * Zotero sync's Papers/Ink), drawn and saved unless it's there already.
+ * Returns its file name, which notes embed it by: ![[image-<key>.png]].
  */
-export async function saveAreaImage(
-  bytes: Uint8Array,
-  title: string,
-  page: number,
-  key: string,
+export async function ensureAreaImage(
+  pdf: Uint8Array,
+  area: {
+    key: string;
+    pageIndex: number;
+    rect: [number, number, number, number];
+    pageHeight: number;
+  },
 ): Promise<string> {
   await useVaultStore.getState().ensureVault();
-  const { source } = useVaultStore.getState();
+  const { source, attachments } = useVaultStore.getState();
   if (!source) throw new Error("Connect your vault first.");
-  const safe =
-    title
-      .replace(/[\\/:*?"<>|#^[\]]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 60) || "Figure";
-  const name = `${safe} p${page} ${key.slice(-8)}.png`;
-  const path = `Attachments/${name}`;
+  const name = areaFile(area.key);
+  if (attachments.has(name.toLowerCase())) return name;
+  const bytes = await areaPng(pdf, area.pageIndex, area.rect, area.pageHeight);
+  const path = `Papers/Images/${name}`;
   await source.writeAttachment(path, bytes);
   // Known at once, so the note shows it before the vault is read again.
   useVaultStore.setState((s) => ({
