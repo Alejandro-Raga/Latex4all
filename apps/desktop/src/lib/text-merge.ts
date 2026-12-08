@@ -1,4 +1,4 @@
-import { diff } from "@codemirror/merge";
+import { diff } from "@/lib/diff/codemirror-diff";
 
 /** Very different long texts are compared roughly rather than exactly past
  * this, so the comparison never hangs the app (exact, it took seconds). */

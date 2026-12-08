@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { HOLD, IS_IPAD } from "@/lib/platform";
 import { usePinchZoom } from "@/hooks/use-pinch-zoom";
 import {
@@ -118,7 +118,13 @@ import { cn } from "@/lib/utils";
 import { useDocumentStore } from "@/stores/document-store";
 import { useKindChoices, useVaultStore } from "@/stores/vault-store";
 import { useZoteroStore } from "@/stores/zotero-store";
-import { MarkdownNoteEditor } from "./markdown-note-editor";
+// The note editor (CodeMirror) loads when a note is first edited, not with
+// the app.
+const MarkdownNoteEditor = lazy(() =>
+  import("./markdown-note-editor").then((m) => ({
+    default: m.MarkdownNoteEditor,
+  })),
+);
 import { ProjectHome } from "./vault-project-home";
 import { syncProjectNote } from "./project-note-sync";
 import { useCitationCheck } from "./citation-check";
@@ -1627,13 +1633,15 @@ function NoteEditor({
           </Button>
         </div>
       )}
-      <MarkdownNoteEditor
-        noteName={note.name}
-        initial={initial}
-        onChange={setText}
-        onSave={() => save()}
-        onCancel={cancel}
-      />
+      <Suspense fallback={<div className="min-h-0 flex-1" />}>
+        <MarkdownNoteEditor
+          noteName={note.name}
+          initial={initial}
+          onChange={setText}
+          onSave={() => save()}
+          onCancel={cancel}
+        />
+      </Suspense>
     </div>
   );
 }

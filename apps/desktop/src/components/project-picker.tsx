@@ -126,10 +126,13 @@ import type { CreationMode } from "./project-wizard";
 const ProjectWizard = lazy(() =>
   import("./project-wizard").then((m) => ({ default: m.ProjectWizard })),
 );
-import {
-  type SettingsSection,
-  SettingsView,
-} from "@/components/settings/settings-view";
+import type { SettingsSection } from "@/components/settings/settings-view";
+// Settings: loaded when opened.
+const SettingsView = lazy(() =>
+  import("@/components/settings/settings-view").then((m) => ({
+    default: m.SettingsView,
+  })),
+);
 import { JoinDialog, useJoinRequest } from "@/components/collab/join-dialog";
 import { cn } from "@/lib/utils";
 import { createLogger } from "@/lib/debug/logger";
@@ -882,10 +885,12 @@ export function ProjectPicker() {
 
               <div className="min-h-0 flex-1 overflow-auto">
                 {activeSection === "settings" ? (
-                  <SettingsView
-                    section={settingsDetailSection}
-                    onSectionChange={setSettingsDetailSection}
-                  />
+                  <Suspense fallback={null}>
+                    <SettingsView
+                      section={settingsDetailSection}
+                      onSectionChange={setSettingsDetailSection}
+                    />
+                  </Suspense>
                 ) : (
                   <div className="flex w-full flex-col gap-4 px-5 py-5">
                     {visibleProjects.length === 0 ? (
