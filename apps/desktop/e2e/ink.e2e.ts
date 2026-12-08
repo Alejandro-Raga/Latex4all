@@ -91,3 +91,58 @@ test("iPad: a drawing still being saved to Zotero can be erased at once", async 
   await expect.poll(() => deleted.length, { timeout: 8000 }).toBe(1);
   expect(deleted[0]).toContain("INK00001");
 });
+
+test("iPad: the highlighter along text highlights its words, as a selection does", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await page
+    .getByRole("button", { name: "Draw with the Apple Pencil" })
+    .click();
+  await page.getByRole("button", { name: "Highlighter" }).click();
+  // From the middle of "inference" to the middle of "attacks".
+  const ends = await page.evaluate(() => {
+    const t = [
+      ...document.querySelectorAll(
+        '[data-page-number="1"] .mupdf-text-layer text',
+      ),
+    ].find((x) =>
+      (x.textContent ?? "").includes("inference attacks"),
+    ) as SVGTextElement;
+    const text = t.textContent ?? "";
+    const edges = (t.dataset.chars ?? "")
+      .split(",")
+      .map((p) => p.split(" ").map(Number));
+    const y = Number(t.dataset.top) + Number(t.dataset.height) / 2;
+    const m = (t.ownerSVGElement as SVGSVGElement).getScreenCTM() as DOMMatrix;
+    const at = (i: number) => {
+      const p = new DOMPoint(
+        (edges[i][0] + edges[i][1]) / 2,
+        y,
+      ).matrixTransform(m);
+      return { x: p.x, y: p.y };
+    };
+    const a = text.indexOf("inference");
+    return { from: at(a + 4), to: at(text.indexOf("attacks") + 3) };
+  });
+  await pencil(page, ends.from, ends.to);
+  // A highlight of the whole words, not a drawing.
+  await expect(
+    page.locator(".mupdf-annotation-highlight").first(),
+  ).toBeAttached();
+  await expect(page.locator(".mupdf-annotation-ink path")).toHaveCount(0);
+  const saved = await page.evaluate(
+    () => [...document.querySelectorAll(".mupdf-annotation-highlight")].length,
+  );
+  expect(saved).toBeGreaterThan(0);
+  // Over the margin, with no text under it: a drawing still.
+  const box = (await page.locator('[data-page-number="1"]').boundingBox())!;
+  await pencil(
+    page,
+    { x: box.x + 8, y: box.y + 400 },
+    { x: box.x + 10, y: box.y + 480 },
+  );
+  await expect(page.locator(".mupdf-annotation-ink path")).toHaveCount(1);
+});

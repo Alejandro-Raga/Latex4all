@@ -418,6 +418,26 @@
   filter: var(--page-filter, none);
 }
 
+/* A dark page: highlights, underlines, the project's notes and highlighter
+   ink in their own colors, see-through, as dark readers show them. Not
+   multiplied (that darkens them into the page), nor turned by the page's
+   filter (an inverted yellow came out a dark brown). */
+.mupdf-page[data-dark] > .mupdf-annotation-layer,
+.mupdf-page[data-dark] > .pdf-notes-layer {
+  filter: none;
+}
+.mupdf-page[data-dark] .mupdf-annotation-highlight {
+  mix-blend-mode: normal;
+  opacity: 0.42;
+}
+.mupdf-page[data-dark] .mupdf-annotation-underline,
+.mupdf-page[data-dark] .pdf-note {
+  mix-blend-mode: normal;
+}
+.mupdf-page[data-dark] .mupdf-annotation-ink g {
+  mix-blend-mode: normal !important;
+}
+
 /* MuPDF link overlay layer */
 .mupdf-link-layer {
   position: absolute;

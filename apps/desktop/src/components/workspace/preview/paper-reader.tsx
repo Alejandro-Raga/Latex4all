@@ -123,6 +123,25 @@ const ZOTERO_COLOR: Record<AnnotationColor, string> = {
   none: ZOTERO_HIGHLIGHT_COLORS.yellow,
 };
 
+/** The highlight color nearest a highlighter's ink. */
+function nearestHighlight(hex: string): AnnotationColor {
+  const rgb = (h: string) =>
+    [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16) || 0);
+  const [r, g, b] = rgb(hex);
+  let best: AnnotationColor = "yellow";
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const [name, value] of Object.entries(ZOTERO_COLOR)) {
+    if (name === "none") continue;
+    const [r2, g2, b2] = rgb(value);
+    const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2;
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = name as AnnotationColor;
+    }
+  }
+  return best;
+}
+
 /**
  * Saves a drawing: as a Zotero ink annotation on a Zotero paper (Zotero's
  * apps show it, and it syncs), else with the PDF's own highlights.
@@ -379,10 +398,13 @@ function QuickComment({
   placeholder,
   onSave,
   onClose,
+  focus = true,
 }: {
   at: { left: number; top: number };
   color: AnnotationColor;
   placeholder: string;
+  /** Typed in at once (keyboard up on the iPad); false: a tap away. */
+  focus?: boolean;
   onSave: (text: string, color: AnnotationColor) => void;
   onClose: () => void;
 }) {
@@ -423,7 +445,7 @@ function QuickComment({
     >
       <textarea
         // biome-ignore lint/a11y/noAutofocus: it's opened to be typed in
-        autoFocus
+        autoFocus={focus}
         value={text}
         rows={2}
         onChange={(e) => setText(e.target.value)}
@@ -1178,6 +1200,28 @@ export function PaperReader({
     [canHighlight, local, selection],
   );
 
+  // A selection highlighted (from the menu, or with the highlighter): saved,
+  // then the bubble to comment on it or file it, as for any highlight.
+  const highlightNow = (made: PdfTextSelection, color: AnnotationColor) => {
+    const at = made.position;
+    void saveHighlight(paper, made, color, undefined, true, onAdded).then(
+      (key) => {
+        if (!key) return;
+        setJustMade({
+          annotation: {
+            key,
+            pageIndex: made.pageNumber - 1,
+            rects: [],
+            color: ZOTERO_COLOR[color],
+            type: "highlight",
+            text: made.text,
+          },
+          color,
+          at,
+        });
+      },
+    );
+  };
   const recolor = async (a: PdfAnnotationRect, color: AnnotationColor) => {
     if (local && a.key) {
       change(a.key, { color: ZOTERO_COLOR[color] });
@@ -1577,31 +1621,9 @@ export function PaperReader({
           onHighlight={
             canHighlight
               ? (color) => {
-                  const at = selection.position;
                   const made = selection;
                   dismiss();
-                  void saveHighlight(
-                    paper,
-                    made,
-                    color,
-                    undefined,
-                    true,
-                    onAdded,
-                  ).then((key) => {
-                    if (!key) return;
-                    setJustMade({
-                      annotation: {
-                        key,
-                        pageIndex: made.pageNumber - 1,
-                        rects: [],
-                        color: ZOTERO_COLOR[color],
-                        type: "highlight",
-                        text: made.text,
-                      },
-                      color,
-                      at,
-                    });
-                  });
+                  highlightNow(made, color);
                 }
               : undefined
           }
@@ -1851,6 +1873,9 @@ export function PaperReader({
           at={justMade.at}
           color={justMade.color}
           placeholder="Add a comment (optional)"
+          // The iPad's keyboard would cover the page after each highlight
+          // (the Pencil's especially): tapped into when wanted.
+          focus={!IS_IPAD}
           onSave={(text, color) => {
             const a = justMade.annotation;
             if (color !== justMade.color) void recolor(a, color);
@@ -1883,6 +1908,12 @@ export function PaperReader({
         onScrollBy={IS_IPAD ? onScrollBy : undefined}
         onPageTap={IS_IPAD ? onPageTap : undefined}
         onCitationTap={(cite) => setReferring(cite)}
+        onHighlighterText={
+          canHighlight
+            ? (made) =>
+                highlightNow(made, nearestHighlight(choice.color.highlighter))
+            : undefined
+        }
         onErase={onErase}
         onEraseEnd={onEraseEnd}
         onAnnotationContextMenu={

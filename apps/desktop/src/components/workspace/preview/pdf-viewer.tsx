@@ -322,6 +322,9 @@ interface PdfViewerProps {
     pageHeight: number;
     pressures?: number[];
   }) => void;
+  /** A highlighter stroke along text: the words it went over, to be
+   *  highlighted as a selection is (instead of kept as a drawing). */
+  onHighlighterText?: (selection: PdfTextSelection) => void;
   /** The eraser at a point (PDF points) on a page: ink within `radius` of
    *  it goes; and when it's lifted. */
   onErase?: (at: {
@@ -390,6 +393,7 @@ export function PdfViewer({
   onScrollBy,
   onPageTap,
   onCitationTap,
+  onHighlighterText,
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
@@ -418,6 +422,19 @@ export function PdfViewer({
   const setThemeComfort = useSettingsStore((s) => s.setPdfComfort);
   const setComfort = (c: PdfComfort) => setThemeComfort(look.id, c);
   const appColors = useAppPageColors(Boolean(look.recolor));
+  // A dark page (a dark look, or the app theme's when it's dark): marks on
+  // it are drawn in their own colors, not multiplied into the dark.
+  const darkPage =
+    look.dark ||
+    (Boolean(look.recolor) &&
+      !!appColors &&
+      (() => {
+        const hex = appColors.slice(1, 7);
+        const [r, g, b] = [0, 2, 4].map((i) =>
+          Number.parseInt(hex.slice(i, i + 2), 16),
+        );
+        return (r * 299 + g * 587 + b * 114) / 255000 < 0.45;
+      })());
   const [loading, setLoading] = useState(true);
   const docIdRef = useRef(0);
   /** docIdRef as state, so placing highlights follows a newly opened PDF. */
@@ -591,6 +608,8 @@ export function PdfViewer({
       seen.disconnect();
     };
   }, []);
+  const onHighlighterTextRef = useRef(onHighlighterText);
+  onHighlighterTextRef.current = onHighlighterText;
   const onCitationTapRef = useRef(onCitationTap);
   onCitationTapRef.current = onCitationTap;
   // A citation tapped: its reference, instead of following its link (a
@@ -753,7 +772,7 @@ export function PdfViewer({
         const at = selector.at(x, y);
         if (!at) return;
         handleFocusRef.current = at;
-        const root = rootRef.current?.getBoundingClientRect();
+        const root = contentRef.current?.getBoundingClientRect();
         if (fixedPos && root && !done) {
           setSelectionBoxes(
             selector.boxes(fixedPos, at).map((r) => ({
@@ -1320,6 +1339,71 @@ export function PdfViewer({
     return () => container.removeEventListener("dblclick", handleDblClick);
   }, [captureMode]);
 
+  // The page's selection as a selection of the paper: its text, page, and
+  // its lines in PDF coordinates (the form Zotero keeps highlights in).
+  const readSelection = useCallback((): PdfTextSelection | null => {
+    const sel = window.getSelection();
+    const text =
+      (containerRef.current && pdfSelectionText(containerRef.current)) ||
+      sel?.toString().trim();
+    if (!text || text.length < 2) {
+      return null;
+    }
+
+    const anchorEl = sel?.anchorNode?.parentElement;
+    if (!anchorEl?.closest(".mupdf-text-layer")) {
+      return null;
+    }
+
+    const pageEl = anchorEl.closest(".mupdf-page") as HTMLElement | null;
+    const pageNum = pageEl
+      ? parseInt(pageEl.getAttribute("data-page-number") || "1", 10)
+      : 1;
+
+    const range = sel!.getRangeAt(0);
+    const lines = selectionLineRects(range);
+    const rect = range.getBoundingClientRect();
+    // The prompt goes under the last selected line, where the drag ended.
+    const last = lines[lines.length - 1];
+
+    let pdfX = 0;
+    let pdfY = 0;
+    let pageHeight = 0;
+    const rects: [number, number, number, number][] = [];
+    if (pageEl) {
+      const pageRect = pageEl.getBoundingClientRect();
+      const currentScale = scaleRef.current;
+      pdfX = (rect.left - pageRect.left) / currentScale;
+      pdfY = (rect.top - pageRect.top) / currentScale;
+      pageHeight = pageRect.height / currentScale;
+      for (const r of lines.length
+        ? lines
+        : Array.from(range.getClientRects())) {
+        // Only this page's lines, and not the zero-width line ends.
+        if (r.width < 1 || r.height < 1) continue;
+        if (r.bottom < pageRect.top || r.top > pageRect.bottom) continue;
+        const x1 = (r.left - pageRect.left) / currentScale;
+        const x2 = (r.right - pageRect.left) / currentScale;
+        const top = (r.top - pageRect.top) / currentScale;
+        const bottom = (r.bottom - pageRect.top) / currentScale;
+        rects.push([x1, pageHeight - bottom, x2, pageHeight - top]);
+      }
+    }
+
+    return {
+      text,
+      pageNumber: pageNum,
+      position: last
+        ? { top: last.bottom, left: last.left }
+        : { top: rect.bottom, left: rect.left },
+      firstTop: lines[0]?.top ?? rect.top,
+      pdfX,
+      pdfY,
+      rects,
+      pageHeight,
+    };
+  }, []);
+
   // Text selection detection via mouseup
   useEffect(() => {
     const container = containerRef.current;
@@ -1348,68 +1432,7 @@ export function PdfViewer({
       selectionTimer = setTimeout(() => {
         selectionTimer = null;
 
-        const sel = window.getSelection();
-        const text =
-          (containerRef.current && pdfSelectionText(containerRef.current)) ||
-          sel?.toString().trim();
-        if (!text || text.length < 2) {
-          cb(null);
-          return;
-        }
-
-        const anchorEl = sel?.anchorNode?.parentElement;
-        if (!anchorEl?.closest(".mupdf-text-layer")) {
-          cb(null);
-          return;
-        }
-
-        const pageEl = anchorEl.closest(".mupdf-page") as HTMLElement | null;
-        const pageNum = pageEl
-          ? parseInt(pageEl.getAttribute("data-page-number") || "1", 10)
-          : 1;
-
-        const range = sel!.getRangeAt(0);
-        const lines = selectionLineRects(range);
-        const rect = range.getBoundingClientRect();
-        // The prompt goes under the last selected line, where the drag ended.
-        const last = lines[lines.length - 1];
-
-        let pdfX = 0;
-        let pdfY = 0;
-        let pageHeight = 0;
-        const rects: [number, number, number, number][] = [];
-        if (pageEl) {
-          const pageRect = pageEl.getBoundingClientRect();
-          const currentScale = scaleRef.current;
-          pdfX = (rect.left - pageRect.left) / currentScale;
-          pdfY = (rect.top - pageRect.top) / currentScale;
-          pageHeight = pageRect.height / currentScale;
-          for (const r of lines.length
-            ? lines
-            : Array.from(range.getClientRects())) {
-            // Only this page's lines, and not the zero-width line ends.
-            if (r.width < 1 || r.height < 1) continue;
-            if (r.bottom < pageRect.top || r.top > pageRect.bottom) continue;
-            const x1 = (r.left - pageRect.left) / currentScale;
-            const x2 = (r.right - pageRect.left) / currentScale;
-            const top = (r.top - pageRect.top) / currentScale;
-            const bottom = (r.bottom - pageRect.top) / currentScale;
-            rects.push([x1, pageHeight - bottom, x2, pageHeight - top]);
-          }
-        }
-
-        cb({
-          text,
-          pageNumber: pageNum,
-          position: last
-            ? { top: last.bottom, left: last.left }
-            : { top: rect.bottom, left: rect.left },
-          firstTop: lines[0]?.top ?? rect.top,
-          pdfX,
-          pdfY,
-          rects,
-          pageHeight,
-        });
+        cb(readSelection());
       }, 300);
     };
 
@@ -1992,7 +2015,7 @@ export function PdfViewer({
     let anchorPos: TextPos | null = null;
     let focusPos: TextPos | null = null;
     const showTouchSelection = () => {
-      const root = rootRef.current?.getBoundingClientRect();
+      const root = contentRef.current?.getBoundingClientRect();
       if (!touchSel || !anchorPos || !focusPos || !root) return;
       setSelectionBoxes(
         touchSel.boxes(anchorPos, focusPos).map((r) => ({
@@ -2150,6 +2173,45 @@ export function PdfViewer({
       inkPoint(x, y, force);
       return true;
     };
+    // The words a highlighter stroke went over: from the word where it
+    // started to the word where it ended, when both ends were on text.
+    const wordsUnder = (
+      screen: [number, number, number][],
+      root: { left: number; top: number },
+    ): PdfTextSelection | null => {
+      if (screen.length < 2) return null;
+      const selector = textSelector(container);
+      const onText = (sx: number, sy: number) => {
+        const x = sx + root.left;
+        const y = sy + root.top;
+        const at = selector.at(x, y);
+        const line = at && selector.lineBox(at);
+        if (!at || !line) return null;
+        const room = (line.bottom - line.top) * 0.7;
+        if (
+          y < line.top - room ||
+          y > line.bottom + room ||
+          x < line.left - 16 ||
+          x > line.right + 16
+        )
+          return null;
+        return at;
+      };
+      const first = screen[0];
+      const last = screen[screen.length - 1];
+      let from = onText(first[0], first[1]);
+      let to = onText(last[0], last[1]);
+      if (!from || !to) return null;
+      if (!selector.before(from, to)) [from, to] = [to, from];
+      const start = wordAround(from.node.data, from.offset)[0];
+      const end = wordAround(to.node.data, Math.max(0, to.offset - 1))[1];
+      const sel = window.getSelection();
+      if (!sel) return null;
+      sel.setBaseAndExtent(from.node, start, to.node, end);
+      const made = readSelection();
+      sel.removeAllRanges();
+      return made;
+    };
     const endInk = () => {
       if (!ink) return;
       const stroke = ink;
@@ -2161,6 +2223,19 @@ export function PdfViewer({
         livePathRef.current?.setAttribute("d", "");
         onEraseEndRef.current?.();
         return;
+      }
+      // The highlighter along a line of text: those words highlighted, as
+      // if selected (a comment, a note, the paper's note, as any highlight).
+      if (
+        drawingRef.current?.tool === "highlighter" &&
+        onHighlighterTextRef.current
+      ) {
+        const words = wordsUnder(stroke.screen, stroke.root);
+        if (words) {
+          livePathRef.current?.setAttribute("d", "");
+          onHighlighterTextRef.current(words);
+          return;
+        }
       }
       // The line as it ends (nothing drawn ahead), left on screen until the
       // page has drawn it as part of the drawing, so it never blinks out.
@@ -2335,10 +2410,12 @@ export function PdfViewer({
     };
   }, [captureMode]);
 
-  // Draw the selection over the pages, in content coordinates.
+  // Draw the selection over the pages, in content coordinates: inside the
+  // pages' own box, so it scrolls with them (placed again at each scroll,
+  // it lagged behind the page on the iPad, which scrolls on its own).
   useEffect(() => {
     const container = containerRef.current;
-    const root = rootRef.current;
+    const root = contentRef.current;
     if (!container || !root) return;
     let frame = 0;
     const draw = () => {
@@ -2366,12 +2443,10 @@ export function PdfViewer({
       });
     };
     document.addEventListener("selectionchange", draw);
-    container.addEventListener("scroll", draw, { passive: true });
     draw();
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", draw);
-      container.removeEventListener("scroll", draw);
     };
   }, [scale, pageSizes]);
 
@@ -2602,41 +2677,6 @@ export function PdfViewer({
           />
         </svg>
       )}
-      {selectionBoxes.length > 0 && (
-        // Outside the page filter, so the selection keeps its colour on
-        // every page theme.
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[5] overflow-hidden"
-        >
-          {selectionBoxes.map((b, i) => (
-            <div
-              key={i}
-              className="absolute rounded-[2px] bg-[rgba(56,132,255,0.32)]"
-              style={{
-                left: b.left,
-                top: b.top,
-                width: b.width,
-                height: b.height,
-              }}
-            />
-          ))}
-          {IS_IPAD && (
-            <>
-              <SelectionHandle
-                which="start"
-                box={selectionBoxes[0]}
-                onDrag={dragHandle}
-              />
-              <SelectionHandle
-                which="end"
-                box={selectionBoxes[selectionBoxes.length - 1]}
-                onDrag={dragHandle}
-              />
-            </>
-          )}
-        </div>
-      )}
       <div
         ref={containerRef}
         tabIndex={-1}
@@ -2673,9 +2713,44 @@ export function PdfViewer({
       >
         <div
           ref={contentRef}
-          className="pdf-pages flex min-w-fit flex-col items-center gap-4 p-4"
+          className="pdf-pages relative flex min-w-fit flex-col items-center gap-4 p-4"
           onClick={handleTextLayerClick}
         >
+          {selectionBoxes.length > 0 && (
+            // Outside the page filter, so the selection keeps its colour on
+            // every page theme.
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[5] overflow-hidden"
+            >
+              {selectionBoxes.map((b, i) => (
+                <div
+                  key={i}
+                  className="absolute rounded-[2px] bg-[rgba(56,132,255,0.32)]"
+                  style={{
+                    left: b.left,
+                    top: b.top,
+                    width: b.width,
+                    height: b.height,
+                  }}
+                />
+              ))}
+              {IS_IPAD && (
+                <>
+                  <SelectionHandle
+                    which="start"
+                    box={selectionBoxes[0]}
+                    onDrag={dragHandle}
+                  />
+                  <SelectionHandle
+                    which="end"
+                    box={selectionBoxes[selectionBoxes.length - 1]}
+                    onDrag={dragHandle}
+                  />
+                </>
+              )}
+            </div>
+          )}
           {loading && numPages === 0 && (
             <div className="flex items-center gap-2 text-muted-foreground">
               <LoaderIcon className="size-4 animate-spin" />
@@ -2696,6 +2771,7 @@ export function PdfViewer({
               searchMarks={searchByPage.get(i)}
               overlayFilter={look.overlayFilter}
               recolor={look.recolor ? appColors : undefined}
+              dark={darkPage}
             />
           ))}
         </div>

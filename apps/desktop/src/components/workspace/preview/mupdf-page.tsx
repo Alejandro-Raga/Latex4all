@@ -39,6 +39,8 @@ interface MupdfPageProps {
   searchMarks?: { rect: [number, number, number, number]; current: boolean }[];
   /** Drawn in two colors (the App theme page colors): "#paper,#ink". */
   recolor?: string;
+  /** A dark page: marks drawn in their own colors (globals.css). */
+  dark?: boolean;
 }
 
 /** Check if a canvas appears blank (GPU context was silently invalidated).
@@ -70,6 +72,7 @@ export const MupdfPage = memo(function MupdfPage({
   overlayFilter,
   searchMarks,
   recolor,
+  dark,
 }: MupdfPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [textData, setTextData] = useState<StructuredTextData | null>(null);
@@ -267,6 +270,7 @@ export const MupdfPage = memo(function MupdfPage({
     <div
       className="mupdf-page relative mb-4 shadow-lg"
       data-page-number={pageIndex + 1}
+      data-dark={dark ? "" : undefined}
       style={{ width: cssW, height: cssH }}
       onPointerDown={(e) => {
         pressedAt.current = noText ? { x: e.clientX, y: e.clientY } : null;
