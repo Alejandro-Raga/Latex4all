@@ -186,3 +186,90 @@ test("a paper's table of contents, when it has one, goes to its sections", async
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Contents" })).toHaveCount(0);
 });
+
+test("iPad: a word held is selected whole, a citation tapped near shows its reference", async ({
+  page,
+}) => {
+  await page.route(/api\.(crossref|openalex)\.org/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ message: { items: [] }, results: [] }),
+    }),
+  );
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await open(page, "scenario=reader&pdf=paper-ieee&ipad");
+  const lines = page.locator('[data-page-number="1"] .mupdf-text-layer text');
+  await expect
+    .poll(() => lines.count(), { timeout: 30_000 })
+    .toBeGreaterThan(8);
+  // Where a letter of a line is printed, on screen.
+  const where = (needle: string, plus: number) =>
+    page.evaluate(
+      ([needle, plus]) => {
+        const t = [
+          ...document.querySelectorAll(
+            '[data-page-number="1"] .mupdf-text-layer text',
+          ),
+        ].find((x) =>
+          (x.textContent ?? "").includes(needle as string),
+        ) as SVGTextElement;
+        const i =
+          (t.textContent ?? "").indexOf(needle as string) + (plus as number);
+        const [a, b] = (t.dataset.chars ?? "")
+          .split(",")
+          [i].split(" ")
+          .map(Number);
+        const y = Number(t.dataset.top) + Number(t.dataset.height) / 2;
+        const p = new DOMPoint((a + b) / 2, y).matrixTransform(
+          (t.ownerSVGElement as SVGSVGElement).getScreenCTM() as DOMMatrix,
+        );
+        return { x: p.x, y: p.y };
+      },
+      [needle, plus] as const,
+    );
+  // A finger held on the middle of "inference" and let go: the whole word.
+  const held = await where("inference attacks [4]", 4);
+  await page.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y) as Element;
+    const touch = {
+      identifier: 1,
+      target: el,
+      clientX: x,
+      clientY: y,
+      force: 0,
+    };
+    const fire = (type: string, on: object[]) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      for (const k of ["touches", "targetTouches"])
+        Object.defineProperty(ev, k, { value: on });
+      Object.defineProperty(ev, "changedTouches", { value: [touch] });
+      el.dispatchEvent(ev);
+    };
+    fire("touchstart", [touch]);
+    (window as any).liftTouch = () => fire("touchend", []);
+  }, held);
+  await page.waitForTimeout(450);
+  await page.evaluate(() => (window as any).liftTouch());
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const s = window.getSelection();
+        if (!s?.rangeCount) return "";
+        const r = s.getRangeAt(0);
+        return (r.startContainer as Text).data.slice(
+          r.startOffset,
+          r.endOffset,
+        );
+      }),
+    )
+    .toBe("inference");
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  // A tap a little below "[4]" and to its side: still the citation.
+  const cite = await where("inference attacks [4]", 19);
+  await page.mouse.click(cite.x + 4, cite.y + 9);
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
+    "Comprehensive privacy analysis of deep learning",
+  );
+  // Its note isn't typed into unasked: no keyboard on the iPad.
+  await expect(page.getByPlaceholder(/Their measure of/)).not.toBeFocused();
+});

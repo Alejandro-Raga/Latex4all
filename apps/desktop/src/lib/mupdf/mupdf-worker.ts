@@ -111,11 +111,18 @@ methods.drawPage = (
     const [pr, pg, pb] = recolor.paper;
     const [ir, ig, ib] = recolor.ink;
     for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
-      // How light this pixel is (0 ink … 1 paper).
-      const l = (rgb[i] * 299 + rgb[i + 1] * 587 + rgb[i + 2] * 114) / 255000;
-      rgba[j] = ir + (pr - ir) * l;
-      rgba[j + 1] = ig + (pg - ig) * l;
-      rgba[j + 2] = ib + (pb - ib) * l;
+      const r = rgb[i];
+      const g = rgb[i + 1];
+      const b = rgb[i + 2];
+      // How light this pixel is (0 ink … 1 paper): black and white and the
+      // greys between take the two colors.
+      const l = (r * 299 + g * 587 + b * 114) / 255000;
+      // Its color apart from that lightness (a blue link, a red mark, a
+      // figure) is kept on top, so colored text stays colored.
+      const grey = l * 255;
+      rgba[j] = ir + (pr - ir) * l + (r - grey);
+      rgba[j + 1] = ig + (pg - ig) * l + (g - grey);
+      rgba[j + 2] = ib + (pb - ib) * l + (b - grey);
       rgba[j + 3] = 255;
     }
   } else {

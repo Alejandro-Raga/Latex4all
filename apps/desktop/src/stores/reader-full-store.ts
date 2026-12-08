@@ -55,6 +55,9 @@ export const useReaderChrome = create<{ hidden: boolean }>(() => ({
 
 /**
  * The full-screen reader beside the vault (iPad): a paper and its note
- * side by side, to take notes while reading.
+ * side by side, to take notes while reading. Stays on from paper to paper
+ * until turned off; itemKey is the paper read, whose note the vault opens.
  */
-export const useReaderSplit = create<{ on: boolean }>(() => ({ on: false }));
+export const useReaderSplit = create<{ on: boolean; itemKey?: string }>(() => ({
+  on: false,
+}));

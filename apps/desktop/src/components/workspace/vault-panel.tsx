@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
+import { useReaderFull, useReaderSplit } from "@/stores/reader-full-store";
 import { HOLD, IS_IPAD } from "@/lib/platform";
 import { usePinchZoom } from "@/hooks/use-pinch-zoom";
 import {
@@ -231,9 +232,30 @@ export function VaultPanel({
   // Which note it opens on (Settings → General), once the vault
   // is read; each place keeps its own.
   const ready = Boolean(index);
+  // Beside a paper read across the screen (iPad split view): that paper's
+  // note, when it has one, rather than where the Library's vault was.
+  const splitKey = useReaderSplit((s) => (s.on ? s.itemKey : undefined));
+  const readerFull = useReaderFull((s) => s.on);
+  const paperNote = (() => {
+    if (!standalone || !readerFull || !splitKey || !index) return undefined;
+    return index.list.find((n) => n.zoteroKey === splitKey)?.name;
+  })();
+  useEffect(() => {
+    if (paperNote) open(paperNote);
+  }, [paperNote]);
   useEffect(() => {
     if (!ready) return;
-    if (standalone) void enterLibraryVault();
+    if (standalone)
+      void enterLibraryVault().then(() => {
+        const s = useReaderSplit.getState();
+        const name =
+          s.on && useReaderFull.getState().on && s.itemKey
+            ? useVaultStore
+                .getState()
+                .index?.list.find((n) => n.zoteroKey === s.itemKey)?.name
+            : undefined;
+        if (name) useVaultStore.getState().open(name);
+      });
     else if (projectRoot) {
       // No note of its own: the whole vault rather than the project's page.
       void enterProjectVault(projectRoot).then((found) => {

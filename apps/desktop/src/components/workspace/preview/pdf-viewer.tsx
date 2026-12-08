@@ -47,6 +47,7 @@ import {
   comfortFilter,
   PDF_THEMES,
   PLAIN_COMFORT,
+  type PdfComfort,
   type PdfTheme,
   pdfTheme,
 } from "@/lib/pdf-themes";
@@ -408,8 +409,12 @@ export function PdfViewer({
   pageSizesRef.current = pageSizes;
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set());
   const look = pdfTheme(theme);
-  const comfort = useSettingsStore((s) => s.pdfComfort);
-  const setComfort = useSettingsStore((s) => s.setPdfComfort);
+  // Warmth, brightness and contrast: each page color keeps its own.
+  const comfort = useSettingsStore(
+    (s) => s.pdfComfortByTheme[look.id] ?? PLAIN_COMFORT,
+  );
+  const setThemeComfort = useSettingsStore((s) => s.setPdfComfort);
+  const setComfort = (c: PdfComfort) => setThemeComfort(look.id, c);
   const appColors = useAppPageColors(Boolean(look.recolor));
   const [loading, setLoading] = useState(true);
   const docIdRef = useRef(0);
@@ -506,29 +511,53 @@ export function PdfViewer({
       const show = onCitationTapRef.current;
       if (!show || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey)
         return;
-      const picked = window.getSelection();
-      if (picked && !picked.isCollapsed && picked.toString().trim()) return;
+      if (draggedRef.current) return; // the end of a drag across text
+      // On a link inside the paper (a citation's, to the bibliography): the
+      // link's own middle, as a finger's tap is given to the link near it.
+      const link = (e.target as Element | null)?.closest?.(
+        ".mupdf-link-layer a",
+      );
+      const href = link?.getAttribute("href") ?? "";
+      if (link && !href.includes("#page=")) return;
+      let x = e.clientX;
+      let y = e.clientY;
+      if (link) {
+        const r = link.getBoundingClientRect();
+        x = r.left + r.width / 2;
+        y = r.top + r.height / 2;
+      }
       const selector = textSelector(container);
-      const at = selector.at(e.clientX, e.clientY);
+      const at = selector.at(x, y);
       const line = at && selector.lineBox(at);
-      // On the line itself, not merely the nearest one to a tap in a margin.
+      // On the line itself, not merely the nearest one to a tap in a margin
+      // (a finger's tap has more room).
+      const slack = IS_IPAD ? 12 : 4;
       if (
         !at ||
         !line ||
-        e.clientY < line.top - 4 ||
-        e.clientY > line.bottom + 4 ||
-        e.clientX < line.left - 4 ||
-        e.clientX > line.right + 4
+        y < line.top - slack ||
+        y > line.bottom + slack ||
+        x < line.left - slack ||
+        x > line.right + slack
       )
         return;
-      const text = citationAt(at.node.data, at.offset);
+      // The letter tapped, or one beside it (a finger covers several).
+      const near = IS_IPAD || link ? [0, -1, 1, -2, 2, -3, 3] : [0];
+      let text: string | null = null;
+      for (const d of near) {
+        const i = at.offset + d;
+        if (i < 0 || i > at.node.length) continue;
+        text = citationAt(at.node.data, i);
+        if (text) break;
+      }
       if (!text) return;
+      window.getSelection()?.removeAllRanges();
       e.preventDefault();
       e.stopPropagation();
       show({
         text,
         pageNumber: at.page + 1,
-        position: { left: e.clientX, top: line.bottom + 6 },
+        position: { left: x, top: line.bottom + 6 },
       });
     };
     container.addEventListener("click", onClick, true);
@@ -1831,11 +1860,28 @@ export function PdfViewer({
         })),
       );
     };
+    // A word held stays whole: dragging past either end grows the
+    // selection from the word's far end, as the system's selection does.
+    let heldWord: { start: TextPos; end: TextPos } | null = null;
     const touchExtend = () => {
       if (!touchSel) return;
       const at = touchSel.at(lastPoint.x, lastPoint.y);
       if (!at) return;
-      focusPos = at;
+      if (heldWord) {
+        const { start, end } = heldWord;
+        if (!touchSel.before(start, at)) {
+          anchorPos = end;
+          focusPos = at;
+        } else if (!touchSel.before(at, end)) {
+          anchorPos = start;
+          focusPos = at;
+        } else {
+          anchorPos = start;
+          focusPos = end;
+        }
+      } else {
+        focusPos = at;
+      }
       showTouchSelection();
     };
     const begin = (x: number, y: number, word: boolean) => {
@@ -1850,9 +1896,11 @@ export function PdfViewer({
         const [from, to] = wordAround(at.node.data, at.offset);
         anchorPos = { ...at, offset: from };
         focusPos = { ...at, offset: to };
+        heldWord = { start: anchorPos, end: focusPos };
       } else {
         anchorPos = at;
         focusPos = at;
+        heldWord = null;
       }
       anchor = { node: at.node, offset: anchorPos.offset };
       showTouchSelection();
@@ -1993,7 +2041,9 @@ export function PdfViewer({
         if (begin(t.clientX, t.clientY, false)) e.preventDefault();
         return;
       }
-      if (!target.closest(".mupdf-text-layer")) return;
+      // On text, or a link over it (held, its words are selected; tapped,
+      // it's followed).
+      if (!target.closest(".mupdf-text-layer, .mupdf-link-layer")) return;
       holdAt = { x: t.clientX, y: t.clientY };
       hold = window.setTimeout(() => {
         const at = holdAt;
@@ -2038,7 +2088,10 @@ export function PdfViewer({
       if (!anchor) return;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
-      touchExtend();
+      // Where the finger last was, if it moved (a word held and let go is
+      // that word).
+      if (draggedRef.current && lastPoint !== downAt) touchExtend();
+      heldWord = null;
       // Now the page's own selection, once, for the highlight prompt.
       if (anchorPos && focusPos) {
         window
@@ -2541,7 +2594,7 @@ export function PdfViewer({
                 onClick={() => setComfort(PLAIN_COMFORT)}
                 className="text-muted-foreground text-xs hover:underline"
               >
-                As printed
+                Reset
               </button>
             )}
           </div>

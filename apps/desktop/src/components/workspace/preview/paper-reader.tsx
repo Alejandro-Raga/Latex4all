@@ -16,6 +16,7 @@ import { paperLines } from "@/lib/mupdf/paper-lines";
 import { type Cite, findReference } from "@/lib/plan/references";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import {
+  setReaderFull,
   useReaderChrome,
   useReaderFull,
   useReaderSplit,
@@ -49,6 +50,8 @@ import {
   CopyIcon,
   MessageSquarePlusIcon,
   ChevronLeftIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   NotebookTextIcon,
   BookOpenTextIcon,
   LanguagesIcon,
@@ -1191,6 +1194,7 @@ export function PaperReader({
             </span>
             <NoteBeside itemKey={itemKey} />
             <RecentPapers current={itemKey} />
+            <FullScreenButton />
           </>
         )}
         {!inline && (
@@ -1877,12 +1881,15 @@ function Contents({
 }
 
 /**
- * The paper's note beside it (iPad split view): the vault opens to the
- * right of the reader, on the note this paper has in it, if it has one.
+ * The paper's note beside it (iPad split view): the vault opens in a pane to
+ * the right of the reader, on this paper's note when it has one. It stays
+ * open as other papers are read, each with its own note.
  */
 function NoteBeside({ itemKey }: { itemKey?: string }) {
   const on = useReaderSplit((st) => st.on);
-  useEffect(() => () => useReaderSplit.setState({ on: false }), []);
+  useEffect(() => {
+    if (on) useReaderSplit.setState({ itemKey });
+  }, [on, itemKey]);
   return (
     <Button
       variant={on ? "secondary" : "ghost"}
@@ -1890,15 +1897,30 @@ function NoteBeside({ itemKey }: { itemKey?: string }) {
       aria-pressed={on}
       onClick={() => {
         const next = !on;
-        useReaderSplit.setState({ on: next });
-        if (!next || !itemKey) return;
-        const vault = useVaultStore.getState();
-        const note = vault.index?.list.find((n) => n.zoteroKey === itemKey);
-        if (note) vault.open(note.name);
+        useReaderSplit.setState({ on: next, itemKey });
+        if (next) setReaderFull(true);
       }}
     >
       <NotebookTextIcon className="size-5" />
       Note
+    </Button>
+  );
+}
+
+/** Reading across the whole screen, or back beside the list. */
+function FullScreenButton() {
+  const full = useReaderFull((st) => st.on);
+  const Icon = full ? Minimize2Icon : Maximize2Icon;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-10 shrink-0"
+      onClick={() => setReaderFull(!full)}
+      title={full ? "Exit full screen" : "Full screen"}
+      aria-label={full ? "Exit full screen" : "Full screen"}
+    >
+      <Icon className="size-5" />
     </Button>
   );
 }

@@ -5,6 +5,7 @@
  * OpenAlex) for its exact title, authors and year. Put in Zotero, it gets
  * its PDF too when there's a free copy.
  */
+import { IS_IPAD } from "@/lib/platform";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookmarkPlusIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -263,8 +264,10 @@ export function CiteToRead({
         <label className="block space-y-1 text-xs">
           <span className="text-muted-foreground">Why read it</span>
           <input
-            // biome-ignore lint/a11y/noAutofocus: the panel opens to be filled in
-            autoFocus
+            // The panel opens to be filled in (not on the iPad: its keyboard
+            // would cover the page for a note that's optional).
+            // biome-ignore lint/a11y/noAutofocus: see above
+            autoFocus={!IS_IPAD}
             value={why}
             onChange={(e) => setWhy(e.target.value)}
             placeholder="Their measure of…, for chapter 2"

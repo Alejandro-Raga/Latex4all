@@ -117,6 +117,8 @@ export function LibraryView() {
       id="reference"
       order={layout.swapped && !split ? 2 : 1}
       minSize={25}
+      // Split view: the paper wide, its note in a pane beside.
+      defaultSize={split ? 62 : undefined}
       className="min-h-0 min-w-0"
     >
       <PanelBoundary name="Library">
@@ -132,6 +134,7 @@ export function LibraryView() {
       id="vault"
       order={layout.swapped && !split ? 1 : 2}
       minSize={25}
+      defaultSize={split ? 38 : undefined}
       className="min-h-0 min-w-0"
     >
       <PanelBoundary name="Vault">
