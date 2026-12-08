@@ -336,3 +336,24 @@ test("iPad: a finger's tap on a citation's link shows the bubble and stays put",
     "Comprehensive privacy analysis of deep learning",
   );
 });
+
+test("Background: the light around the pages, darker or lighter", async ({
+  page,
+}) => {
+  await page.goto("/e2e/harness.html?scenario=reader");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  const around = () =>
+    page.evaluate(
+      () =>
+        getComputedStyle(
+          document.querySelector("[data-local-zoom-shortcuts]") as HTMLElement,
+        ).backgroundColor,
+    );
+  const before = await around();
+  await page.getByRole("button", { name: "Page colors" }).click();
+  const slider = page.getByRole("slider").nth(2);
+  await slider.fill("0.5");
+  await expect.poll(around).not.toBe(before);
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect.poll(around).toBe(before);
+});

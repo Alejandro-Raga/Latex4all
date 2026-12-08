@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, memo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, memo } from "react";
 import { liveViewers } from "@/lib/mupdf/viewers";
 import { inkOutline, strokePoints } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
@@ -218,34 +218,9 @@ export const MupdfPage = memo(function MupdfPage({
     ) ?? null;
   const noText = textChars !== null && textChars < 120;
 
-  return (
-    <div
-      className="mupdf-page relative mb-4 shadow-lg"
-      data-page-number={pageIndex + 1}
-      style={{ width: cssW, height: cssH }}
-      onPointerDown={(e) => {
-        pressedAt.current = noText ? { x: e.clientX, y: e.clientY } : null;
-      }}
-      onPointerUp={(e) => {
-        const from = pressedAt.current;
-        pressedAt.current = null;
-        if (!from || toldNoText.has(docId)) return;
-        const moved = Math.hypot(e.clientX - from.x, e.clientY - from.y);
-        if (moved < 8 || !window.getSelection()?.isCollapsed) return;
-        toldNoText.add(docId);
-        toast("This page has no text to select", {
-          description:
-            "It's a scanned image, so it can't be highlighted. OCR the PDF (Acrobat or ocrmypdf can) to add its text.",
-        });
-      }}
-    >
-      <canvas
-        ref={canvasRef}
-        style={{ width: cssW, height: cssH, display: "block" }}
-      />
-
-      {/* Text layer for selection */}
-      {textData && (
+  const textLayer = useMemo(
+    () =>
+      textData ? (
         <svg
           className="mupdf-text-layer"
           viewBox={`0 0 ${pageWidth} ${pageHeight}`}
@@ -284,7 +259,39 @@ export const MupdfPage = memo(function MupdfPage({
               )),
           )}
         </svg>
-      )}
+      ) : null,
+    [textData, pageIndex, pageWidth, pageHeight, cssW, cssH],
+  );
+
+  return (
+    <div
+      className="mupdf-page relative mb-4 shadow-lg"
+      data-page-number={pageIndex + 1}
+      style={{ width: cssW, height: cssH }}
+      onPointerDown={(e) => {
+        pressedAt.current = noText ? { x: e.clientX, y: e.clientY } : null;
+      }}
+      onPointerUp={(e) => {
+        const from = pressedAt.current;
+        pressedAt.current = null;
+        if (!from || toldNoText.has(docId)) return;
+        const moved = Math.hypot(e.clientX - from.x, e.clientY - from.y);
+        if (moved < 8 || !window.getSelection()?.isCollapsed) return;
+        toldNoText.add(docId);
+        toast("This page has no text to select", {
+          description:
+            "It's a scanned image, so it can't be highlighted. OCR the PDF (Acrobat or ocrmypdf can) to add its text.",
+        });
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        style={{ width: cssW, height: cssH, display: "block" }}
+      />
+
+      {/* Text layer for selection: made once per text and size, not again
+          each time the page's marks change (it holds every line). */}
+      {textLayer}
 
       {/* Link layer */}
       {links.length > 0 && (

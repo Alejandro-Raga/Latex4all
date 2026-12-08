@@ -45,6 +45,7 @@ import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
 import type { PageSize } from "@/lib/mupdf/types";
 import { Button } from "@/components/ui/button";
 import {
+  comfortBackground,
   comfortFilter,
   PDF_THEMES,
   PLAIN_COMFORT,
@@ -468,17 +469,27 @@ export function PdfViewer({
     });
     return map;
   }, [searchOpen, searchHits, searchCurrent]);
+  // Each page's marks; a page whose marks didn't change keeps the same
+  // list, so it isn't drawn again (a stroke drawn on one page redrew all).
+  const byPageBefore = useRef(new Map<number, PdfAnnotationRect[]>());
   const annotationsByPage = useMemo(() => {
     const map = new Map<number, PdfAnnotationRect[]>();
-    if (!annotations) return map;
-    for (const ann of annotations) {
+    for (const ann of annotations ?? []) {
       const list = map.get(ann.pageIndex);
-      if (list) {
-        list.push(ann);
-      } else {
-        map.set(ann.pageIndex, [ann]);
-      }
+      if (list) list.push(ann);
+      else map.set(ann.pageIndex, [ann]);
     }
+    const before = byPageBefore.current;
+    for (const [page, list] of map) {
+      const was = before.get(page);
+      if (
+        was &&
+        was.length === list.length &&
+        was.every((a, i) => a === list[i])
+      )
+        map.set(page, was);
+    }
+    byPageBefore.current = map;
     return map;
   }, [annotations]);
 
@@ -2057,10 +2068,18 @@ export function PdfViewer({
       /** Screen pixels a page point (the line's width on screen). */
       scale: number;
       last: { x: number; y: number };
+      /** Where the viewer is on screen: measured once a stroke (measuring
+       *  at every Pencil sample made the page lay itself out again each
+       *  time, the line just drawn having changed it). */
+      root: { left: number; top: number };
+      /** Where iPadOS expects the Pencil next: drawn ahead of it (not kept),
+       *  so the line keeps up with the tip as note-taking apps' do. */
+      ahead: [number, number, number][];
     } | null = null;
     // The Pencil read through pointer events when there are (all its
     // samples, up to 240 a second), else through touches.
     let pointerInk = false;
+    let strokesEnded = 0;
     let inkFrame = 0;
     /** The line drawn so far, shaped as it will be kept (ink-tools). */
     const showInk = () => {
@@ -2069,7 +2088,11 @@ export function PdfViewer({
       if (!ink || !pen || pen.tool === "eraser") return;
       livePathRef.current?.setAttribute(
         "d",
-        inkOutline(ink.screen, pen.tool, pen.width * ink.scale),
+        inkOutline(
+          ink.ahead.length ? [...ink.screen, ...ink.ahead] : ink.screen,
+          pen.tool,
+          pen.width * ink.scale,
+        ),
       );
     };
     const inkPoint = (x: number, y: number, force = 0) => {
@@ -2094,9 +2117,7 @@ export function PdfViewer({
       const pressure = Math.min(1, Math.max(0.05, force || 0.5));
       ink.path.push(px, py);
       ink.pressures.push(pressure);
-      const root = rootRef.current?.getBoundingClientRect();
-      if (!root) return;
-      ink.screen.push([x - root.left, y - root.top, pressure]);
+      ink.screen.push([x - ink.root.left, y - ink.root.top, pressure]);
       if (!inkFrame) inkFrame = requestAnimationFrame(showInk);
     };
     const beginInk = (x: number, y: number, force = 0) => {
@@ -2119,6 +2140,8 @@ export function PdfViewer({
         screen: [],
         scale: box.width / Math.max(1, size.width),
         last: { x: Number.NaN, y: Number.NaN },
+        root: { left: root.left, top: root.top },
+        ahead: [],
       };
       livePathRef.current?.setAttribute(
         "fill-opacity",
@@ -2134,11 +2157,26 @@ export function PdfViewer({
       pointerInk = false;
       if (inkFrame) cancelAnimationFrame(inkFrame);
       inkFrame = 0;
-      livePathRef.current?.setAttribute("d", "");
       if (stroke.erasing) {
+        livePathRef.current?.setAttribute("d", "");
         onEraseEndRef.current?.();
         return;
       }
+      // The line as it ends (nothing drawn ahead), left on screen until the
+      // page has drawn it as part of the drawing, so it never blinks out.
+      const pen = drawingRef.current;
+      if (pen && pen.tool !== "eraser" && stroke.screen.length)
+        livePathRef.current?.setAttribute(
+          "d",
+          inkOutline(stroke.screen, pen.tool, pen.width * stroke.scale),
+        );
+      const ended = ++strokesEnded;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (!ink && ended === strokesEnded)
+            livePathRef.current?.setAttribute("d", "");
+        }),
+      );
       if (stroke.path.length >= 2) {
         onInkRef.current?.({
           pageIndex: stroke.pageIndex,
@@ -2157,6 +2195,19 @@ export function PdfViewer({
       for (const ev of samples.length ? samples : [e]) {
         inkPoint(ev.clientX, ev.clientY, ev.pressure);
       }
+      if (ink.erasing) return;
+      const predicted =
+        (
+          e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }
+        ).getPredictedEvents?.() ?? [];
+      const { left, top } = ink.root;
+      ink.ahead = predicted.map((ev) => [
+        ev.clientX - left,
+        ev.clientY - top,
+        Math.min(1, Math.max(0.05, ev.pressure || 0.5)),
+      ]);
+      if (ink.ahead.length && !inkFrame)
+        inkFrame = requestAnimationFrame(showInk);
     };
     const onTouchStart = (e: TouchEvent) => {
       cancelHold();
@@ -2600,6 +2651,8 @@ export function PdfViewer({
         style={{
           cursor: captureMode ? "crosshair" : undefined,
           touchAction: captureMode ? "none" : "pan-x pan-y",
+          // Around the pages: as light as the Background setting says.
+          backgroundColor: comfortBackground(comfort),
           // The look, then the comfort settings over it: for the pages'
           // layers (globals.css), not ink, which keeps its own colors.
           ["--page-filter" as string]:
@@ -2722,6 +2775,14 @@ export function PdfViewer({
               onChange={(brightness) => setComfort({ ...comfort, brightness })}
             />
             <ComfortSlider
+              label="Background"
+              min={0.3}
+              max={1.3}
+              value={comfort.background ?? 1}
+              shown={`${Math.round((comfort.background ?? 1) * 100)}%`}
+              onChange={(background) => setComfort({ ...comfort, background })}
+            />
+            <ComfortSlider
               label="Contrast"
               min={0.6}
               max={1}
@@ -2731,7 +2792,8 @@ export function PdfViewer({
             />
             {(comfort.warmth > 0 ||
               comfort.brightness < 1 ||
-              comfort.contrast < 1) && (
+              comfort.contrast < 1 ||
+              (comfort.background ?? 1) !== 1) && (
               <button
                 type="button"
                 onClick={() => setComfort(PLAIN_COMFORT)}

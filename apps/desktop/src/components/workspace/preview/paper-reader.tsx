@@ -163,6 +163,29 @@ async function saveInk(
   }
 }
 
+/** A drawing changed (or rubbed out: null) after it was saved: Zotero told. */
+async function sendInk(key: string, now: PdfAnnotationRect | null) {
+  const { apiKey, userID } = useZoteroStore.getState();
+  if (!apiKey || !userID) return;
+  try {
+    if (!now?.paths?.length) {
+      await deleteZoteroItem(apiKey, userID, key);
+    } else {
+      await updateZoteroAnnotation(apiKey, userID, key, {
+        position: inkPosition({
+          pageIndex: now.pageIndex,
+          width: now.width ?? 2,
+          paths: now.paths,
+          tool: now.tool,
+          pressures: now.pressures,
+        }),
+      });
+    }
+  } catch (err) {
+    toast.error(`Couldn't erase it in Zotero: ${errorText(err)}`);
+  }
+}
+
 /** The colors a highlight can be changed to, as Zotero shows them. */
 const SWATCHES: Partial<Record<AnnotationColor, string>> = {
   yellow: ZOTERO_HIGHLIGHT_COLORS.yellow,
@@ -711,8 +734,20 @@ export function PaperReader({
   const draftTimer = useRef<number | null>(null);
   // Drawings saved this time, latest last (what Undo takes strokes from).
   const drawnKeys = useRef<string[]>([]);
-  // Drawings being saved: shown meanwhile.
-  const [inking, setInking] = useState<PdfAnnotationRect[]>([]);
+  // Drawings being saved: shown meanwhile, and erasable already (what's
+  // rubbed out of one is sent once Zotero has it: `inkEdits`).
+  const [inking, setInkingState] = useState<PdfAnnotationRect[]>([]);
+  const inkingRef = useRef<PdfAnnotationRect[]>([]);
+  const setInking = useCallback(
+    (next: (list: PdfAnnotationRect[]) => PdfAnnotationRect[]) => {
+      inkingRef.current = next(inkingRef.current);
+      setInkingState(inkingRef.current);
+    },
+    [],
+  );
+  const inkEdits = useRef(
+    new Map<string, { paths: number[][]; pressures?: number[][] }>(),
+  );
   const commitInk = useCallback(() => {
     if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
     draftTimer.current = null;
@@ -720,13 +755,35 @@ export function PaperReader({
     if (!d) return;
     draftRef.current = null;
     setDraft(null);
-    const pending = inkAnnotation(`ink-saving-${Date.now()}`, d);
+    const pendingKey = `ink-saving-${Date.now()}`;
+    const pending = inkAnnotation(pendingKey, d);
     setInking((list) => [...list, pending]);
     void saveInk(paper, d, (a) => {
+      const edit = inkEdits.current.get(pendingKey);
+      inkEdits.current.delete(pendingKey);
+      if (!edit) {
+        if (a.key) drawnKeys.current.push(a.key);
+        onAdded(a);
+        return;
+      }
+      // Rubbed out (all or some) while it was being saved: so in Zotero too.
+      if (!edit.paths.length) {
+        if (a.key && !local) void sendInk(a.key, null);
+        return;
+      }
+      const kept: PdfAnnotationRect = {
+        ...a,
+        paths: edit.paths,
+        pressures: edit.pressures,
+        rects: [inkBox(edit.paths)],
+      };
       if (a.key) drawnKeys.current.push(a.key);
-      onAdded(a);
-    }).finally(() => setInking((list) => list.filter((a) => a !== pending)));
-  }, [paper, onAdded]);
+      onAdded(kept);
+      if (a.key && !local) void sendInk(a.key, kept);
+    }).finally(() =>
+      setInking((list) => list.filter((x) => x.key !== pendingKey)),
+    );
+  }, [paper, onAdded, local, setInking]);
   const onInk = useCallback(
     (stroke: {
       pageIndex: number;
@@ -790,6 +847,29 @@ export function PaperReader({
           setDraft(next);
         }
       }
+      // Drawings still being saved.
+      for (const a of inkingRef.current) {
+        if (a.pageIndex !== at.pageIndex || !a.key) continue;
+        const left = rub(a, at.x, at.y, at.radius);
+        if (!left) continue;
+        inkEdits.current.set(a.key, left);
+        setInking((list) =>
+          list.flatMap((x) =>
+            x.key !== a.key
+              ? [x]
+              : left.paths.length
+                ? [
+                    {
+                      ...x,
+                      paths: left.paths,
+                      pressures: left.pressures,
+                      rects: [inkBox(left.paths)],
+                    },
+                  ]
+                : [],
+          ),
+        );
+      }
       for (const a of annotationsRef.current) {
         if (a.type !== "ink" || a.pageIndex !== at.pageIndex || !a.key)
           continue;
@@ -808,7 +888,7 @@ export function PaperReader({
         );
       }
     },
-    [change],
+    [change, setInking],
   );
   // Undo: the last stroke goes, from the drawing under way, else from the
   // last drawing saved this time (Zotero told as the eraser tells it).

@@ -103,6 +103,13 @@ if (scenario === "dock") {
 }
 
 if (scenario === "reader") {
+  if (params.get("zoteroPaper")) {
+    useZoteroStore.setState({
+      apiKey: "k",
+      userID: "1",
+      isAuthenticated: true,
+    } as never);
+  }
   // The Library's reader on a project's draft (highlights kept here).
   fetch(`/examples/${params.get("pdf") ?? "letter-formal"}/main.pdf`)
     .then((r) => r.arrayBuffer())
@@ -114,12 +121,25 @@ if (scenario === "reader") {
         <ThemeProvider attribute="class" defaultTheme="light">
           <div style={{ height: "100vh", ...chrome }}>
             <PaperReader
-              paper={{
-                id: "/drafts/Draft.pdf",
-                label: "Draft",
-                data: new Uint8Array(buf),
-                filePath: "/drafts/Draft.pdf",
-              }}
+              paper={
+                // ?zoteroPaper=1: a Zotero paper (its drawings saved there).
+                params.get("zoteroPaper")
+                  ? {
+                      id: "zotero:PAPER001",
+                      label: "Paper",
+                      data: new Uint8Array(buf),
+                      zotero: {
+                        itemKey: "PAPER001",
+                        attachmentKey: "PDF00001",
+                      },
+                    }
+                  : {
+                      id: "/drafts/Draft.pdf",
+                      label: "Draft",
+                      data: new Uint8Array(buf),
+                      filePath: "/drafts/Draft.pdf",
+                    }
+              }
               visible
               inline
             />

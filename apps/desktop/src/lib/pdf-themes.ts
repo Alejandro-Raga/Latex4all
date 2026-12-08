@@ -37,12 +37,27 @@ export interface PdfComfort {
   warmth: number;
   brightness: number;
   contrast: number;
+  /** The light around the pages: below 1 darker than the theme's
+   *  background, above 1 lighter (unset: as the theme has it). */
+  background?: number;
+}
+
+/** The color around the pages, for a Background setting (none at 1). */
+export function comfortBackground(
+  c: PdfComfort | undefined,
+): string | undefined {
+  const b = c?.background ?? 1;
+  if (Math.abs(b - 1) < 0.005) return undefined;
+  return b < 1
+    ? `color-mix(in oklab, var(--background) ${Math.round(b * 100)}%, black)`
+    : `color-mix(in oklab, var(--background), white ${Math.round(((b - 1) / 0.3) * 70)}%)`;
 }
 
 export const PLAIN_COMFORT: PdfComfort = {
   warmth: 0,
   brightness: 1,
   contrast: 1,
+  background: 1,
 };
 
 /** The comfort settings as a CSS filter (nothing when they're plain). */
