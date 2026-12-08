@@ -283,6 +283,7 @@ export function InkPalette({
       ref={ref}
       role="toolbar"
       aria-label="Drawing"
+      data-floating={at ? "" : undefined}
       className={cn(
         "fixed z-40 flex items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl",
         at
@@ -481,39 +482,83 @@ export function InkPalette({
  * Sizes are in the drawing's own units (PDF points on a page, pixels on
  * screen while it's drawn).
  */
+/**
+ * The pens as two Procreate brushes are set, their Brush Studio values read
+ * from the brush files: the Pen as Inking › Technical Pen, the fountain pen
+ * as Inking › Studio Pen. Size follows pressure fully, along the brush's
+ * pressure curve (through its middle point: light pressure already gives
+ * most of the width); StreamLine; the Apple Pencil taper at each end (its
+ * length, how thin it gets, how sharp the tip is).
+ */
+const BRUSHES = {
+  pen: {
+    curve: [0.370281, 0.637051],
+    streamline: 0,
+    taperStart: 0.166,
+    taperEnd: 0.226,
+    taperSize: 0.6,
+    tipSharpness: 0.233,
+    /** The width at full pressure, a share of the pen's size. */
+    full: 2.4,
+  },
+  fountain: {
+    curve: [0.289169, 0.552224],
+    streamline: 0.378,
+    taperStart: 0.25,
+    taperEnd: 0.25,
+    taperSize: 0.363,
+    tipSharpness: 0.622,
+    full: 2.9,
+  },
+} as const;
+
+/** A pressure curve through (0, 0), its middle point and (1, 1). */
+function pressureCurve([x, y]: readonly number[]) {
+  const power = Math.log(y) / Math.log(x);
+  return (p: number) => Math.max(0, Math.min(1, p)) ** power;
+}
+
+/** A taper's width along it (0 at the tip, 1 where the line is full). */
+function taperEasing(amount: number, sharpness: number) {
+  const k = 0.6 + 1.6 * sharpness;
+  return (t: number) => 1 - amount + amount * Math.max(0, t) ** k;
+}
+
 export function inkOptions(tool: InkTool, width: number) {
-  switch (tool) {
-    case "fountain":
-      return {
-        size: width * 1.8,
-        thinning: 0.66,
-        smoothing: 0.62,
-        streamline: 0.45,
-        simulatePressure: false,
-        start: { taper: width * 6, cap: true },
-        end: { taper: width * 9, cap: true },
-      };
-    case "highlighter":
-      return {
-        size: width,
-        thinning: 0,
-        smoothing: 0.5,
-        streamline: 0.6,
-        simulatePressure: false,
-        start: { cap: false },
-        end: { cap: false },
-      };
-    default:
-      return {
-        size: width * 1.7,
-        thinning: 0.38,
-        smoothing: 0.6,
-        streamline: 0.4,
-        simulatePressure: false,
-        start: { taper: width * 1.5, cap: true },
-        end: { taper: width * 2.5, cap: true },
-      };
+  if (tool === "highlighter") {
+    return {
+      size: width,
+      thinning: 0,
+      smoothing: 0.5,
+      streamline: 0.6,
+      simulatePressure: false,
+      start: { cap: false },
+      end: { cap: false },
+    };
   }
+  const brush = tool === "fountain" ? BRUSHES.fountain : BRUSHES.pen;
+  const full = width * brush.full;
+  return {
+    // Its radius is size × the curve at full thinning: half the full width.
+    size: full / 2,
+    thinning: 1,
+    easing: pressureCurve(brush.curve),
+    smoothing: 0.5,
+    // Procreate's StreamLine 0 is the Pencil as it went; a touch here
+    // still evens out its samples.
+    streamline: 0.1 + brush.streamline * 0.75,
+    simulatePressure: false,
+    start: {
+      taper: brush.taperStart * full * 10,
+      easing: taperEasing(brush.taperSize, brush.tipSharpness),
+      cap: true,
+    },
+    end: {
+      taper: brush.taperEnd * full * 10,
+      easing: taperEasing(brush.taperSize, brush.tipSharpness),
+      cap: true,
+    },
+  };
 }
 
 /** A line's outline as SVG path data, from its points [x, y, pressure]. */

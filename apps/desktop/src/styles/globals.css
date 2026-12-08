@@ -803,14 +803,22 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
   font-size: 16px;
 }
 /* iPad: the app is drawn edge to edge (viewport-fit=cover); its content
-   keeps clear of the status bar at the top and the home indicator below. */
+   keeps clear of the status bar at the top. At the bottom it runs to the
+   edge, under the home indicator, as iPad apps do (a strip kept clear
+   there cut the screen off); only buttons pinned to the bottom are lifted
+   above it (.ipad-above-home). */
 .ipad #root {
   box-sizing: border-box;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+    env(safe-area-inset-left);
 }
-.ipad [role="toolbar"][aria-label="Drawing"] {
-  bottom: calc(1.5rem + env(safe-area-inset-bottom));
+.ipad .ipad-above-home {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+.ipad [role="toolbar"][aria-label="Drawing"]:not([data-floating]) {
+  bottom: calc(
+    var(--ink-palette-bottom, 1.5rem) + env(safe-area-inset-bottom)
+  );
 }
 /* The iPad reader: its bar floats over the pages (they scroll beneath it)
    and slides away while you read on, without moving the text. The first

@@ -2710,7 +2710,7 @@ export function PdfViewer({
         <Button
           variant="secondary"
           size="sm"
-          className="absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 gap-1.5 rounded-full px-3 shadow-md"
+          className="ipad-above-home absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 gap-1.5 rounded-full px-3 shadow-md"
           onClick={linkBack}
           title="Back (⌘[)"
         >
@@ -2725,7 +2725,7 @@ export function PdfViewer({
           <Button
             variant="secondary"
             size="icon"
-            className="absolute bottom-3 left-3 z-10 size-8 rounded-full shadow-md"
+            className="ipad-above-home absolute bottom-3 left-3 z-10 size-8 rounded-full shadow-md"
             title="Page colors"
             aria-label="Page colors"
           >
