@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo, memo } from "react";
+import { markerPath } from "./marker-path";
 import { liveViewers } from "@/lib/mupdf/viewers";
 import { inkOutline, strokePoints } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
@@ -349,8 +350,31 @@ export const MupdfPage = memo(function MupdfPage({
             );
             return null;
           })()}
+          {/* Highlights as a highlighter leaves them on paper: slanted ends
+              from its chisel tip, edges not quite straight, ink a little past
+              the letters (marker-path.ts). */}
+          <svg
+            className="mupdf-highlight-marks"
+            viewBox={`0 0 ${pageWidth} ${pageHeight}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            {annotations.map((ann, ai) =>
+              ann.type === "highlight"
+                ? mergeLineRects(ann.rects).map((rect, ri) => (
+                    <path
+                      key={`${ai}-${ri}`}
+                      className="mupdf-annotation-highlight"
+                      data-annotation={ann.key}
+                      d={markerPath(rect, pageHeight, `${ann.key ?? ai}:${ri}`)}
+                      fill={ann.color}
+                    />
+                  ))
+                : null,
+            )}
+          </svg>
           {annotations.map((ann, ai) =>
-            ann.type === "ink"
+            ann.type === "ink" || ann.type === "highlight"
               ? null
               : // One band per line, as Zotero draws them.
                 mergeLineRects(ann.rects).map((rect, ri) => {
@@ -377,6 +401,20 @@ export const MupdfPage = memo(function MupdfPage({
                   if (ai === 0 && ri === 0) {
                     log.info(
                       `Mark geometry: page ${pageIndex}, rawRect [${rect.join(", ")}], color ${ann.color}, style left=${style.left} top=${style.top} width=${style.width} height=${style.height}`,
+                    );
+                  }
+                  // An area (a figure, a table): framed in its color.
+                  if (ann.type === "image") {
+                    return (
+                      <div
+                        key={`${ai}-${ri}`}
+                        className="mupdf-annotation-area"
+                        style={{
+                          ...style,
+                          backgroundColor: `${ann.color}1f`,
+                          borderColor: ann.color,
+                        }}
+                      />
                     );
                   }
                   return (

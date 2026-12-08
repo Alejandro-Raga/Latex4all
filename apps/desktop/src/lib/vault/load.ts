@@ -6,6 +6,7 @@ import {
   readDir,
   readFile,
   readTextFile,
+  writeFile,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import { parseNote, type ParsedNote } from "./parse";
@@ -74,6 +75,8 @@ export interface VaultSource {
   ): Promise<string | null>;
   /** Creates a note, failing if one already exists at `path`. */
   createNote(path: string, text: string): Promise<void>;
+  /** Saves a file beside the notes (an image), making its folder. */
+  writeAttachment(path: string, bytes: Uint8Array): Promise<void>;
   deleteNote(path: string): Promise<void>;
 }
 
@@ -189,6 +192,12 @@ export class LocalVaultSource implements VaultSource {
   async deleteNote(path: string) {
     const abs = await this.abs(path);
     if (await exists(abs)) await deleteFileFromDisk(abs);
+  }
+
+  async writeAttachment(path: string, bytes: Uint8Array) {
+    const parent = path.split("/").slice(0, -1).join("/");
+    if (parent) await mkdir(await this.abs(parent), { recursive: true });
+    await writeFile(await this.abs(path), bytes);
   }
 }
 
@@ -358,5 +367,11 @@ export class ServerVaultSource implements VaultSource {
   async deleteNote(path: string) {
     await this.dav.remove(path);
     serverCache.delete(path);
+  }
+
+  async writeAttachment(path: string, bytes: Uint8Array) {
+    const parent = path.split("/").slice(0, -1).join("/");
+    if (parent) await this.dav.makeFolder(parent).catch(() => {});
+    await this.dav.writeBytes(path, bytes);
   }
 }

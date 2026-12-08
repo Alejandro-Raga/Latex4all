@@ -267,7 +267,7 @@ export interface PdfAnnotationRect {
   pageIndex: number;
   rects: [number, number, number, number][];
   color: string;
-  type: "highlight" | "underline" | "ink";
+  type: "highlight" | "underline" | "ink" | "image";
   /** On a PDF rebuilt since: its words aren't in this version. */
   stale?: boolean;
   /** Ink: the strokes, each [x1, y1, x2, y2, …] in PDF points (origin at
@@ -325,6 +325,10 @@ interface PdfViewerProps {
   /** A highlighter stroke along text: the words it went over, to be
    *  highlighted as a selection is (instead of kept as a drawing). */
   onHighlighterText?: (selection: PdfTextSelection) => void;
+  /** A highlighter drawn round an area (a rough box or oval): that area of
+   *  the page, its one rect in PDF coordinates, to keep as Zotero keeps a
+   *  "select area" (a figure, a table). */
+  onHighlighterArea?: (area: PdfTextSelection) => void;
   /** The eraser at a point (PDF points) on a page: ink within `radius` of
    *  it goes; and when it's lifted. */
   onErase?: (at: {
@@ -394,6 +398,7 @@ export function PdfViewer({
   onPageTap,
   onCitationTap,
   onHighlighterText,
+  onHighlighterArea,
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
@@ -610,6 +615,8 @@ export function PdfViewer({
   }, []);
   const onHighlighterTextRef = useRef(onHighlighterText);
   onHighlighterTextRef.current = onHighlighterText;
+  const onHighlighterAreaRef = useRef(onHighlighterArea);
+  onHighlighterAreaRef.current = onHighlighterArea;
   const onCitationTapRef = useRef(onCitationTap);
   onCitationTapRef.current = onCitationTap;
   // A citation tapped: its reference, instead of following its link (a
@@ -629,8 +636,10 @@ export function PdfViewer({
       // On a link inside the paper (a citation's, to the bibliography): the
       // link's own middle, as a finger's tap is given to the link near it.
       const link = target?.closest?.(".mupdf-link-layer a");
-      const href = link?.getAttribute("href") ?? "";
-      if (link && !href.includes("#page=")) return false;
+      // A link out of the paper (a web page) is followed; one inside it,
+      // to a page or a named place ("#nameddest=cite.nye2023"), may be a
+      // citation's.
+      if (link?.getAttribute("data-external")) return false;
       let x = clientX;
       let y = clientY;
       if (link) {
@@ -668,7 +677,7 @@ export function PdfViewer({
       for (const d of near) {
         const i = at.offset + d;
         if (i < 0 || i > at.node.length) continue;
-        text = citationAt(joined, base + i);
+        text = citationAt(joined, base + i, Boolean(link));
         if (text) break;
       }
       if (!text) return false;
@@ -2212,6 +2221,66 @@ export function PdfViewer({
       sel.removeAllRanges();
       return made;
     };
+    // A stroke that goes round an area and comes back near where it began
+    // (a rough box or oval, not a line or a tick): the box around it.
+    const areaInside = (stroke: {
+      pageIndex: number;
+      path: number[];
+      size: { width: number; height: number };
+      screen: [number, number, number][];
+      root: { left: number; top: number };
+    }): PdfTextSelection | null => {
+      const pts = stroke.screen;
+      if (pts.length < 8) return null;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let length = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [x, y] = pts[i];
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+        if (i) length += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+      }
+      const w = maxX - minX;
+      const h = maxY - minY;
+      if (w < 40 || h < 30) return null;
+      const [x0, y0] = pts[0];
+      const [x1, y1] = pts[pts.length - 1];
+      const gap = Math.hypot(x1 - x0, y1 - y0);
+      // Closed (its ends near), and right round (nearly its outline long).
+      if (gap > Math.max(36, 0.3 * Math.min(w, h))) return null;
+      if (length < 1.5 * (w + h)) return null;
+      // In the page's points, as its path is kept (origin bottom left).
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let i = 0; i + 1 < stroke.path.length; i += 2) {
+        xs.push(stroke.path[i]);
+        ys.push(stroke.path[i + 1]);
+      }
+      const rect: [number, number, number, number] = [
+        Math.max(0, Math.min(...xs)),
+        Math.max(0, Math.min(...ys)),
+        Math.min(stroke.size.width, Math.max(...xs)),
+        Math.min(stroke.size.height, Math.max(...ys)),
+      ];
+      return {
+        text: "",
+        pageNumber: stroke.pageIndex + 1,
+        position: {
+          left: minX + stroke.root.left,
+          top: maxY + stroke.root.top,
+        },
+        firstTop: minY + stroke.root.top,
+        pdfX: rect[0],
+        pdfY: stroke.size.height - rect[3],
+        rects: [rect],
+        pageHeight: stroke.size.height,
+      };
+    };
     const endInk = () => {
       if (!ink) return;
       const stroke = ink;
@@ -2223,6 +2292,18 @@ export function PdfViewer({
         livePathRef.current?.setAttribute("d", "");
         onEraseEndRef.current?.();
         return;
+      }
+      // The highlighter drawn round an area: that area kept, as a figure.
+      if (
+        drawingRef.current?.tool === "highlighter" &&
+        onHighlighterAreaRef.current
+      ) {
+        const area = areaInside(stroke);
+        if (area) {
+          livePathRef.current?.setAttribute("d", "");
+          onHighlighterAreaRef.current(area);
+          return;
+        }
       }
       // The highlighter along a line of text: those words highlighted, as
       // if selected (a comment, a note, the paper's note, as any highlight).
@@ -2786,7 +2867,9 @@ export function PdfViewer({
         <Button
           variant="secondary"
           size="sm"
-          className="ipad-above-home absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 gap-1.5 rounded-full px-3 shadow-md"
+          // Beside Page colors (bottom left): the middle is Back to Planner's
+          // and the drawing palette's.
+          className="ipad-above-home absolute bottom-3 left-14 z-10 h-8 gap-1.5 rounded-full px-3 shadow-md"
           onClick={linkBack}
           title="Back (⌘[)"
         >

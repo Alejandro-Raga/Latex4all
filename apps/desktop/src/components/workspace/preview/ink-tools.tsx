@@ -277,6 +277,25 @@ export function InkPalette({
     window.addEventListener("pointerdown", away, true);
     return () => window.removeEventListener("pointerdown", away, true);
   }, [at, onAway]);
+  // The room it takes at the bottom, for what sits there too (Back to
+  // Planner, Back, page colors) to stand above it. None while floating.
+  useEffect(() => {
+    const root = document.documentElement;
+    const el = ref.current;
+    if (at || !el) {
+      root.style.removeProperty("--ink-palette-room");
+      return;
+    }
+    const room = () =>
+      root.style.setProperty("--ink-palette-room", `${el.offsetHeight + 20}px`);
+    room();
+    const seen = new ResizeObserver(room);
+    seen.observe(el);
+    return () => {
+      seen.disconnect();
+      root.style.removeProperty("--ink-palette-room");
+    };
+  }, [at]);
   const width = ref.current?.offsetWidth ?? 560;
   return (
     <div

@@ -438,6 +438,32 @@
   mix-blend-mode: normal !important;
 }
 
+/* Highlights, drawn as a highlighter's strokes (marker-path.ts): ink that
+   darkens what's under it, as on paper. */
+.mupdf-highlight-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+.mupdf-highlight-marks .mupdf-annotation-highlight {
+  position: static;
+  opacity: 0.55;
+}
+.mupdf-page[data-dark] .mupdf-highlight-marks {
+  mix-blend-mode: normal;
+}
+
+/* An area marked (Zotero's image annotation): a frame round it. */
+.mupdf-annotation-area {
+  position: absolute;
+  border: 2px solid;
+  border-radius: 3px;
+}
+
 /* MuPDF link overlay layer */
 .mupdf-link-layer {
   position: absolute;
@@ -833,7 +859,9 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
     env(safe-area-inset-left);
 }
 .ipad .ipad-above-home {
-  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  bottom: calc(
+    0.75rem + var(--ink-palette-room, 0px) + env(safe-area-inset-bottom)
+  );
 }
 .ipad [role="toolbar"][aria-label="Drawing"]:not([data-floating]) {
   bottom: calc(

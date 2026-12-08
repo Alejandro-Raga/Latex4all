@@ -59,7 +59,13 @@ async function turn<T>(work: () => Promise<T>): Promise<T> {
 function request(
   method: "PROPFIND" | "GET" | "PUT" | "MKCOL" | "DELETE",
   path: string,
-  options: { depth?: string; body?: string; ifMatch?: string | null } = {},
+  options: {
+    depth?: string;
+    body?: string;
+    ifMatch?: string | null;
+    /** A file's bytes (an image), base64. */
+    bytes?: string;
+  } = {},
 ) {
   return turn(() =>
     invoke<RawResponse>("vault_webdav_request", {
@@ -68,6 +74,7 @@ function request(
       depth: options.depth ?? null,
       body: options.body ?? null,
       ifMatch: options.ifMatch ?? null,
+      bodyBase64: options.bytes ?? null,
     }),
   );
 }
@@ -177,6 +184,18 @@ export class WebdavVault {
       throw new Error(`Couldn't save ${path} (${res.status})`);
     }
     return res.etag;
+  }
+
+  /** Saves a file that isn't a note (an image), replacing any there. */
+  async writeBytes(path: string, bytes: Uint8Array): Promise<void> {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    const res = await request("PUT", path, { bytes: btoa(binary) });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`Couldn't save ${path} (${res.status})`);
+    }
   }
 
   async remove(path: string): Promise<void> {

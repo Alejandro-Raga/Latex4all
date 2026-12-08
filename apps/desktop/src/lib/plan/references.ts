@@ -43,6 +43,14 @@ const CITE_WORDS = new Set([
   "in",
   "press",
   "forthcoming",
+  // Inside an organization's name ("Executive Office of the President").
+  "of",
+  "the",
+  "on",
+  "to",
+  "de",
+  "del",
+  "la",
 ]);
 
 /**
@@ -204,7 +212,13 @@ export const citeText = (cite: Cite) =>
  * "Rossman (1998)". Checked as inTextCites reads them, so a parenthesis
  * that merely holds a year isn't one.
  */
-export function citationAt(line: string, offset: number): string | null {
+export function citationAt(
+  line: string,
+  offset: number,
+  /** On a citation's own link: names and a year needn't be in brackets
+   *  ("(see Murray, Stern, & MacCormack, 2012, as one example…"). */
+  linked = false,
+): string | null {
   // A page or two after a year: "2018: 12", "2018, p. 4", "2018, pp. 4–6".
   const pages = String.raw`(?:\s*[,:]\s*(?:pp?\.\s*)?\d+(?:\s*[–-]\s*\d+)?)?`;
   const years = String.raw`\d{4}[a-z]?(?:\s*[,;]\s*\d{4}[a-z]?)*`;
@@ -215,6 +229,14 @@ export function citationAt(line: string, offset: number): string | null {
       "gu",
     ),
     new RegExp(String.raw`\([^()]{2,240}?\b\d{4}[a-z]?${pages}\)`, "gu"),
+    ...(linked
+      ? [
+          new RegExp(
+            String.raw`\p{Lu}[\p{L}'’-]+(?:(?:,\s*|\s+)(?:&\s*|and\s+)?\p{Lu}[\p{L}'’-]+)*(?:\s+et al\.?)?,?\s+${years}`,
+            "gu",
+          ),
+        ]
+      : []),
   ];
   for (const re of patterns) {
     for (const m of line.matchAll(re)) {

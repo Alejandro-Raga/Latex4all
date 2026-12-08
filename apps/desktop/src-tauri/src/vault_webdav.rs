@@ -147,6 +147,7 @@ async fn send(
     depth: Option<&str>,
     body: Option<String>,
     if_match: Option<&str>,
+    bytes: Option<Vec<u8>>,
 ) -> Result<VaultWebdavResponse, String> {
     if !matches!(method, "PROPFIND" | "GET" | "PUT" | "MKCOL" | "DELETE") {
         return Err(format!("Unsupported method {}", method));
@@ -169,6 +170,14 @@ async fn send(
             "text/markdown; charset=utf-8"
         };
         request = request.header("Content-Type", content_type).body(body);
+    } else if let Some(bytes) = bytes {
+        // A file that isn't text: an image put in the vault.
+        let content_type = match path.rsplit('.').next().map(|e| e.to_ascii_lowercase()) {
+            Some(e) if e == "png" => "image/png",
+            Some(e) if e == "jpg" || e == "jpeg" => "image/jpeg",
+            _ => "application/octet-stream",
+        };
+        request = request.header("Content-Type", content_type).body(bytes);
     }
     let response = request
         .send()
@@ -203,7 +212,7 @@ pub async fn vault_webdav_connect(
         username: username.trim().to_string(),
         password,
     };
-    let response = send(&credentials, "PROPFIND", "", Some("0"), None, None).await?;
+    let response = send(&credentials, "PROPFIND", "", Some("0"), None, None, None).await?;
     match response.status {
         207 | 200 => {}
         401 | 403 => return Err("Wrong username or password.".to_string()),
@@ -243,8 +252,17 @@ pub async fn vault_webdav_request(
     depth: Option<String>,
     body: Option<String>,
     if_match: Option<String>,
+    body_base64: Option<String>,
 ) -> Result<VaultWebdavResponse, String> {
     let credentials = read_credentials()?.ok_or("No vault server is connected.")?;
+    let bytes = match body_base64 {
+        Some(b) => Some(
+            BASE64
+                .decode(b)
+                .map_err(|e| format!("Unreadable file to save: {}", e))?,
+        ),
+        None => None,
+    };
     send(
         &credentials,
         &method,
@@ -252,6 +270,7 @@ pub async fn vault_webdav_request(
         depth.as_deref(),
         body,
         if_match.as_deref(),
+        bytes,
     )
     .await
 }

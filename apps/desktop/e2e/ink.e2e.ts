@@ -1,5 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
 
+/** A Pencil stroke through points, as iPadOS reports one (touches). */
+async function pencilPath(page: Page, points: { x: number; y: number }[]) {
+  await page.evaluate(async (points) => {
+    const el = document.elementFromPoint(points[0].x, points[0].y) as Element;
+    const touchAt = (x: number, y: number) => ({
+      identifier: 7,
+      target: el,
+      clientX: x,
+      clientY: y,
+      force: 0.5,
+      touchType: "stylus",
+    });
+    const fire = (type: string, t: object, down: boolean) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, "touches", { value: down ? [t] : [] });
+      Object.defineProperty(ev, "targetTouches", { value: down ? [t] : [] });
+      Object.defineProperty(ev, "changedTouches", { value: [t] });
+      el.dispatchEvent(ev);
+    };
+    fire("touchstart", touchAt(points[0].x, points[0].y), true);
+    for (const p of points.slice(1)) {
+      fire("touchmove", touchAt(p.x, p.y), true);
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    const end = points[points.length - 1];
+    fire("touchend", touchAt(end.x, end.y), false);
+  }, points);
+}
+
 /** A Pencil stroke across a page, as iPadOS reports one (touches). */
 async function pencil(
   page: Page,
@@ -145,4 +174,90 @@ test("iPad: the highlighter along text highlights its words, as a selection does
     { x: box.x + 10, y: box.y + 480 },
   );
   await expect(page.locator(".mupdf-annotation-ink path")).toHaveCount(1);
+});
+
+/** Where the middle of a letter of a line is, on screen. */
+async function letter(page: Page, needle: string, plus: number) {
+  return page.evaluate(
+    ([needle, plus]) => {
+      const t = [
+        ...document.querySelectorAll(
+          '[data-page-number="1"] .mupdf-text-layer text',
+        ),
+      ].find((x) =>
+        (x.textContent ?? "").includes(needle as string),
+      ) as SVGTextElement;
+      const i =
+        (t.textContent ?? "").indexOf(needle as string) + (plus as number);
+      const [a, b] = (t.dataset.chars ?? "")
+        .split(",")
+        [i].split(" ")
+        .map(Number);
+      const y = Number(t.dataset.top) + Number(t.dataset.height) / 2;
+      const p = new DOMPoint((a + b) / 2, y).matrixTransform(
+        (t.ownerSVGElement as SVGSVGElement).getScreenCTM() as DOMMatrix,
+      );
+      return { x: p.x, y: p.y };
+    },
+    [needle, plus] as const,
+  );
+}
+
+test("iPad: the highlighter over two lines, a stroke each, is one highlight", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await page
+    .getByRole("button", { name: "Draw with the Apple Pencil" })
+    .click();
+  await page.getByRole("button", { name: "Highlighter" }).click();
+  // "model updates can still leak sensitive" / "information through".
+  await pencil(
+    page,
+    await letter(page, "model updates", 1),
+    await letter(page, "leak sensitive", 12),
+  );
+  await pencil(
+    page,
+    await letter(page, "information through", 1),
+    await letter(page, "information through", 16),
+  );
+  const keys = await page.evaluate(() => [
+    ...new Set(
+      [...document.querySelectorAll(".mupdf-highlight-marks path")].map((p) =>
+        p.getAttribute("data-annotation"),
+      ),
+    ),
+  ]);
+  expect(keys).toHaveLength(1);
+  await expect(page.locator(".mupdf-highlight-marks path")).toHaveCount(2);
+});
+
+test("iPad: the highlighter drawn round a figure keeps that area, ready for a note", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await page
+    .getByRole("button", { name: "Draw with the Apple Pencil" })
+    .click();
+  await page.getByRole("button", { name: "Highlighter" }).click();
+  const box = (await page.locator('[data-page-number="1"]').boundingBox())!;
+  // A rough oval round part of the page, ending near where it began.
+  const cx = box.x + 300;
+  const cy = box.y + 500;
+  const loop = Array.from({ length: 40 }, (_, i) => {
+    const a = (i / 38) * Math.PI * 2;
+    return { x: cx + Math.cos(a) * 160, y: cy + Math.sin(a) * 70 };
+  });
+  await pencilPath(page, loop);
+  await expect(page.locator(".mupdf-annotation-area")).toHaveCount(1);
+  await expect(page.locator(".mupdf-annotation-ink path")).toHaveCount(0);
+  // Its menu, as a highlight's: Add to note there.
+  await expect(
+    page.getByRole("button", { name: "Add to note…" }),
+  ).toBeVisible();
 });

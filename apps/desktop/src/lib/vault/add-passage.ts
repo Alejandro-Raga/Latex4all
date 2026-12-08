@@ -28,6 +28,8 @@ export interface Passage {
   comment?: string;
   pageLabel?: string;
   pageIndex?: number;
+  /** An area of the page: its picture in the vault (embedded, not quoted). */
+  image?: string;
 }
 
 const quote = (text: string) =>
@@ -43,7 +45,7 @@ export function passageMarkdown(paperName: string, p: Passage): string {
   const label = page ? `${paperName}, p. ${page}` : paperName;
   const query = `${p.pageIndex !== undefined ? `page=${p.pageIndex + 1}&` : ""}annotation=${p.annotationKey}`;
   const lines = [
-    quote(cleanHighlight(p.text)),
+    p.image ? `> ![[${p.image}]]` : quote(cleanHighlight(p.text)),
     `> — [[${paperName}#^${p.annotationKey.toLowerCase()}|${label}]] · [PDF](zotero://open-pdf/library/items/${p.attachmentKey}?${query})`,
   ];
   if (p.comment?.trim()) lines.push("", p.comment.trim());

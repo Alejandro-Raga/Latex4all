@@ -129,3 +129,21 @@ describe("a whole paper connected to an idea", () => {
     expect(withPaper(note, bloom)).toBe(note);
   });
 });
+
+describe("an area of the page in a note", () => {
+  it("is its picture, embedded, with the link back to the page", () => {
+    const md = passageMarkdown("Arora2018", {
+      itemKey: "ITEM0001",
+      attachmentKey: "PDF00001",
+      annotationKey: "AREA0001",
+      text: "",
+      pageIndex: 4,
+      image: "Arora p5 AREA0001.png",
+    });
+    expect(md.split("\n")[0]).toBe("> ![[Arora p5 AREA0001.png]]");
+    expect(md).toContain("[[Arora2018#^area0001|Arora2018, p. 5]]");
+    expect(md).toContain(
+      "zotero://open-pdf/library/items/PDF00001?page=5&annotation=AREA0001",
+    );
+  });
+});

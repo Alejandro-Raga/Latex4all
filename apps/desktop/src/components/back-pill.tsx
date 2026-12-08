@@ -13,7 +13,11 @@ export function BackPill() {
   }, [back]);
   if (!back) return null;
   return (
-    <div className="glass fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center rounded-full border shadow-lg">
+    <div
+      // Above the drawing palette while it's open (--ink-palette-room), and
+      // the iPad's home indicator.
+      className="glass fixed bottom-[calc(1rem+var(--ink-palette-room,0px)+env(safe-area-inset-bottom))] left-1/2 z-50 flex -translate-x-1/2 items-center rounded-full border shadow-lg"
+    >
       <button
         type="button"
         onClick={() => {

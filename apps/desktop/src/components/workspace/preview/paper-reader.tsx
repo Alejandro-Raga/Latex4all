@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { areaPng, saveAreaImage } from "@/lib/vault/area-image";
 import { ReferenceBubble } from "./reference-bubble";
 import { definable, type Lookup, LookupCard } from "./lookup-card";
 import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
@@ -228,6 +229,8 @@ async function saveHighlight(
   comment: string | undefined,
   quiet: boolean,
   onAdded: (annotation: PdfAnnotationRect) => void,
+  /** An area of the page (a figure) rather than its text. */
+  kind: "highlight" | "image" = "highlight",
 ): Promise<string | null> {
   const { apiKey, userID } = useZoteroStore.getState();
   if (selection.rects.length === 0) {
@@ -236,7 +239,8 @@ async function saveHighlight(
   }
   const hex = ZOTERO_COLOR[color];
   // Saved as one band per line, as Zotero makes them, not a piece per word.
-  const rects = mergeLineRects(selection.rects);
+  const rects =
+    kind === "image" ? selection.rects : mergeLineRects(selection.rects);
   // A PDF of your own (not in Zotero): kept on this computer.
   if (!paper.zotero && paper.filePath) {
     const key = localKey();
@@ -245,7 +249,7 @@ async function saveHighlight(
       pageIndex: selection.pageNumber - 1,
       rects,
       color: hex,
-      type: "highlight",
+      type: kind,
       text: selection.text,
       comment,
     });
@@ -268,6 +272,7 @@ async function saveHighlight(
         text: selection.text,
         comment,
         color: hex,
+        type: kind,
       },
       selection.pageHeight,
     );
@@ -276,7 +281,7 @@ async function saveHighlight(
       pageIndex: selection.pageNumber - 1,
       rects,
       color: hex,
-      type: "highlight",
+      type: kind,
       text: selection.text,
       comment,
     });
@@ -294,12 +299,34 @@ async function saveHighlight(
   }
 }
 
-/** Quotes a highlight already made in a vault note. */
+/** Quotes a highlight already made in a vault note (an area: its picture). */
 async function fileExisting(
   paper: ReadingPaper,
   annotation: PdfAnnotationRect,
   name: string,
 ) {
+  let image: string | undefined;
+  if (annotation.type === "image" && annotation.key) {
+    try {
+      const { pageSizes } = await getOrOpenDocument(paper.data);
+      const height = pageSizes[annotation.pageIndex]?.height ?? 0;
+      const bytes = await areaPng(
+        paper.data,
+        annotation.pageIndex,
+        annotation.rects[0],
+        height,
+      );
+      image = await saveAreaImage(
+        bytes,
+        paper.label,
+        annotation.pageIndex + 1,
+        annotation.key,
+      );
+    } catch (err) {
+      toast.error(`Couldn't save the picture: ${errorText(err)}`);
+      return;
+    }
+  }
   // A PDF of your own: quoted with a link back to it, at the highlight.
   if (!paper.zotero && paper.filePath && annotation.key) {
     try {
@@ -310,6 +337,7 @@ async function fileExisting(
           text: annotation.text ?? "",
           comment: annotation.comment,
           page: annotation.pageIndex + 1,
+          image,
         }),
       );
     } catch (err) {
@@ -329,6 +357,7 @@ async function fileExisting(
       comment: annotation.comment,
       pageLabel: annotation.pageLabel,
       pageIndex: annotation.pageIndex,
+      image,
     });
     filedToast(note);
   } catch (err) {
@@ -1200,6 +1229,57 @@ export function PaperReader({
     [canHighlight, local, selection],
   );
 
+  // The highlighter's last highlight: a stroke soon after, in the same
+  // color, going on from it onto the next line extends it (a passage over
+  // two lines is one highlight, as when it's selected).
+  const lastStroke = useRef<{
+    key: string;
+    made: PdfTextSelection;
+    color: AnnotationColor;
+    at: number;
+  } | null>(null);
+  const extendHighlight = (
+    made: PdfTextSelection,
+    color: AnnotationColor,
+  ): boolean => {
+    const last = lastStroke.current;
+    if (
+      !last ||
+      last.color !== color ||
+      last.made.pageNumber !== made.pageNumber ||
+      Date.now() - last.at > 4000 ||
+      !made.rects.length ||
+      !last.made.rects.length
+    )
+      return false;
+    // Its first line just below the last one's last line.
+    const prev = last.made.rects[last.made.rects.length - 1];
+    const lineHeight = Math.abs(prev[3] - prev[1]) || 10;
+    const prevBottom = Math.min(prev[1], prev[3]);
+    const nextTop = Math.max(made.rects[0][1], made.rects[0][3]);
+    const gap = prevBottom - nextTop;
+    if (gap < -lineHeight * 0.3 || gap > lineHeight * 1.3) return false;
+    const rects = mergeLineRects([...last.made.rects, ...made.rects]);
+    const joined = /[a-z]-$/.test(last.made.text)
+      ? `${last.made.text.slice(0, -1)}${made.text}`
+      : `${last.made.text} ${made.text}`;
+    const whole: PdfTextSelection = { ...last.made, text: joined, rects };
+    lastStroke.current = { ...last, made: whole, at: Date.now() };
+    change(last.key, { rects, text: joined });
+    const { apiKey, userID } = useZoteroStore.getState();
+    if (paper.zotero && apiKey && userID && !last.key.startsWith("local")) {
+      void updateZoteroAnnotation(apiKey, userID, last.key, {
+        text: joined,
+        position: JSON.stringify({
+          pageIndex: made.pageNumber - 1,
+          rects,
+        }),
+      }).catch((err) =>
+        toast.error(`Couldn't extend the highlight: ${errorText(err)}`),
+      );
+    }
+    return true;
+  };
   // A selection highlighted (from the menu, or with the highlighter): saved,
   // then the bubble to comment on it or file it, as for any highlight.
   const highlightNow = (made: PdfTextSelection, color: AnnotationColor) => {
@@ -1207,6 +1287,12 @@ export function PaperReader({
     void saveHighlight(paper, made, color, undefined, true, onAdded).then(
       (key) => {
         if (!key) return;
+        lastStroke.current = {
+          key,
+          made: { ...made, rects: mergeLineRects(made.rects) },
+          color,
+          at: Date.now(),
+        };
         setJustMade({
           annotation: {
             key,
@@ -1910,8 +1996,39 @@ export function PaperReader({
         onCitationTap={(cite) => setReferring(cite)}
         onHighlighterText={
           canHighlight
-            ? (made) =>
-                highlightNow(made, nearestHighlight(choice.color.highlighter))
+            ? (made) => {
+                const color = nearestHighlight(choice.color.highlighter);
+                if (!extendHighlight(made, color)) highlightNow(made, color);
+              }
+            : undefined
+        }
+        onHighlighterArea={
+          canHighlight
+            ? (area) => {
+                const color = nearestHighlight(choice.color.highlighter);
+                void saveHighlight(
+                  paper,
+                  area,
+                  color,
+                  undefined,
+                  true,
+                  onAdded,
+                  "image",
+                ).then((key) => {
+                  if (!key) return;
+                  // Its menu at once: a comment, Add to note (its picture).
+                  setHighlightMenu({
+                    annotation: {
+                      key,
+                      type: "image",
+                      pageIndex: area.pageNumber - 1,
+                      rects: area.rects,
+                      color: ZOTERO_COLOR[color],
+                    },
+                    at: area.position,
+                  });
+                });
+              }
             : undefined
         }
         onErase={onErase}
@@ -1950,7 +2067,7 @@ export function PaperReader({
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-10 -translate-x-1/2 rounded-full border border-border bg-popover px-3 py-1 text-sm tabular-nums shadow transition-opacity duration-200",
+            "pointer-events-none absolute right-4 bottom-[calc(1rem+var(--ink-palette-room,0px)+env(safe-area-inset-bottom))] z-10 rounded-full border border-border bg-popover px-3 py-1 text-sm tabular-nums shadow transition-opacity duration-200",
             chromeHidden && "opacity-0",
           )}
         >

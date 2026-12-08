@@ -24,6 +24,8 @@ export interface PdfPassage {
   comment?: string;
   /** 1-based. */
   page?: number;
+  /** An area of the page: its picture in the vault (embedded, not quoted). */
+  image?: string;
 }
 
 const split = (path: string) => {
@@ -45,10 +47,12 @@ export function pdfPassageMarkdown(p: PdfPassage): string {
     annotation: p.key,
   });
   const label = `${pdfTitle(p.path)}${p.page ? `, p. ${p.page}` : ""}`;
-  const quote = cleanHighlight(p.text)
-    .split("\n")
-    .map((l) => (l ? `> ${l}` : ">"))
-    .join("\n");
+  const quote = p.image
+    ? `> ![[${p.image}]]`
+    : cleanHighlight(p.text)
+        .split("\n")
+        .map((l) => (l ? `> ${l}` : ">"))
+        .join("\n");
   const lines = [`${quote}\n> — [${label}](${link})`];
   if (p.comment?.trim()) lines.push("", p.comment.trim());
   return lines.join("\n");

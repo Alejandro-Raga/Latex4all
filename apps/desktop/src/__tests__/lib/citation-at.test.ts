@@ -23,6 +23,18 @@ describe("the citation under a tap", () => {
     const years = "as Smith et al. (2001, 2005) found";
     expect(citationAt(years, 4)).toBe("Smith et al. (2001, 2005)");
   });
+  it("is an organization as author, or, on its link, names in a longer aside", () => {
+    const org = "security” (Executive Office of the President, 2017). The";
+    expect(citationAt(org, org.indexOf("Office"))).toBe(
+      "(Executive Office of the President, 2017)",
+    );
+    const aside =
+      "quality (see Murray, Stern, Campbell, & MacCormack, 2012, as one example of this";
+    expect(citationAt(aside, aside.indexOf("Stern"))).toBeNull();
+    expect(citationAt(aside, aside.indexOf("Stern"), true)).toBe(
+      "Murray, Stern, Campbell, & MacCormack, 2012",
+    );
+  });
   it("is none on plain words or a lone year", () => {
     expect(citationAt(line, at("shown"))).toBeNull();
     expect(citationAt("in the year (2020) alone", 15)).toBeNull();

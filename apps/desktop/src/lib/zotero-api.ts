@@ -724,7 +724,7 @@ export interface ZoteroAnnotation {
   pageIndex: number;
   rects: [number, number, number, number][];
   color: string;
-  type: "highlight" | "underline" | "ink";
+  type: "highlight" | "underline" | "ink" | "image";
   /** Ink: its strokes (PDF points, origin bottom left) and their width. */
   paths?: number[][];
   width?: number;
@@ -870,10 +870,17 @@ export function updateZoteroAnnotation(
   apiKey: string,
   userID: string,
   key: string,
-  change: { color?: string; comment?: string; position?: string },
+  change: {
+    color?: string;
+    comment?: string;
+    position?: string;
+    /** The highlighted text (a highlight extended to more lines). */
+    text?: string;
+  },
 ): Promise<void> {
   return writeItem(apiKey, userID, key, "PATCH", {
     ...(change.color !== undefined ? { annotationColor: change.color } : {}),
+    ...(change.text !== undefined ? { annotationText: change.text } : {}),
     ...(change.position !== undefined
       ? { annotationPosition: change.position }
       : {}),
@@ -1008,6 +1015,9 @@ export interface NewZoteroHighlight {
   text: string;
   comment?: string;
   color: string;
+  /** An area of the page (a figure, a table), as Zotero's "select area"
+   *  makes: an image annotation, its one rect the area. */
+  type?: "highlight" | "image";
 }
 
 export class ZoteroWriteDeniedError extends Error {
@@ -1044,8 +1054,8 @@ export async function createZoteroHighlight(
     {
       itemType: "annotation",
       parentItem: attachmentKey,
-      annotationType: "highlight",
-      annotationText: highlight.text,
+      annotationType: highlight.type ?? "highlight",
+      ...(highlight.type === "image" ? {} : { annotationText: highlight.text }),
       annotationComment: highlight.comment ?? "",
       annotationColor: highlight.color,
       annotationPageLabel:
@@ -1218,7 +1228,12 @@ export async function fetchAnnotations(
     for (const child of children) {
       if (child.data.itemType !== "annotation") continue;
       const type = child.data.annotationType;
-      if (type !== "highlight" && type !== "underline" && type !== "ink")
+      if (
+        type !== "highlight" &&
+        type !== "underline" &&
+        type !== "ink" &&
+        type !== "image"
+      )
         continue;
       if (!child.data.annotationPosition) continue;
       if (type === "ink") {
