@@ -82,6 +82,9 @@ export interface IPadPanels {
   /** The reader or notebook last touched (Pencil gestures go to it). */
   active: "main" | "second" | "notebook";
   edges: { library: Edge; side: Edge };
+  /** Where the pane goes, chosen in its bar: null follows the Library's
+   *  arrangement. */
+  place: Edge | null;
 }
 
 export const useIPadPanels = create<IPadPanels>(() => ({
@@ -90,7 +93,31 @@ export const useIPadPanels = create<IPadPanels>(() => ({
   picking: false,
   active: "main",
   edges: { library: "left", side: "right" },
+  place: placeSaved(),
 }));
+
+const PLACE_KEY = "ipad-side-place";
+function placeSaved(): Edge | null {
+  try {
+    const p = localStorage.getItem(PLACE_KEY);
+    return p === "left" || p === "right" || p === "top" || p === "bottom"
+      ? p
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The pane put on a side of the paper (null: as the Library is arranged). */
+export function setSidePlace(place: Edge | null) {
+  useIPadPanels.setState({ place });
+  try {
+    if (place) localStorage.setItem(PLACE_KEY, place);
+    else localStorage.removeItem(PLACE_KEY);
+  } catch {
+    // For this session.
+  }
+}
 
 /** Everything around the paper put away (it was closed, or the page left). */
 export function resetIPadPanels() {

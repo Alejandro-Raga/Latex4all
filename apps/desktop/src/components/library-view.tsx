@@ -128,8 +128,10 @@ export function LibraryView() {
   // Library's arrangement puts them on. One above the other only standing
   // up (lying down, a pane at the bottom leaves too little height).
   const portrait = usePortrait();
-  const edges: { library: Edge; side: Edge } =
-    layout.stacked && portrait
+  const place = useIPadPanels((s) => s.place);
+  const edges: { library: Edge; side: Edge } = place
+    ? { side: place, library: place === "left" ? "right" : "left" }
+    : layout.stacked && portrait
       ? layout.swapped
         ? { library: "bottom", side: "top" }
         : { library: "top", side: "bottom" }

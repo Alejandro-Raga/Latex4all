@@ -128,15 +128,31 @@ export function NotebookView({
   const contentRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
   const handles = useRef(new Map<string, PageHandle>());
+  // The pane's width the pages are laid out (and drawn) for, and its width
+  // now: while it's being resized they're scaled as drawn, and laid out
+  // and drawn again, sharp, once it stops a moment.
   const [width, setWidth] = useState(0);
-  const [zoom, setZoom] = useState(1);
+  const [liveWidth, setLiveWidth] = useState(0);
+  // The zoom it was written at, kept for the notebook.
+  const zoomKey = `notebook-zoom-${id}`;
+  const [zoom, setZoomNow] = useState(() => {
+    const z = Number(localStorage.getItem(zoomKey));
+    return z >= MIN_ZOOM && z <= MAX_ZOOM ? z : 1;
+  });
+  const setZoom = (z: number) => {
+    setZoomNow(z);
+    localStorage.setItem(zoomKey, String(Math.round(z * 100) / 100));
+  };
   // Beside a paper, the pages fit the pane; on their own, a sheet's width
   // (not stretched across the screen).
-  const fit = Math.min(
-    width - 2 * PAD,
-    standalone ? 820 : Number.POSITIVE_INFINITY,
-  );
+  const fitFor = (w: number) =>
+    Math.min(w - 2 * PAD, standalone ? 820 : Number.POSITIVE_INFINITY);
+  const fit = fitFor(width);
   const s = width ? (fit / PAGE_W) * zoom : 0;
+  const resizing =
+    width > 0 && liveWidth > 0 && liveWidth !== width
+      ? fitFor(liveWidth) / fit
+      : 1;
 
   const pageIds = meta?.pages ?? [];
   useEffect(() => {
@@ -148,15 +164,23 @@ export function NotebookView({
     const el = scrollerRef.current;
     const live = liveRef.current;
     if (!el || !live) return;
+    let settle = 0;
     const size = () => {
-      setWidth(el.clientWidth);
-      live.width = Math.round(el.clientWidth * dpr());
+      const w = el.clientWidth;
+      setLiveWidth(w);
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => setWidth(w), 160);
+      live.width = Math.round(w * dpr());
       live.height = Math.round(el.clientHeight * dpr());
     };
+    setWidth(el.clientWidth);
     size();
     const seen = new ResizeObserver(size);
     seen.observe(el);
-    return () => seen.disconnect();
+    return () => {
+      window.clearTimeout(settle);
+      seen.disconnect();
+    };
   }, []);
 
   // What the Pencil's handlers read, kept current.
@@ -521,6 +545,13 @@ export function NotebookView({
         const page = getPage(l.page);
         const next = { ...page, strokes: [...page.strokes, stroke] };
         edit(id, l.page, next);
+        // Writing at the foot of the last page: the next one is there.
+        const order = now.current.meta?.pages ?? [];
+        if (
+          l.page === order[order.length - 1] &&
+          Math.max(...stroke.path.filter((_, i) => i % 2 === 1)) > PAGE_H * 0.82
+        )
+          useNotebooks.getState().addPage(id);
         const h = handles.current.get(l.page);
         const c = h?.canvas?.getContext("2d");
         if (h && c) {
@@ -555,12 +586,50 @@ export function NotebookView({
     // The Pencil doesn't scroll; nothing scrolls while it writes (a palm).
     const isStylus = (t: Touch) =>
       (t as Touch & { touchType?: string }).touchType === "stylus";
+    // Fingers tapping together, as in GoodNotes: two undo, three redo.
+    // A tap: all down within a moment, none moving, all up soon after.
+    let tap: {
+      at: number;
+      most: number;
+      starts: Map<number, { x: number; y: number }>;
+      moved: boolean;
+    } | null = null;
     const onTouchStart = (e: TouchEvent) => {
       if (inUi(e.target)) return;
-      if (Array.from(e.changedTouches).some(isStylus)) e.preventDefault();
+      if (Array.from(e.changedTouches).some(isStylus)) {
+        e.preventDefault();
+        tap = null;
+        return;
+      }
+      const now = performance.now();
+      if (!tap || now - tap.at > 200) {
+        tap =
+          e.touches.length === e.changedTouches.length
+            ? { at: now, most: 0, starts: new Map(), moved: false }
+            : null;
+      }
+      if (!tap) return;
+      for (const t of Array.from(e.changedTouches))
+        tap.starts.set(t.identifier, { x: t.clientX, y: t.clientY });
+      tap.most = Math.max(tap.most, e.touches.length);
     };
     const onTouchMove = (e: TouchEvent) => {
       if (line && line.kind !== "text") e.preventDefault();
+      if (tap) {
+        for (const t of Array.from(e.changedTouches)) {
+          const s0 = tap.starts.get(t.identifier);
+          if (s0 && Math.hypot(t.clientX - s0.x, t.clientY - s0.y) > 12)
+            tap.moved = true;
+        }
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!tap || e.touches.length) return;
+      const t = tap;
+      tap = null;
+      if (t.moved || performance.now() - t.at > 350 || line) return;
+      if (t.most === 2) useNotebooks.getState().undo(id);
+      else if (t.most === 3) useNotebooks.getState().redo(id);
     };
 
     // Pinching: the pages scaled as they are while the fingers move, laid
@@ -636,6 +705,8 @@ export function NotebookView({
     scroller.addEventListener("pointercancel", onUp);
     scroller.addEventListener("touchstart", onTouchStart, { passive: false });
     scroller.addEventListener("touchmove", onTouchMove, { passive: false });
+    scroller.addEventListener("touchend", onTouchEnd);
+    scroller.addEventListener("touchcancel", onTouchEnd);
     scroller.addEventListener("gesturestart", onGestureStart, {
       passive: false,
     });
@@ -654,6 +725,8 @@ export function NotebookView({
       scroller.removeEventListener("pointercancel", onUp);
       scroller.removeEventListener("touchstart", onTouchStart);
       scroller.removeEventListener("touchmove", onTouchMove);
+      scroller.removeEventListener("touchend", onTouchEnd);
+      scroller.removeEventListener("touchcancel", onTouchEnd);
       scroller.removeEventListener("gesturestart", onGestureStart);
       scroller.removeEventListener("gesturechange", onGestureChange);
       scroller.removeEventListener("gestureend", onGestureEnd);
@@ -716,6 +789,9 @@ export function NotebookView({
               padding: `${PAD}px ${PAD}px 40vh`,
               gap: GAP,
               minWidth: "100%",
+              ...(resizing !== 1
+                ? { transform: `scale(${resizing})`, transformOrigin: "0 0" }
+                : {}),
             }}
           >
             {s > 0 &&

@@ -30,6 +30,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { PlaceMenu } from "@/components/ipad-place-menu";
 import { exportNow, startNotebookExport } from "@/lib/notebook/export";
 import {
   type NotebookMeta,
@@ -293,6 +294,7 @@ export function NotebookBar({
       </button>
       {extra}
       <PaperPicker meta={meta} />
+      {onClose && <PlaceMenu />}
       {onClose && (
         <button
           type="button"

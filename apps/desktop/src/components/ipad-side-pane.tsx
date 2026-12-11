@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { PlaceMenu } from "@/components/ipad-place-menu";
 import { PanelBoundary } from "@/components/panel-boundary";
 import { VaultPanel } from "@/components/workspace/vault-panel";
 import { VaultStandalone } from "@/components/workspace/vault-standalone";
@@ -100,14 +101,24 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
           : (ev.clientX - box.left) / box.width;
       return Math.min(MAX, Math.max(MIN, share));
     };
+    // The pane and the paper's room both follow the finger, a frame at a
+    // time (the paper keeps its zoom; nothing is left empty between them).
     let last = size;
+    let frame = 0;
     const move = (ev: PointerEvent) => {
       last = at(ev);
-      setSize(last);
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          setSize(last);
+          setRoom(last);
+        });
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      if (frame) cancelAnimationFrame(frame);
+      setSize(last);
       setRoom(last);
       localStorage.setItem(SIZE_KEY, String(last));
     };
@@ -252,6 +263,7 @@ function SideHeader() {
         {second ? "Second paper" : "Open a second paper…"}
       </button>
       <span className="flex-1" />
+      <PlaceMenu />
       {side === "paper" && second && (
         <>
           <button

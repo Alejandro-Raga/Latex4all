@@ -190,3 +190,53 @@ test("Notebooks page: the shelf, a notebook opened across it, and back", async (
   await page.getByRole("button", { name: /Attention is all you need/ }).click();
   await expect(page.getByRole("button", { name: "Open paper" })).toBeVisible();
 });
+
+test("notebook: writing at the foot of the last page adds the next", async ({
+  page,
+}) => {
+  await firstPage(page);
+  const last = page.locator('[data-nb-page="p2"]');
+  await last.scrollIntoViewIfNeeded();
+  const box = (await last.boundingBox())!;
+  const y = box.y + box.height * 0.9;
+  await draw(page, [
+    { x: box.x + 80, y },
+    { x: box.x + 240, y: y + 4 },
+  ]);
+  await expect(page.locator("[data-nb-page]")).toHaveCount(3);
+});
+
+test("notebook: two fingers tapped undo, three redo", async ({ page }) => {
+  const box = await firstPage(page);
+  await draw(page, [
+    { x: box.x + 60, y: box.y + 200 },
+    { x: box.x + 300, y: box.y + 210 },
+  ]);
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  const tapWith = (n: number) =>
+    page.evaluate(
+      ({ n, x, y }) => {
+        const el = document.elementFromPoint(x, y) as Element;
+        const touches = Array.from({ length: n }, (_, i) => ({
+          identifier: i,
+          target: el,
+          clientX: x + i * 40,
+          clientY: y,
+          touchType: "direct",
+        }));
+        const fire = (type: string, now: object[], changed: object[]) => {
+          const ev = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(ev, "touches", { value: now });
+          Object.defineProperty(ev, "changedTouches", { value: changed });
+          el.dispatchEvent(ev);
+        };
+        fire("touchstart", touches, touches);
+        fire("touchend", [], touches);
+      },
+      { n, x: box.x + 150, y: box.y + 400 },
+    );
+  await tapWith(2);
+  await expect.poll(async () => (await strokes(page)).length).toBe(0);
+  await tapWith(3);
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+});
