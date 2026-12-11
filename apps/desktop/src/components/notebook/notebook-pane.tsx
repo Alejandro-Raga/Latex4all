@@ -7,6 +7,7 @@ import {
   BookOpenIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
   Loader2Icon,
   NotebookPenIcon,
   PencilIcon,
@@ -117,18 +118,25 @@ export default function NotebookPane({ onClose }: { onClose?: () => void }) {
   );
 }
 
-function NotebookBar({
+/** The notebook's bar: its name (the notebooks to pick from), undo,
+ *  redo, its paper; Back or close where it's shown with them. */
+export function NotebookBar({
   id,
   itemKey,
   label,
   onChoose,
   onClose,
+  onBack,
+  extra,
 }: {
   id: string;
   itemKey?: string;
   label?: string;
   onChoose: (id: string | null) => void;
   onClose?: () => void;
+  onBack?: () => void;
+  /** Buttons of the page's own, before the paper's. */
+  extra?: React.ReactNode;
 }) {
   const canUndo = useNotebooks((s) => Boolean(s.history[id]?.undo.length));
   const canRedo = useNotebooks((s) => Boolean(s.history[id]?.redo.length));
@@ -189,6 +197,16 @@ function NotebookBar({
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex h-9 shrink-0 items-center gap-0.5 rounded-md pr-2 text-[15px] text-primary"
+        >
+          <ChevronLeftIcon className="size-5" />
+          Notebooks
+        </button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
@@ -273,6 +291,7 @@ function NotebookBar({
       >
         <Redo2Icon className="size-5" />
       </button>
+      {extra}
       <PaperPicker meta={meta} />
       {onClose && (
         <button
@@ -324,9 +343,10 @@ function PaperPicker({ meta }: { meta: NotebookMeta }) {
       <PopoverTrigger asChild>
         <button
           type="button"
+          title="The page: lines, grid, dots; its color"
           className="h-9 rounded-md px-3 text-[15px] text-muted-foreground"
         >
-          Paper
+          Page
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-3">

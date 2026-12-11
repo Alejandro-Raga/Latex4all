@@ -8,6 +8,7 @@ export type HomeSection =
   | "projects"
   | "library"
   | "planner"
+  | "notebooks"
   | "settings"
   | "help";
 

@@ -169,3 +169,24 @@ test("notebook: the part eraser cuts a line in two", async ({ page }) => {
   expect(cut[0].cut).toEqual([false, true]);
   expect(cut[1].cut).toEqual([true, false]);
 });
+
+test("Notebooks page: the shelf, a notebook opened across it, and back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto("/e2e/harness.html?scenario=notebooks&ipad");
+  await expect(
+    page.getByRole("heading", { name: "Notebooks", level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByText("Beside papers")).toBeVisible();
+  await expect(page.getByText("2 pages")).toBeVisible();
+  await page.screenshot({ path: "test-results/notebooks-shelf.png" });
+  await page.getByRole("button", { name: /Thesis ideas/ }).click();
+  await expect(page.locator('[data-nb-page="a"]')).toBeVisible();
+  await page.screenshot({ path: "test-results/notebooks-open.png" });
+  await page.getByRole("button", { name: "Notebooks" }).click();
+  await expect(page.getByText("Beside papers")).toBeVisible();
+  // A paper's notebook offers its paper.
+  await page.getByRole("button", { name: /Attention is all you need/ }).click();
+  await expect(page.getByRole("button", { name: "Open paper" })).toBeVisible();
+});

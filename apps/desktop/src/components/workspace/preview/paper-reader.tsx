@@ -22,6 +22,7 @@ import {
   useReaderChrome,
   useReaderFull,
 } from "@/stores/reader-full-store";
+import { useNav } from "@/stores/nav-store";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { getOrOpenDocument } from "@/lib/mupdf/pdf-doc-cache";
 import {
@@ -1087,8 +1088,13 @@ export function PaperReader({
       // Two papers side by side: the one in use takes it (the main one has
       // Back; the second hasn't).
       const panels = useIPadPanels.getState();
-      // Writing in the notebook beside it: the notebook takes them.
-      if (IS_IPAD && panels.side === "notebook" && panels.active === "notebook")
+      // Writing in the notebook beside it, or on the Notebooks page: the
+      // notebook takes them.
+      if (
+        IS_IPAD &&
+        ((panels.side === "notebook" && panels.active === "notebook") ||
+          useNav.getState().section === "notebooks")
+      )
         return;
       if (
         IS_IPAD &&

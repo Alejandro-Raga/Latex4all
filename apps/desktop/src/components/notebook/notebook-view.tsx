@@ -65,6 +65,7 @@ import {
 } from "@/lib/notebook/render";
 import { pageKey, useNotebooks } from "@/lib/notebook/store";
 import { cn } from "@/lib/utils";
+import { useNav } from "@/stores/nav-store";
 import { useIPadPanels } from "@/stores/reader-full-store";
 
 const PAD = 14;
@@ -109,8 +110,11 @@ const clampPressure = (p: number) => Math.min(1, Math.max(0.05, p || 0.5));
 export function NotebookView({
   id,
   header,
+  standalone,
 }: {
   id: string;
+  /** Open on its own (the Notebooks page), not beside a paper. */
+  standalone?: boolean;
   /** The bar above the tools (the notebook's name, its paper). */
   header?: ReactNode;
 }) {
@@ -126,7 +130,13 @@ export function NotebookView({
   const handles = useRef(new Map<string, PageHandle>());
   const [width, setWidth] = useState(0);
   const [zoom, setZoom] = useState(1);
-  const s = width ? ((width - 2 * PAD) / PAGE_W) * zoom : 0;
+  // Beside a paper, the pages fit the pane; on their own, a sheet's width
+  // (not stretched across the screen).
+  const fit = Math.min(
+    width - 2 * PAD,
+    standalone ? 820 : Number.POSITIVE_INFINITY,
+  );
+  const s = width ? (fit / PAGE_W) * zoom : 0;
 
   const pageIds = meta?.pages ?? [];
   useEffect(() => {
@@ -604,7 +614,10 @@ export function NotebookView({
     // The Apple Pencil's double-tap: the eraser and back, or the pen before.
     const onPencil = (e: Event) => {
       const panels = useIPadPanels.getState();
-      if (panels.side !== "notebook" || panels.active !== "notebook") return;
+      if (standalone) {
+        if (useNav.getState().section !== "notebooks") return;
+      } else if (panels.side !== "notebook" || panels.active !== "notebook")
+        return;
       const action = (e as CustomEvent<{ action?: string }>).detail?.action;
       const c = now.current.choice;
       if (action === "eraser" || action === "previous") {
@@ -647,7 +660,7 @@ export function NotebookView({
       window.removeEventListener("pencil-double-tap", onPencil);
       window.removeEventListener("pencil-squeeze", onPencil);
     };
-  }, [id, edit, getPage, setChoice]);
+  }, [id, edit, getPage, setChoice, standalone]);
 
   // After a pinch: scrolled so the point between the fingers stayed put.
   const zoomAnchor = useRef<{

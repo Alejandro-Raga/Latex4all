@@ -123,6 +123,10 @@ import {
 import type { CreationMode } from "./project-wizard";
 
 // New-project wizard and its templates: loaded when asked for.
+// The iPad's Notebooks page, loaded when it's first opened.
+const NotebooksView = lazy(
+  () => import("@/components/notebook/notebooks-view"),
+);
 const ProjectWizard = lazy(() =>
   import("./project-wizard").then((m) => ({ default: m.ProjectWizard })),
 );
@@ -197,6 +201,7 @@ type ProjectPickerSection =
   | "projects"
   | "library"
   | "planner"
+  | "notebooks"
   | "settings"
   | "help";
 
@@ -780,9 +785,22 @@ export function ProjectPicker() {
               <PlannerView />
             </div>
           )}
+          {IS_IPAD && visited.has("notebooks") && (
+            <div
+              className={cn(
+                "h-full min-h-0",
+                activeSection !== "notebooks" && "hidden",
+              )}
+            >
+              <Suspense fallback={null}>
+                <NotebooksView />
+              </Suspense>
+            </div>
+          )}
           {IS_IPAD &&
           (activeSection === "library" ||
-            activeSection === "planner") ? null : activeSection ===
+            activeSection === "planner" ||
+            activeSection === "notebooks") ? null : activeSection ===
             "library" ? (
             <LibraryView />
           ) : activeSection === "planner" ? (

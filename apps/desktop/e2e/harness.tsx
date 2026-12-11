@@ -1181,3 +1181,58 @@ if (scenario === "notebook") {
     );
   });
 }
+
+if (scenario === "notebooks") {
+  // The iPad's Notebooks page: a notebook of one's own, a paper's.
+  Promise.all([
+    import("@/components/notebook/notebooks-view"),
+    import("@/lib/notebook/store"),
+  ]).then(([{ default: NotebooksView }, { useNotebooks }]) => {
+    const now = Date.now();
+    const stroke = {
+      id: "s1",
+      tool: "pen" as const,
+      color: "#000000",
+      width: 1.4,
+      path: [100, 150, 200, 170, 300, 150, 400, 180],
+      pressure: [0.5, 0.6, 0.6, 0.5],
+    };
+    useNotebooks.setState({
+      ready: true,
+      metas: {
+        "nb-thesis": {
+          id: "nb-thesis",
+          title: "Thesis ideas",
+          paper: "grid",
+          tone: "cream",
+          pages: ["a"],
+          created: now,
+          updated: now,
+        },
+        "paper-abc": {
+          id: "paper-abc",
+          title: "Attention is all you need",
+          itemKey: "ABC",
+          paper: "lined",
+          tone: "white",
+          pages: ["b", "c"],
+          created: now - 1000,
+          updated: now - 1000,
+        },
+      },
+      pages: {
+        "nb-thesis.a": { strokes: [stroke], texts: [] },
+        "paper-abc.b": { strokes: [], texts: [] },
+        "paper-abc.c": { strokes: [], texts: [] },
+      },
+    });
+    localStorage.removeItem("notebooks-open");
+    root.render(
+      <ThemeProvider attribute="class" defaultTheme="light">
+        <div className="h-screen bg-background">
+          <NotebooksView />
+        </div>
+      </ThemeProvider>,
+    );
+  });
+}
