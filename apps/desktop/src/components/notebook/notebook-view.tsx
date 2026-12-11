@@ -62,6 +62,7 @@ import {
   outlinePath,
   paperBackground,
   type Point,
+  deskColor,
   paletteOf,
   useThemePaper,
 } from "@/lib/notebook/render";
@@ -85,6 +86,29 @@ const EXTRA = [
   { id: "text", label: "Text", icon: TypeIcon },
 ];
 type Extra = "lasso" | "text" | null;
+
+/**
+ * Pages to draw again at a new size, a page a frame (those on the screen
+ * first): one frame drawing them all was the hitch after a zoom.
+ */
+const redraws: { order: number; run: () => void }[] = [];
+let redrawFrame = 0;
+function redrawSoon(order: number, run: () => void): () => void {
+  const job = { order, run };
+  redraws.push(job);
+  redraws.sort((a, b) => a.order - b.order);
+  const next = () => {
+    redrawFrame = 0;
+    const j = redraws.shift();
+    j?.run();
+    if (redraws.length) redrawFrame = requestAnimationFrame(next);
+  };
+  if (!redrawFrame) redrawFrame = requestAnimationFrame(next);
+  return () => {
+    const i = redraws.indexOf(job);
+    if (i >= 0) redraws.splice(i, 1);
+  };
+}
 
 /** A page's canvas and what's drawn on it, for strokes to be added at once. */
 interface PageHandle {
@@ -127,6 +151,8 @@ export function NotebookView({
   header?: ReactNode;
 }) {
   const meta = useNotebooks((s) => s.metas[id]);
+  // The desk round the pages follows the app theme.
+  useThemePaper((st) => st.version);
   const allPages = useNotebooks((s) => s.pages);
   const [choice, setChoice] = useInkChoice("notebook-ink-choice");
   const [extra, setExtra] = useState<Extra>(null);
@@ -374,10 +400,16 @@ export function NotebookView({
     const addPoint = (l: Line, e: PointerEvent) => {
       const [x, y] = toPage(l, e.clientX, e.clientY);
       const last = l.pts[l.pts.length - 1];
-      const raw = e.pointerType === "pen" ? clampPressure(e.pressure) : 0.5;
+      // (Lifted, the Pencil says 0: the line ends as pressed.)
+      const raw =
+        e.pointerType !== "pen"
+          ? 0.5
+          : e.pressure > 0
+            ? clampPressure(e.pressure)
+            : (last?.[2] ?? 0.5);
       // Lightly: a quick tap's few samples still reach its pressure.
       const p = last ? last[2] + (raw - last[2]) * 0.6 : raw;
-      if (last && Math.hypot(x - last[0], y - last[1]) < 1 / l.s) {
+      if (last && Math.hypot(x - last[0], y - last[1]) < 0.6 / l.s) {
         // Still, pressing harder or lighter: the width follows.
         if (l.kind === "ink") last[2] = p;
         return;
@@ -452,7 +484,24 @@ export function NotebookView({
       };
       if (kind === "text") return;
       e.preventDefault();
-      scroller.setPointerCapture(e.pointerId);
+      try {
+        scroller.setPointerCapture(e.pointerId);
+      } catch {
+        // A pointer already gone.
+      }
+      // Where the Pencil touched, when its pointer events began a little
+      // after its touch did (the line's start isn't lost).
+      if (e.pointerType === "pen") {
+        const t = performance.now();
+        penDownAt = t;
+        if (stylus && !stylus.used && t - stylus.at < 250) {
+          stylus.used = true;
+          const [sx, sy] = toPage(line, stylus.x, stylus.y);
+          const [px, py] = toPage(line, e.clientX, e.clientY);
+          if (Math.hypot(sx - px, sy - py) > 0.5 / sc)
+            line.pts.push([sx, sy, clampPressure(stylus.force)]);
+        }
+      }
       addPoint(line, e);
       if (kind === "ink") armHold(line);
       paintSoon();
@@ -624,6 +673,48 @@ export function NotebookView({
     // The Pencil doesn't scroll; nothing scrolls while it writes (a palm).
     const isStylus = (t: Touch) =>
       (t as Touch & { touchType?: string }).touchType === "stylus";
+    // The Pencil's touch, as touch events have it (see tapDot).
+    let stylus: {
+      x: number;
+      y: number;
+      force: number;
+      at: number;
+      target: EventTarget | null;
+      used: boolean;
+    } | null = null;
+    /** When the Pencil's last pointerdown came. */
+    let penDownAt = Number.NEGATIVE_INFINITY;
+    const tapDot = (st: NonNullable<typeof stylus>) => {
+      const { extra: ex, choice: ch, s: sc } = now.current;
+      if (ex || ch.tool === "eraser" || !sc) return;
+      const pageEl =
+        st.target instanceof Element
+          ? st.target.closest<HTMLElement>("[data-nb-page]")
+          : null;
+      const page = pageEl?.dataset.nbPage;
+      if (!pageEl || !page) return;
+      const rect = pageEl.getBoundingClientRect();
+      const tool = ch.tool;
+      const stroke: Stroke = {
+        id: newId(),
+        tool,
+        color: ch.color[tool],
+        width: PENS[tool].sizes[ch.size[tool]],
+        path: [(st.x - rect.left) / sc, (st.y - rect.top) / sc],
+        pressure: [Math.max(0.35, clampPressure(st.force))],
+      };
+      const cur = getPage(page);
+      const next = { ...cur, strokes: [...cur.strokes, stroke] };
+      edit(id, page, next);
+      const h = handles.current.get(page);
+      const c = h?.canvas?.getContext("2d");
+      if (h && c) {
+        c.setTransform(h.bs, 0, 0, h.bs, 0, 0);
+        drawStroke(c, stroke, now.current.meta?.tone ?? "white");
+        h.drawn = next;
+      }
+    };
+
     // Fingers tapping together, as in GoodNotes: two undo, three redo.
     // A tap: all down within a moment, none moving, all up soon after.
     let tap: {
@@ -634,9 +725,18 @@ export function NotebookView({
     } | null = null;
     const onTouchStart = (e: TouchEvent) => {
       if (inUi(e.target)) return;
-      if (Array.from(e.changedTouches).some(isStylus)) {
+      const pen = Array.from(e.changedTouches).find(isStylus);
+      if (pen) {
         e.preventDefault();
         tap = null;
+        stylus = {
+          x: pen.clientX,
+          y: pen.clientY,
+          force: pen.force,
+          at: performance.now(),
+          target: e.target,
+          used: false,
+        };
         return;
       }
       const now = performance.now();
@@ -651,7 +751,60 @@ export function NotebookView({
         tap.starts.set(t.identifier, { x: t.clientX, y: t.clientY });
       tap.most = Math.max(tap.most, e.touches.length);
     };
+    // A Pencil stroke from its touch events, when iPadOS sends it no
+    // pointer events (it does that for some quick strokes after another:
+    // the bowl of a p, the cross of a t went missing). Pointer events are
+    // used whenever they come (more samples); this only when they don't.
+    let touchLine = false;
+    const asPointer = (
+      type: string,
+      x: number,
+      y: number,
+      force: number,
+      target: EventTarget | null,
+    ) =>
+      ({
+        type,
+        clientX: x,
+        clientY: y,
+        pressure: force || 0.5,
+        pointerType: "pen",
+        pointerId: -7,
+        button: 0,
+        target,
+        timeStamp: performance.now(),
+        preventDefault() {},
+      }) as unknown as PointerEvent;
     const onTouchMove = (e: TouchEvent) => {
+      const pen = Array.from(e.changedTouches).find(isStylus);
+      if (pen && stylus) {
+        e.preventDefault();
+        const t = performance.now();
+        // No pointerdown since it touched, a moment ago: from touches.
+        if (
+          !line &&
+          !touchLine &&
+          penDownAt < stylus.at - 100 &&
+          t - stylus.at > 30
+        ) {
+          touchLine = true;
+          onDown(
+            asPointer(
+              "pointerdown",
+              stylus.x,
+              stylus.y,
+              stylus.force,
+              stylus.target,
+            ),
+          );
+          if (!line) touchLine = false;
+        }
+        if (touchLine)
+          onMove(
+            asPointer("pointermove", pen.clientX, pen.clientY, pen.force, null),
+          );
+        return;
+      }
       if (line && line.kind !== "text") e.preventDefault();
       if (tap) {
         for (const t of Array.from(e.changedTouches)) {
@@ -662,6 +815,22 @@ export function NotebookView({
       }
     };
     const onTouchEnd = (e: TouchEvent) => {
+      // A Pencil tap that came with no pointer events (iPadOS sends none
+      // for some quick taps: the dot of an i, a full stop went missing):
+      // a dot where it touched.
+      const pen = Array.from(e.changedTouches).find(isStylus);
+      if (pen && stylus) {
+        const st = stylus;
+        stylus = null;
+        if (touchLine) {
+          touchLine = false;
+          onUp(asPointer("pointerup", pen.clientX, pen.clientY, 0, null));
+          return;
+        }
+        // A tap: no pointerdown since just before it touched.
+        if (penDownAt < st.at - 100 && !line) tapDot(st);
+        return;
+      }
       if (!tap || e.touches.length) return;
       const t = tap;
       tap = null;
@@ -816,8 +985,8 @@ export function NotebookView({
       <div className="relative min-h-0 flex-1">
         <div
           ref={scrollerRef}
-          className="nb-scroller absolute inset-0 overflow-auto overscroll-contain bg-muted/40"
-          style={{ touchAction: "pan-x pan-y" }}
+          className="nb-scroller absolute inset-0 overflow-auto overscroll-contain"
+          style={{ touchAction: "pan-x pan-y", background: deskColor() }}
         >
           <div
             ref={contentRef}
@@ -943,7 +1112,7 @@ function PageView({
     if (!el) return;
     const seen = new IntersectionObserver(
       ([entry]) => setNear(entry.isIntersecting),
-      { root: scroller.current, rootMargin: "80% 0px" },
+      { root: scroller.current, rootMargin: "40% 0px" },
     );
     const shown = new IntersectionObserver(
       ([entry]) => {
@@ -977,15 +1146,18 @@ function PageView({
     if (!canvas) return;
     const w = Math.round(PAGE_W * bs);
     const h = Math.round(PAGE_H * bs);
-    const resized = canvas.width !== w || canvas.height !== h;
-    if (resized) {
+    // A canvas never drawn yet is sized at once (nothing to keep).
+    const fresh = canvas.width === 300 && canvas.height === 150;
+    if (fresh) {
       canvas.width = w;
       canvas.height = h;
     }
+    const resized = canvas.width !== w || canvas.height !== h;
     const prev = handles.get(page);
     const handle: PageHandle = {
       canvas,
-      bs,
+      // Until it's drawn at the new size, strokes added go on at the old.
+      bs: resized ? canvas.width / PAGE_W : bs,
       drawn: resized ? null : (prev?.drawn ?? null),
       hidden,
       look,
@@ -1007,11 +1179,22 @@ function PageView({
       drawPage(ctx, p, bs, meta.tone, hidden);
       handle.drawn = p;
     };
-    // A page off the screen, drawn again whole (resized, zoomed): after
-    // those on it, so they come first.
-    if (resized && !onScreen.current) {
-      const later = window.setTimeout(draw, 40);
-      return () => window.clearTimeout(later);
+    // At a new size (a zoom, the pane resized): drawn again a page a frame,
+    // those on the screen first; until then the picture it had is shown
+    // stretched (not cleared), so nothing blinks and no frame waits for
+    // them all.
+    if (resized) {
+      return redrawSoon(onScreen.current ? 0 : 1, () => {
+        canvas.width = w;
+        canvas.height = h;
+        handle.bs = bs;
+        // The page as it is now (a stroke may have come meanwhile).
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        const now = useNotebooks.getState().pages[pageKey(nb, page)] ?? p;
+        drawPage(ctx, now, bs, meta.tone, handle.hidden);
+        handle.drawn = now;
+      });
     }
     draw();
   }, [near, content, bs, meta.tone, hidden, page, handles, look]);
@@ -1032,7 +1215,7 @@ function PageView({
     <div
       ref={ref}
       data-nb-page={page}
-      className="relative shrink-0 overflow-hidden rounded-sm shadow-md ring-1 ring-black/5"
+      className="relative shrink-0 overflow-hidden rounded-sm shadow-[0_2px_12px_rgba(0,0,0,0.28)] ring-1 ring-black/10 dark:ring-white/10"
       style={style}
     >
       {near && (

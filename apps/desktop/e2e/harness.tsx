@@ -1171,7 +1171,10 @@ if (scenario === "notebook") {
     });
     (window as unknown as { notebooks: unknown }).notebooks = useNotebooks;
     root.render(
-      <ThemeProvider attribute="class" defaultTheme="light">
+      <ThemeProvider
+        attribute="class"
+        defaultTheme={params.get("theme") ?? "light"}
+      >
         <div className="flex h-screen justify-end bg-neutral-300">
           <div className="h-full w-[520px] border-l bg-background">
             <NotebookView id="nb-e2e" />

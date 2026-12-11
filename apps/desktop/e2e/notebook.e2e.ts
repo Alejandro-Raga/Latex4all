@@ -314,3 +314,103 @@ test("notebook: the app theme's paper takes the theme's background", async ({
   for (let i = 0; i < 3; i++)
     expect(Math.abs(a[i] - (b[i] ?? -99))).toBeLessThan(3);
 });
+
+/** The Pencil, as iPadOS sends it: touch events, and pointer events or not. */
+async function pencilTap(
+  page: Page,
+  at: Pt,
+  how: { pointer: "none" | "before" | "after"; to?: Pt },
+) {
+  await page.evaluate(
+    async ({ at, how }) => {
+      const el = document.elementFromPoint(at.x, at.y) as Element;
+      const to = how.to ?? at;
+      const touch = (p: { x: number; y: number }) => ({
+        identifier: 3,
+        target: el,
+        clientX: p.x,
+        clientY: p.y,
+        force: 0.4,
+        touchType: "stylus",
+      });
+      const fireTouch = (
+        type: string,
+        p: { x: number; y: number },
+        down: boolean,
+      ) => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, "touches", { value: down ? [touch(p)] : [] });
+        Object.defineProperty(ev, "changedTouches", { value: [touch(p)] });
+        el.dispatchEvent(ev);
+      };
+      const firePointer = (type: string, p: { x: number; y: number }) =>
+        el.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 9,
+            pointerType: "pen",
+            clientX: p.x,
+            clientY: p.y,
+            pressure: 0.4,
+            buttons: type === "pointerup" ? 0 : 1,
+          }),
+        );
+      if (how.pointer === "before") firePointer("pointerdown", at);
+      fireTouch("touchstart", at, true);
+      if (how.pointer === "after") firePointer("pointerdown", at);
+      if (how.to) {
+        await new Promise((r) => setTimeout(r, 40));
+        for (let i = 1; i <= 8; i++) {
+          const p = {
+            x: at.x + ((to.x - at.x) * i) / 8,
+            y: at.y + ((to.y - at.y) * i) / 8,
+          };
+          if (how.pointer !== "none") firePointer("pointermove", p);
+          fireTouch("touchmove", p, true);
+        }
+      }
+      if (how.pointer !== "none") firePointer("pointerup", to);
+      fireTouch("touchend", to, false);
+      await new Promise((r) => setTimeout(r, 50));
+    },
+    { at, how },
+  );
+}
+
+test("notebook: a Pencil tap with no pointer events is a dot; strokes get no extra dot", async ({
+  page,
+}) => {
+  const box = await firstPage(page);
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  await pencilTap(
+    page,
+    { x: box.x + 150, y: box.y + 150 },
+    { pointer: "none" },
+  );
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  for (const order of ["before", "after"] as const) {
+    await pencilTap(
+      page,
+      { x: box.x + 100, y: box.y + 300 },
+      { pointer: order, to: { x: box.x + 250, y: box.y + 320 } },
+    );
+  }
+  await expect.poll(async () => (await strokes(page)).length).toBe(3);
+  const s = await strokes(page);
+  expect(s[1].path.length).toBeGreaterThan(4);
+  expect(s[2].path.length).toBeGreaterThan(4);
+});
+
+test("notebook: a Pencil stroke with no pointer events is drawn from its touches", async ({
+  page,
+}) => {
+  const box = await firstPage(page);
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  await pencilTap(
+    page,
+    { x: box.x + 120, y: box.y + 220 },
+    { pointer: "none", to: { x: box.x + 220, y: box.y + 260 } },
+  );
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  expect((await strokes(page))[0].path.length).toBeGreaterThan(8);
+});

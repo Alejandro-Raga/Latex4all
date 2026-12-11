@@ -21,35 +21,64 @@ import { INBOX, listKey, READING, usePlanStore } from "@/lib/plan/plan-store";
 import { combineLists, dedupeListText } from "@/lib/plan/plan-merge";
 import { notebookFileSynced } from "@/lib/notebook/store";
 
-/** The folders synced, inside the app's data folder. */
-const FOLDERS = ["planner", "pdf-notes", "notebooks"];
-/** Past this a file stays on its device (a highlights file is a few KB). */
-const MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * What's synced, each in a map of its own in the library's document: the
+ * folders (inside the app's data folder) a map holds, and how big a file
+ * may be. Notebooks have a map of their own, which versions before them
+ * never read: those took files in a folder they didn't know for files
+ * deleted (they couldn't write them), and deleted them everywhere.
+ */
+const CHANNELS = [
+  {
+    map: "appFiles",
+    folders: ["planner", "pdf-notes"],
+    maxBytes: 2 * 1024 * 1024,
+    knownPrefix: "",
+  },
+  {
+    map: "notebookFiles",
+    folders: ["notebooks"],
+    maxBytes: 12 * 1024 * 1024,
+    knownPrefix: "notebookFiles:",
+  },
+] as const;
+type Channel = (typeof CHANNELS)[number];
+const FOLDERS: string[] = CHANNELS.flatMap((c) => [...c.folders]);
 
-export function appFiles(doc: Y.Doc) {
-  return doc.getMap<Y.Text>("appFiles");
+export function appFiles(doc: Y.Doc, map = "appFiles") {
+  return doc.getMap<Y.Text>(map);
 }
 
 /** What each file was the last time it was in step: path → hash. */
 export type AppKnown = Record<string, string>;
 
-async function localFiles(): Promise<Map<string, string>> {
+/**
+ * The channel's files here, and every file there is (a file too big to
+ * sync, or that couldn't be read just now, is still there: never taken
+ * for deleted).
+ */
+async function localFiles(
+  channel: Channel,
+): Promise<{ files: Map<string, string>; there: Set<string> }> {
   const base = await appDataDir();
-  const out = new Map<string, string>();
-  for (const folder of FOLDERS) {
+  const files = new Map<string, string>();
+  const there = new Set<string>();
+  for (const folder of channel.folders) {
     const dir = await join(base, folder);
     if (!(await exists(dir).catch(() => false))) continue;
     for (const entry of await readDir(dir).catch(() => [])) {
       if (!entry.isFile || !/\.(md|json)$/.test(entry.name)) continue;
+      const path = `${folder}/${entry.name}`;
+      there.add(path);
       const text = await readTextFile(await join(dir, entry.name)).catch(
         () => null,
       );
-      if (text !== null && text.length <= MAX_BYTES) {
-        out.set(`${folder}/${entry.name}`, text);
+      if (text !== null && text.length <= channel.maxBytes) {
+        files.set(path, text);
       }
     }
   }
-  return out;
+  return { files, there };
 }
 
 async function writeLocal(path: string, text: string) {
@@ -136,11 +165,33 @@ export async function syncAppData(
   doc: Y.Doc,
   known: AppKnown,
 ): Promise<AppKnown> {
-  const files = appFiles(doc);
-  const local = await localFiles();
+  let next = known;
+  for (const channel of CHANNELS) {
+    next = await syncChannel(doc, channel, next);
+  }
+  return next;
+}
+
+async function syncChannel(
+  doc: Y.Doc,
+  channel: Channel,
+  knownAll: AppKnown,
+): Promise<AppKnown> {
+  const files = appFiles(doc, channel.map);
+  const { files: local, there } = await localFiles(channel);
+  const mine = (path: string) =>
+    (channel.folders as readonly string[]).includes(path.split("/")[0]);
+  // This channel's part of what's known (by path).
+  const pre = channel.knownPrefix;
+  const known: AppKnown = {};
+  for (const [k, v] of Object.entries(knownAll)) {
+    if (!k.startsWith(pre) || (pre === "" && k.includes(":"))) continue;
+    const path = k.slice(pre.length);
+    if (mine(path)) known[path] = v;
+  }
   // Nothing here while files are known: the folder isn't readable now, not
   // emptied; nothing is passed on (or deleted) this time.
-  if (local.size === 0 && Object.keys(known).length > 0) return known;
+  if (local.size === 0 && Object.keys(known).length > 0) return knownAll;
   const next: AppKnown = { ...known };
   const written: string[] = [];
 
@@ -210,7 +261,9 @@ export async function syncAppData(
   }
 
   for (const [path, shared] of files) {
-    if (local.has(path)) continue;
+    // Another folder's (not this channel's, or one this version doesn't
+    // know): left alone, never taken for deleted here.
+    if (!mine(path) || local.has(path) || there.has(path)) continue;
     if (known[path] !== undefined) {
       // Deleted here: deleted for the others too.
       files.delete(path);
@@ -230,5 +283,14 @@ export async function syncAppData(
     if (path.startsWith("notebooks/"))
       void notebookFileSynced(path.slice("notebooks/".length));
   }
-  return next;
+  // Back with the other channels' part of what's known.
+  const all: AppKnown = {};
+  for (const [k, v] of Object.entries(knownAll)) {
+    const path = k.startsWith(pre) ? k.slice(pre.length) : null;
+    if (path !== null && (pre !== "" || !k.includes(":")) && mine(path))
+      continue;
+    all[k] = v;
+  }
+  for (const [path, v] of Object.entries(next)) all[pre + path] = v;
+  return all;
 }

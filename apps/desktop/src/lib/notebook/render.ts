@@ -81,6 +81,9 @@ const luminance = (hex: string) => {
  * written in, through a canvas), and again whenever the theme changes.
  */
 let themePalette: Palette = FIXED.white;
+/** Round the pages: a surface they stand out from, in the app's theme. */
+let desk = "#eeeeee";
+export const deskColor = () => desk;
 export const useThemePaper = create<{ version: number }>(() => ({
   version: 0,
 }));
@@ -98,14 +101,20 @@ function readThemePalette(): Palette {
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
     return rgbHex([r, g, b]);
   };
-  const paper = hex("--background", "#ffffff");
+  const background = hex("--background", "#ffffff");
   const ink = hex("--foreground", "#111111");
   const accent = hex("--primary", "#e05252");
+  const dark = luminance(background) < 0.45;
+  // The sheet stands out from the desk round it: on a dark theme, lifted
+  // toward its text color, the desk darker; on a light one, the desk a
+  // shade below the paper.
+  const paper = dark ? mix(background, ink, 0.08) : background;
+  desk = dark ? mix(background, "#000000", 0.35) : mix(background, ink, 0.07);
   return {
     paper,
-    line: mix(paper, ink, 0.13),
+    line: mix(paper, ink, dark ? 0.16 : 0.13),
     margin: mix(paper, accent, 0.35),
-    dark: luminance(paper) < 0.45,
+    dark,
     light: ink,
   };
 }

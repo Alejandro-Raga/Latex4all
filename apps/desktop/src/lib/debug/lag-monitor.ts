@@ -13,7 +13,7 @@ export function installLagMonitor(): void {
     const late = now - last - 100;
     last = now;
     // Not while the app is in the background (timers pause then).
-    if (late > 150 && document.visibilityState === "visible") {
+    if (late > 90 && document.visibilityState === "visible") {
       log.warn(`blocked ${Math.round(late)} ms`);
     }
   }, 100);

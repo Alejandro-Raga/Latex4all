@@ -709,7 +709,7 @@ export function denoised(
     // quick stroke, still reach their neighbours).
     const spacing = (arc[i + 1] - arc[i - 1]) / 2;
     const sg = Math.min(
-      Math.max(sigma, spacing * 0.8),
+      Math.max(sigma, spacing * 0.5),
       arc[i] / 2,
       (total - arc[i]) / 2,
     );
@@ -779,6 +779,27 @@ export function smoothed(
 }
 
 /**
+ * The Pencil's pressure as a line starts: it reports a light touch for its
+ * first few samples whatever the hand does (0.05–0.1, rising), which drew
+ * every stroke's start as a hairline (an o that didn't close). Over its
+ * first couple of units the line takes the pressure it reaches there.
+ */
+export function steadyStart(
+  pts: [number, number, number][],
+  reach = 2.5,
+): [number, number, number][] {
+  if (pts.length < 3) return pts;
+  let along = 0;
+  let k = 0;
+  while (k + 1 < pts.length && along < reach) {
+    along += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+    k++;
+  }
+  const at = pts[k][2];
+  return pts.map((p, i) => (i < k && p[2] < at ? [p[0], p[1], at] : p));
+}
+
+/**
  * A line's outline (perfect-freehand), from its points [x, y, pressure]:
  * evened out and curved through its samples, shaped by its pen. A tap, or
  * a line hardly longer than the pen is wide (the point of an i, a full
@@ -796,7 +817,9 @@ export function penOutline(
   const last = how.last ?? true;
   let pts = how.shape
     ? points
-    : smoothed(denoised(withoutRepeats(points), width * 0.35 + 0.5));
+    : steadyStart(
+        smoothed(denoised(withoutRepeats(points), 0.45 + width * 0.15)),
+      );
   const o = inkOptions(tool, width);
   if (tool === "highlighter" || !("taper" in o.start) || !("taper" in o.end))
     return getStroke(pts, { ...o, last });
@@ -814,11 +837,11 @@ export function penOutline(
     start:
       how.shape || how.cut?.[0]
         ? blunt
-        : { ...o.start, taper: Math.min(o.start.taper ?? 0, length * 0.3) },
+        : { ...o.start, taper: Math.min(o.start.taper ?? 0, length * 0.12) },
     end:
       how.shape || how.cut?.[1]
         ? blunt
-        : { ...o.end, taper: Math.min(o.end.taper ?? 0, length * 0.3) },
+        : { ...o.end, taper: Math.min(o.end.taper ?? 0, length * 0.22) },
     last,
   });
 }
