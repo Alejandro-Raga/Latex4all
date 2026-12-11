@@ -3,6 +3,7 @@ import { markerPath } from "./marker-path";
 import { liveViewers } from "@/lib/mupdf/viewers";
 import { inkOutline, strokePoints } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
+import { create } from "zustand";
 import { mergeLineRects } from "@/lib/pdf-line-rects";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { toast } from "sonner";
@@ -18,6 +19,15 @@ const toldNoText = new Set<number>();
 const log = createLogger("mupdf-page");
 // On the iPad a pinch ends once (pdf-viewer): drawn sharp at once.
 const RENDER_SCALE_DEBOUNCE_MS = IS_IPAD ? 0 : 260;
+
+/**
+ * A pinch under way (iPad): how far the pages are stretched. The pages in
+ * view are drawn again that much sharper as it goes (the viewer sets it a
+ * few times a pinch), so they don't stay blurred until it ends.
+ */
+export const usePinchSharpen = create<{ boost: number }>(() => ({
+  boost: 1,
+}));
 /** The most pixels a page is drawn with on the iPad: past it the system
  * runs out of room for pages (they go blank or blurry and are drawn again),
  * so a page zoomed far in is drawn a little less sharp instead. */
@@ -79,6 +89,8 @@ export const MupdfPage = memo(function MupdfPage({
   const [textData, setTextData] = useState<StructuredTextData | null>(null);
   const [links, setLinks] = useState<LinkData[]>([]);
   const [renderScale, setRenderScale] = useState(scale);
+  // Sharper while a pinch stretches it (only the pages in view).
+  const boost = usePinchSharpen((st) => (isVisible ? st.boost : 1));
   const renderGenRef = useRef(0);
 
   const cssW = pageWidth * scale;
@@ -103,7 +115,7 @@ export const MupdfPage = memo(function MupdfPage({
 
     const gen = ++renderGenRef.current;
     const client = getMupdfClient();
-    let dpr = window.devicePixelRatio || 1;
+    let dpr = (window.devicePixelRatio || 1) * boost;
     if (IS_IPAD) {
       const pixels = pageWidth * pageHeight * (renderScale * dpr) ** 2;
       // Two papers open: each page a little less sharp, both within memory.
@@ -140,6 +152,7 @@ export const MupdfPage = memo(function MupdfPage({
     pageWidth,
     pageHeight,
     recolor,
+    boost,
   ]);
 
   // On the iPad, a page a moment out of view gives its picture back (drawn
@@ -160,6 +173,9 @@ export const MupdfPage = memo(function MupdfPage({
   // Render the canvas immediately on load, then at debounced high-quality zoom.
   useEffect(() => {
     if (!isVisible || docId <= 0) return;
+    // iPad: a new size is drawn at once (no debounce); not first at the
+    // size it's leaving (a picture thrown away, the worker kept busy).
+    if (IS_IPAD && Math.abs(renderScale - scale) > 0.001) return;
     renderPage();
   }, [docId, pageIndex, renderScale, isVisible, renderPage]);
 

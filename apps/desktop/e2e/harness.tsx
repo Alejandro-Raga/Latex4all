@@ -1176,7 +1176,7 @@ if (scenario === "notebook") {
         defaultTheme={params.get("theme") ?? "light"}
       >
         <div className="flex h-screen justify-end bg-neutral-300">
-          <div className="h-full w-[520px] border-l bg-background">
+          <div id="nb-pane" className="h-full w-[520px] border-l bg-background">
             <NotebookView id="nb-e2e" />
           </div>
         </div>

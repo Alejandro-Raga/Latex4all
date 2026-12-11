@@ -176,7 +176,6 @@ export function NotebookView({
   // now: while it's being resized they're scaled as drawn, and laid out
   // and drawn again, sharp, once it stops a moment.
   const [width, setWidth] = useState(0);
-  const [liveWidth, setLiveWidth] = useState(0);
   // The zoom it was written at, kept for the notebook.
   const zoomKey = `notebook-zoom-${id}`;
   const [zoom, setZoomNow] = useState(() => {
@@ -193,11 +192,6 @@ export function NotebookView({
     Math.min(w - 2 * PAD, standalone ? 820 : Number.POSITIVE_INFINITY);
   const fit = fitFor(width);
   const s = width ? (fit / PAGE_W) * zoom : 0;
-  const resizing =
-    width > 0 && liveWidth > 0 && liveWidth !== width
-      ? fitFor(liveWidth) / fit
-      : 1;
-
   const pageIds = meta?.pages ?? [];
   useEffect(() => {
     void useNotebooks.getState().open(id);
@@ -208,24 +202,61 @@ export function NotebookView({
     const el = scrollerRef.current;
     const live = liveRef.current;
     if (!el || !live) return;
+    // While the pane is being resized: the pages as they're laid out,
+    // scaled from their left edge to fill it (set here, not through React:
+    // nothing is laid out or drawn again at each step, nor do they move
+    // sideways); laid out and drawn at the new width once it stops. The
+    // canvas for the line under way is resized then too.
     let settle = 0;
-    const size = () => {
-      const w = el.clientWidth;
-      setLiveWidth(w);
-      window.clearTimeout(settle);
-      settle = window.setTimeout(() => setWidth(w), 160);
-      live.width = Math.round(w * dpr());
+    const fitOf = (w: number) =>
+      Math.min(w - 2 * PAD, standalone ? 820 : Number.POSITIVE_INFINITY);
+    const sizeLive = () => {
+      live.width = Math.round(el.clientWidth * dpr());
       live.height = Math.round(el.clientHeight * dpr());
     };
+    const size = () => {
+      const w = el.clientWidth;
+      const content = contentRef.current;
+      const laid = laidWidth.current;
+      if (content && laid > 0) {
+        const k = fitOf(w) / fitOf(laid);
+        if (Math.abs(k - 1) > 0.001) {
+          content.style.transformOrigin = "0 0";
+          content.style.transform = `scale(${k})`;
+          content.style.minWidth = "0";
+        } else if (content.style.minWidth === "0px") {
+          // Back at the width it's laid out for.
+          content.style.transform = "";
+          content.style.minWidth = "";
+        }
+      }
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        sizeLive();
+        setWidth(w);
+      }, 160);
+    };
+    laidWidth.current = el.clientWidth;
     setWidth(el.clientWidth);
-    size();
+    sizeLive();
     const seen = new ResizeObserver(size);
     seen.observe(el);
     return () => {
       window.clearTimeout(settle);
       seen.disconnect();
     };
-  }, []);
+  }, [standalone]);
+  // The width the pages were last laid out for; the resize's scaling taken
+  // off in the frame they're laid out at the new one.
+  const laidWidth = useRef(0);
+  useLayoutEffect(() => {
+    laidWidth.current = width;
+    const content = contentRef.current;
+    if (content && content.style.minWidth === "0px") {
+      content.style.transform = "";
+      content.style.minWidth = "";
+    }
+  }, [width]);
 
   // What the Pencil's handlers read, kept current.
   const now = useRef({ choice, extra, s, meta, selection, zoom });
@@ -1071,9 +1102,6 @@ export function NotebookView({
               padding: `${PAD}px ${PAD}px 40vh`,
               gap: GAP,
               minWidth: "100%",
-              ...(resizing !== 1
-                ? { transform: `scale(${resizing})`, transformOrigin: "0 0" }
-                : {}),
             }}
           >
             {s > 0 &&

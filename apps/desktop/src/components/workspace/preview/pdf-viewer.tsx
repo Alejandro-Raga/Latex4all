@@ -39,7 +39,7 @@ import {
   getOrOpenDocument,
 } from "@/lib/mupdf/pdf-doc-cache";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
-import { MupdfPage } from "./mupdf-page";
+import { MupdfPage, usePinchSharpen } from "./mupdf-page";
 import { createLogger } from "@/lib/debug/logger";
 import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
 import type { PageSize } from "@/lib/mupdf/types";
@@ -863,6 +863,10 @@ export function PdfViewer({
       stretched.style.willChange = "";
     }
     if (stretched) delete stretched.dataset.pinching;
+    // Drawn at the new size from here (the sharper pictures stay shown
+    // until those come).
+    if (usePinchSharpen.getState().boost !== 1)
+      usePinchSharpen.setState({ boost: 1 });
 
     const container = containerRef.current;
     if (!container) return;
@@ -1797,6 +1801,7 @@ export function PdfViewer({
     // at the new size when they let go: drawing every page at every step
     // made pinching lag.
     let stretch = 1;
+    let sharpenedAt = 0;
     const handleTouchStart = (event: TouchEvent) => {
       const pinch = readTouchPinch(event.touches);
       if (!pinch) return;
@@ -1828,6 +1833,18 @@ export function PdfViewer({
         stretch = target / start.scale;
         const content = contentRef.current;
         if (content) content.style.transform = `scale(${stretch})`;
+        // Zooming in: the pages in view drawn sharper as it goes (a few
+        // times a pinch, not at every move).
+        const t = performance.now();
+        const { boost } = usePinchSharpen.getState();
+        if (
+          stretch > 1.05 &&
+          t - sharpenedAt > 140 &&
+          (stretch / boost > 1.25 || stretch / boost < 0.8)
+        ) {
+          sharpenedAt = t;
+          usePinchSharpen.setState({ boost: stretch });
+        }
         return;
       }
       const factor =
@@ -1856,15 +1873,18 @@ export function PdfViewer({
                 content.style.transform = "";
                 content.style.willChange = "";
                 delete content.dataset.pinching;
+                usePinchSharpen.setState({ boost: 1 });
               }
             }, 500);
           } else if (content) {
             content.style.willChange = "";
             delete content.dataset.pinching;
+            usePinchSharpen.setState({ boost: 1 });
           }
         } else if (content) {
           content.style.willChange = "";
           delete content.dataset.pinching;
+          usePinchSharpen.setState({ boost: 1 });
         }
         stretch = 1;
       }

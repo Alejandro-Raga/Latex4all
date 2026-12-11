@@ -261,3 +261,67 @@ test("iPad: the highlighter drawn round a figure keeps that area, ready for a no
     page.getByRole("button", { name: "Add to note…" }),
   ).toBeVisible();
 });
+
+test("iPad: pinching in, the pages in view are drawn sharper before the fingers lift", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  const canvasWidth = () =>
+    page.evaluate(
+      () =>
+        (
+          document.querySelector(
+            '[data-page-number="1"] canvas',
+          ) as HTMLCanvasElement
+        ).width,
+    );
+  await page.waitForTimeout(500);
+  const before = await canvasWidth();
+  const box = (await page.locator('[data-page-number="1"]').boundingBox())!;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + 200;
+  const fire = (type: string, spread: number, down: boolean) =>
+    page.evaluate(
+      ({ type, cx, cy, spread, down }) => {
+        const el = document.elementFromPoint(cx, cy) as Element;
+        const touches = [-1, 1].map((d, i) => ({
+          identifier: i,
+          target: el,
+          clientX: cx + d * spread,
+          clientY: cy,
+        }));
+        // As a TouchList is read (item()).
+        const list = (items: object[]) =>
+          Object.assign([...items], { item: (i: number) => items[i] ?? null });
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, "touches", {
+          value: list(down ? touches : []),
+        });
+        Object.defineProperty(ev, "changedTouches", { value: list(touches) });
+        el.dispatchEvent(ev);
+      },
+      { type, cx, cy, spread, down },
+    );
+  await fire("touchstart", 60, true);
+  for (let s = 66; s <= 96; s += 6) {
+    await fire("touchmove", s, true);
+    await page.waitForTimeout(60);
+  }
+  // Still pinching: drawn again sharper.
+  await expect
+    .poll(canvasWidth, { timeout: 4000 })
+    .toBeGreaterThan(before * 1.2);
+  await fire("touchend", 96, false);
+  // Let go: no stretch left on the pages.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (document.querySelector(".mupdf-page")?.parentElement as HTMLElement)
+            .style.transform,
+      ),
+    )
+    .toBe("");
+});

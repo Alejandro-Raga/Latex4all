@@ -435,3 +435,31 @@ test("notebook: a line held to snap, then swung round its start", async ({
   // The end where the Pencil was let go (page units ≈ screen ÷ scale).
   expect(ey - sy).toBeGreaterThan(ex - sx);
 });
+
+test("notebook: the pane resized, the page fills it without moving sideways", async ({
+  page,
+}) => {
+  await firstPage(page);
+  for (const w of [380, 700]) {
+    await page.evaluate((w) => {
+      (document.getElementById("nb-pane") as HTMLElement).style.width =
+        `${w}px`;
+    }, w);
+    // During (before it settles) and after.
+    for (const wait of [40, 400]) {
+      await page.waitForTimeout(wait);
+      const [pane, sheet] = await page.evaluate(() => [
+        (document.getElementById("nb-pane") as HTMLElement)
+          .getBoundingClientRect()
+          .toJSON(),
+        (document.querySelector('[data-nb-page="p1"]') as HTMLElement)
+          .getBoundingClientRect()
+          .toJSON(),
+      ]);
+      expect(sheet.left - pane.left).toBeGreaterThan(4);
+      expect(sheet.left - pane.left).toBeLessThan(40);
+      expect(pane.right - sheet.right).toBeGreaterThan(-2);
+      expect(pane.right - sheet.right).toBeLessThan(40);
+    }
+  }
+});
