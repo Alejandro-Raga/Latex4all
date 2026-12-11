@@ -463,3 +463,40 @@ test("notebook: the pane resized, the page fills it without moving sideways", as
     }
   }
 });
+
+test("notebook: your own color stays in its swatch after a set one is picked", async ({
+  page,
+}) => {
+  await firstPage(page);
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  // Your color, from the system's picker.
+  await page.evaluate(() => {
+    const input = document.querySelector(
+      'input[type="color"]',
+    ) as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    set?.call(input, "#ff7a00");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  // A set one picked: yours kept in its swatch.
+  await page.getByRole("button", { name: "Color #2e6fd8" }).click();
+  const swatch = () =>
+    page.evaluate(
+      () =>
+        (
+          document.querySelector('input[type="color"]')
+            ?.previousElementSibling as HTMLElement
+        ).style.background,
+    );
+  expect(await swatch()).toContain("255, 122, 0");
+  // One tap brings it back.
+  await page.locator('input[type="color"]').click();
+  const choice = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("notebook-ink-choice") ?? "{}"),
+  );
+  expect(choice.color.pen).toBe("#ff7a00");
+});

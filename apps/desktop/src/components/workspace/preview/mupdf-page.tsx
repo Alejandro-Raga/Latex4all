@@ -31,7 +31,11 @@ export const usePinchSharpen = create<{ boost: number }>(() => ({
 /** The most pixels a page is drawn with on the iPad: past it the system
  * runs out of room for pages (they go blank or blurry and are drawn again),
  * so a page zoomed far in is drawn a little less sharp instead. */
-const IPAD_MAX_PAGE_PIXELS = 10_000_000;
+/** A whole page's picture at most this big on the iPad (quick to draw);
+ *  zoomed past it, the part in view is drawn sharp over it (detail). */
+const IPAD_MAX_PAGE_PIXELS = 6_000_000;
+/** The part in view, drawn sharp, at most this big. */
+const IPAD_MAX_DETAIL_PIXELS = 12_000_000;
 
 interface MupdfPageProps {
   docId: number;
@@ -92,6 +96,11 @@ export const MupdfPage = memo(function MupdfPage({
   // Sharper while a pinch stretches it (only the pages in view).
   const boost = usePinchSharpen((st) => (isVisible ? st.boost : 1));
   const renderGenRef = useRef(0);
+  // The sharp drawing of the part in view (iPad), over the page's picture.
+  const detailRef = useRef<HTMLCanvasElement>(null);
+  const detailGenRef = useRef(0);
+  /** Device pixels a CSS pixel the page's picture has (its sharpness). */
+  const baseDensityRef = useRef(0);
 
   const cssW = pageWidth * scale;
   const cssH = pageHeight * scale;
@@ -115,7 +124,7 @@ export const MupdfPage = memo(function MupdfPage({
 
     const gen = ++renderGenRef.current;
     const client = getMupdfClient();
-    let dpr = (window.devicePixelRatio || 1) * boost;
+    let dpr = window.devicePixelRatio || 1;
     if (IS_IPAD) {
       const pixels = pageWidth * pageHeight * (renderScale * dpr) ** 2;
       // Two papers open: each page a little less sharp, both within memory.
@@ -128,7 +137,7 @@ export const MupdfPage = memo(function MupdfPage({
 
     // Made into a picture in the worker: this thread only paints it.
     client
-      .drawPageBitmap(docId, pageIndex, dpi, twoColors(recolor))
+      .drawPageArea(docId, pageIndex, dpi, null, twoColors(recolor))
       .then((bitmap) => {
         const canvas = canvasRef.current;
         if (gen !== renderGenRef.current || !canvas) {
@@ -139,6 +148,8 @@ export const MupdfPage = memo(function MupdfPage({
         canvas.height = bitmap.height;
         canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
         bitmap.close();
+        baseDensityRef.current = dpr;
+        renderDetailRef.current();
       })
       .catch((err) => {
         if (gen !== renderGenRef.current) return;
@@ -152,8 +163,98 @@ export const MupdfPage = memo(function MupdfPage({
     pageWidth,
     pageHeight,
     recolor,
-    boost,
   ]);
+
+  /**
+   * iPad: the part of the page in view (and a margin round it) drawn as
+   * sharp as the screen, over the page's picture, when that isn't sharp
+   * enough: zoomed in past what a whole page's picture can hold, or while a
+   * pinch stretches it. Only that much is drawn, so it comes quickly at any
+   * zoom (the whole page drawn again was slow, and came blurred first).
+   */
+  const renderDetail = useCallback(() => {
+    const detail = detailRef.current;
+    const canvas = canvasRef.current;
+    if (!IS_IPAD || !detail || !canvas) return;
+    const hide = () => {
+      detailGenRef.current++;
+      detail.style.display = "none";
+    };
+    if (!isVisible || docId <= 0) return hide();
+    const dpr = window.devicePixelRatio || 1;
+    const want = dpr * boost;
+    if (baseDensityRef.current >= want * 0.92) return hide();
+    // In view: the page's box on screen (stretched while pinching), and
+    // the screen, a fifth more each way.
+    const r = canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return hide();
+    const mx = window.innerWidth * 0.2;
+    const my = window.innerHeight * 0.2;
+    const left = Math.max(r.left, -mx);
+    const top = Math.max(r.top, -my);
+    const right = Math.min(r.right, window.innerWidth + mx);
+    const bottom = Math.min(r.bottom, window.innerHeight + my);
+    if (right <= left || bottom <= top) return hide();
+    const area: [number, number, number, number] = [
+      ((left - r.left) / r.width) * pageWidth,
+      ((top - r.top) / r.height) * pageHeight,
+      ((right - r.left) / r.width) * pageWidth,
+      ((bottom - r.top) / r.height) * pageHeight,
+    ];
+    let dpi = scale * 72 * want;
+    const pixels = (area[2] - area[0]) * (area[3] - area[1]) * (dpi / 72) ** 2;
+    if (pixels > IPAD_MAX_DETAIL_PIXELS)
+      dpi *= Math.sqrt(IPAD_MAX_DETAIL_PIXELS / pixels);
+    const gen = ++detailGenRef.current;
+    getMupdfClient()
+      .drawPageArea(docId, pageIndex, dpi, area, twoColors(recolor))
+      .then((bitmap) => {
+        if (gen !== detailGenRef.current) {
+          bitmap.close();
+          return;
+        }
+        detail.width = bitmap.width;
+        detail.height = bitmap.height;
+        detail.getContext("2d")?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        detail.style.left = `${(area[0] / pageWidth) * 100}%`;
+        detail.style.top = `${(area[1] / pageHeight) * 100}%`;
+        detail.style.width = `${((area[2] - area[0]) / pageWidth) * 100}%`;
+        detail.style.height = `${((area[3] - area[1]) / pageHeight) * 100}%`;
+        detail.style.display = "block";
+      })
+      .catch(() => {});
+  }, [
+    isVisible,
+    docId,
+    pageIndex,
+    pageWidth,
+    pageHeight,
+    scale,
+    boost,
+    recolor,
+  ]);
+  const renderDetailRef = useRef(renderDetail);
+  renderDetailRef.current = renderDetail;
+  // Sharper as a pinch goes; drawn again where the page has been scrolled
+  // to, once it stops.
+  useEffect(() => {
+    if (!IS_IPAD) return;
+    renderDetail();
+  }, [renderDetail]);
+  useEffect(() => {
+    if (!IS_IPAD || !isVisible) return;
+    let timer = 0;
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => renderDetailRef.current(), 140);
+    };
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("scroll", onScroll, true);
+    };
+  }, [isVisible]);
 
   // On the iPad, a page a moment out of view gives its picture back (drawn
   // again when it returns): kept, they filled the room the system allows
@@ -166,6 +267,14 @@ export const MupdfPage = memo(function MupdfPage({
       renderGenRef.current++;
       canvas.width = 0;
       canvas.height = 0;
+      baseDensityRef.current = 0;
+      const detail = detailRef.current;
+      if (detail) {
+        detailGenRef.current++;
+        detail.width = 0;
+        detail.height = 0;
+        detail.style.display = "none";
+      }
     }, 2000);
     return () => window.clearTimeout(timer);
   }, [isVisible]);
@@ -309,6 +418,13 @@ export const MupdfPage = memo(function MupdfPage({
         ref={canvasRef}
         style={{ width: cssW, height: cssH, display: "block" }}
       />
+      {IS_IPAD && (
+        <canvas
+          ref={detailRef}
+          className="pointer-events-none absolute"
+          style={{ display: "none" }}
+        />
+      )}
 
       {/* Text layer for selection: made once per text and size, not again
           each time the page's marks change (it holds every line). On the

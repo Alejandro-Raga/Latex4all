@@ -11,6 +11,8 @@ import "./styles/globals.css";
 import { IS_IPAD } from "./lib/platform";
 import { installLongPress } from "./lib/touch";
 import { installLagMonitor } from "./lib/debug/lag-monitor";
+import { activity, watchScrolling } from "./lib/debug/frame-watch";
+import { useNav } from "./stores/nav-store";
 
 const isDebugWindow = new URLSearchParams(window.location.search).has("debug");
 
@@ -67,6 +69,11 @@ if (IS_IPAD) {
   // A long press is the right-click.
   installLongPress();
   installLagMonitor();
+  watchScrolling();
+  // Opening a part of the app: how its first frames go.
+  useNav.subscribe((st, prev) => {
+    if (st.section !== prev.section) activity(`open ${st.section}`, 1500);
+  });
   document.documentElement.style.setProperty("--titlebar-height", "0px");
   document.documentElement.style.setProperty("--traffic-light-width", "0px");
 } else if (navigator.userAgent.includes("Windows")) {

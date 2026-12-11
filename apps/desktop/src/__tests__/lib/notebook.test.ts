@@ -393,3 +393,19 @@ describe("a snapped shape, adjusted while the Pencil is down", () => {
     expect((Math.max(...xs) + Math.min(...xs)) / 2).toBeCloseTo(10, 3);
   });
 });
+
+describe("ink on dark paper", () => {
+  it("keeps colors their color; only black and grey turn light", async () => {
+    const { inkOn } = await import("@/lib/notebook/render");
+    expect(inkOn("#e03e3e", "dark")).toBe("#e03e3e");
+    expect(inkOn("#2e6fd8", "dark")).toBe("#2e6fd8");
+    expect(inkOn("#000000", "dark")).toBe("#ececec");
+    // The fountain pen's dark red: still red, lighter.
+    const red = inkOn("#8b1e1e", "dark");
+    const n = Number.parseInt(red.slice(1), 16);
+    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    expect(r).toBeGreaterThan(g + 60);
+    expect(r).toBeGreaterThan(b + 60);
+    expect(inkOn("#8b1e1e", "white")).toBe("#8b1e1e");
+  });
+});

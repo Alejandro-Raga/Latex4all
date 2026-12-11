@@ -70,6 +70,7 @@ import {
 } from "@/lib/notebook/render";
 import { pageKey, useNotebooks } from "@/lib/notebook/store";
 import { cn } from "@/lib/utils";
+import { activity } from "@/lib/debug/frame-watch";
 import { useNav } from "@/stores/nav-store";
 import { useIPadPanels } from "@/stores/reader-full-store";
 
@@ -583,6 +584,7 @@ export function NotebookView({
       if (Math.hypot(e.clientX - l.down.x, e.clientY - l.down.y) > 6)
         l.moved = true;
       if (l.kind === "text") return;
+      activity(l.kind === "erase" ? "erasing" : "writing", 250);
       // A shape just snapped: the Pencil turns and sizes it as it moves.
       if (l.shape) {
         if (l.snapped) {
@@ -940,6 +942,7 @@ export function NotebookView({
     };
     const onGestureChange = (e: Event) => {
       e.preventDefault();
+      activity("notebook pinch");
       if (!pinch || !content) return;
       const z = Math.min(
         MAX_ZOOM,

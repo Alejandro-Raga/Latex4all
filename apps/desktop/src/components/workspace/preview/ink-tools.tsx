@@ -54,6 +54,9 @@ export interface InkChoice {
   /** The pen in hand before the eraser (the Pencil's double-tap goes back
    *  to it). */
   lastPen: InkTool;
+  /** Each pen's own color (from the system's picker), kept when one of
+   *  its set colors is picked, to go back to. */
+  custom?: Partial<Record<InkTool, string>>;
 }
 
 export type EraserMode = "line" | "part";
@@ -456,36 +459,10 @@ export function InkPalette({
               />
             </button>
           ))}
-          {/* Any color: the system's own picker. */}
-          <label
-            title="Another color"
-            className="relative flex size-11 cursor-pointer items-center justify-center"
-          >
-            <span
-              className={cn(
-                "size-7 rounded-full ring-offset-2 ring-offset-popover",
-                !PENS[pen].colors.includes(choice.color[pen]) &&
-                  "ring-2 ring-ring",
-              )}
-              style={{
-                background: PENS[pen].colors.includes(choice.color[pen])
-                  ? "conic-gradient(#e03e3e, #ffd400, #2f9e44, #2ea8e5, #7c4dff, #e03e3e)"
-                  : choice.color[pen],
-              }}
-            />
-            <input
-              type="color"
-              aria-label="Another color"
-              value={choice.color[pen]}
-              onChange={(e) =>
-                onChange({
-                  ...choice,
-                  color: { ...choice.color, [pen]: e.target.value },
-                })
-              }
-              className="absolute inset-0 cursor-pointer opacity-0"
-            />
-          </label>
+          {/* The pen's own color: kept in its swatch when a set one is
+              picked (a tap brings it back); a tap while it's in use opens
+              the system's picker to change it. */}
+          <CustomColor pen={pen} choice={choice} onChange={onChange} />
           <span className="mx-1 h-7 w-px bg-border" />
           {([0, 1, 2] as const).map((i) => (
             <button
@@ -973,4 +950,59 @@ export function strokePoints(
     ]);
   }
   return out;
+}
+
+function CustomColor({
+  pen,
+  choice,
+  onChange,
+}: {
+  pen: InkTool;
+  choice: InkChoice;
+  onChange: (next: InkChoice) => void;
+}) {
+  const own =
+    choice.custom?.[pen] ??
+    (PENS[pen].colors.includes(choice.color[pen])
+      ? undefined
+      : choice.color[pen]);
+  const inUse = Boolean(own) && choice.color[pen] === own;
+  const set = (hex: string) =>
+    onChange({
+      ...choice,
+      color: { ...choice.color, [pen]: hex },
+      custom: { ...choice.custom, [pen]: hex },
+    });
+  return (
+    <label
+      title={own ? "Your color (tap again to change it)" : "Another color"}
+      className="relative flex size-11 cursor-pointer items-center justify-center"
+    >
+      <span
+        className={cn(
+          "size-7 rounded-full ring-offset-2 ring-offset-popover",
+          inUse && "ring-2 ring-ring",
+        )}
+        style={{
+          background:
+            own ??
+            "conic-gradient(#e03e3e, #ffd400, #2f9e44, #2ea8e5, #7c4dff, #e03e3e)",
+        }}
+      />
+      <input
+        type="color"
+        aria-label={own ? "Change your color" : "Another color"}
+        value={own ?? choice.color[pen]}
+        onChange={(e) => set(e.target.value)}
+        // Not in use yet: the tap picks it, the picker isn't opened.
+        onClick={(e) => {
+          if (own && !inUse) {
+            e.preventDefault();
+            set(own);
+          }
+        }}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      />
+    </label>
+  );
 }

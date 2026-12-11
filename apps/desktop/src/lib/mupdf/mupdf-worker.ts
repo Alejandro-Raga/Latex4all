@@ -50,6 +50,83 @@ methods.closeDocument = (docId: number): void => {
   if (doc) {
     documentMap.delete(docId);
   }
+  for (const key of [...pageCache.keys()])
+    if (key.startsWith(`${docId}:`)) pageCache.delete(key);
+};
+
+/**
+ * Pages loaded lately, kept (a page drawn again — scrolled past, zoomed,
+ * its part in view drawn sharper — isn't loaded again each time).
+ */
+const pageCache = new Map<string, ReturnType<PDFDocument["loadPage"]>>();
+function pageOf(docId: number, pageIndex: number) {
+  const key = `${docId}:${pageIndex}`;
+  let page = pageCache.get(key);
+  if (page) {
+    pageCache.delete(key);
+  } else {
+    page = documentMap.get(docId)!.loadPage(pageIndex);
+  }
+  pageCache.set(key, page);
+  while (pageCache.size > 12) {
+    const first = pageCache.keys().next().value as string;
+    pageCache.delete(first);
+  }
+  return page;
+}
+
+/**
+ * A page, or an area of it (`area`, in points from its top left), drawn at
+ * `dpi` straight into a picture ready to show: an opaque RGBA pixmap
+ * (cleared white, the page drawn on it), no pixel turned from RGB to RGBA
+ * one by one. An area is what's in view of a page zoomed in: drawn sharp
+ * at any zoom, and quickly, being only that much.
+ */
+methods.drawPageArea = (
+  docId: number,
+  pageIndex: number,
+  dpi: number,
+  area: [number, number, number, number] | null,
+  recolor?: { paper: number[]; ink: number[] },
+) => {
+  const page = pageOf(docId, pageIndex);
+  const scale = dpi / 72;
+  const matrix = mupdf.Matrix.scale(scale, scale);
+  const b = page.getBounds();
+  const [x0, y0, x1, y1] = area
+    ? [b[0] + area[0], b[1] + area[1], b[0] + area[2], b[1] + area[3]]
+    : b;
+  const box: [number, number, number, number] = [
+    Math.floor(x0 * scale),
+    Math.floor(y0 * scale),
+    Math.ceil(x1 * scale),
+    Math.ceil(y1 * scale),
+  ];
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, box, true);
+  pixmap.clear(255);
+  const device = new mupdf.DrawDevice(mupdf.Matrix.identity, pixmap);
+  page.run(device, matrix);
+  device.close();
+  const w = pixmap.getWidth();
+  const h = pixmap.getHeight();
+  // A copy (the pixmap's own pixels are in the module's memory).
+  const rgba = new Uint8ClampedArray(pixmap.getPixels());
+  pixmap.destroy();
+  if (recolor) {
+    const [pr, pg, pb] = recolor.paper;
+    const [ir, ig, ib] = recolor.ink;
+    for (let j = 0; j < rgba.length; j += 4) {
+      const r = rgba[j];
+      const g = rgba[j + 1];
+      const bl = rgba[j + 2];
+      const l = (r * 299 + g * 587 + bl * 114) / 255000;
+      const grey = l * 255;
+      rgba[j] = ir + (pr - ir) * l + (r - grey);
+      rgba[j + 1] = ig + (pg - ig) * l + (g - grey);
+      rgba[j + 2] = ib + (pb - ib) * l + (bl - grey);
+    }
+  }
+  return createImageBitmap(new ImageData(rgba, w, h));
 };
 
 methods.countPages = (docId: number): number => {

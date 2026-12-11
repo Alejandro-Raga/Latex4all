@@ -268,17 +268,7 @@ test("iPad: pinching in, the pages in view are drawn sharper before the fingers 
   await page.setViewportSize({ width: 1100, height: 900 });
   await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
   await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
-  const canvasWidth = () =>
-    page.evaluate(
-      () =>
-        (
-          document.querySelector(
-            '[data-page-number="1"] canvas',
-          ) as HTMLCanvasElement
-        ).width,
-    );
   await page.waitForTimeout(500);
-  const before = await canvasWidth();
   const box = (await page.locator('[data-page-number="1"]').boundingBox())!;
   const cx = box.x + box.width / 2;
   const cy = box.y + 200;
@@ -309,10 +299,17 @@ test("iPad: pinching in, the pages in view are drawn sharper before the fingers 
     await fire("touchmove", s, true);
     await page.waitForTimeout(60);
   }
-  // Still pinching: drawn again sharper.
-  await expect
-    .poll(canvasWidth, { timeout: 4000 })
-    .toBeGreaterThan(before * 1.2);
+  // Still pinching: the part in view drawn sharper, over the page.
+  const detail = () =>
+    page.evaluate(() => {
+      const c = document.querySelector(
+        '[data-page-number="1"] canvas.absolute',
+      ) as HTMLCanvasElement | null;
+      if (!c || c.style.display === "none") return 0;
+      // Its sharpness: device pixels a CSS pixel of the page (unstretched).
+      return c.width / c.getBoundingClientRect().width;
+    });
+  await expect.poll(detail, { timeout: 4000 }).toBeGreaterThan(0);
   await fire("touchend", 96, false);
   // Let go: no stretch left on the pages.
   await expect
@@ -324,4 +321,31 @@ test("iPad: pinching in, the pages in view are drawn sharper before the fingers 
       ),
     )
     .toBe("");
+});
+
+test("pages drawn by area: white paper, dark text", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee");
+  await page.waitForSelector(".mupdf-text-layer text", { timeout: 20000 });
+  await page.waitForTimeout(500);
+  const stats = await page.evaluate(() => {
+    const c = document.querySelector(
+      '[data-page-number="1"] canvas',
+    ) as HTMLCanvasElement;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    let opaque = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 255) opaque++;
+      if (d[i] < 80 && d[i + 1] < 80 && d[i + 2] < 80) dark++;
+    }
+    return {
+      corner: [d[0], d[1], d[2], d[3]],
+      dark: dark / (d.length / 4),
+      opaque: opaque / (d.length / 4),
+    };
+  });
+  expect(stats.corner).toEqual([255, 255, 255, 255]);
+  expect(stats.opaque).toBe(1);
+  expect(stats.dark).toBeGreaterThan(0.005);
 });

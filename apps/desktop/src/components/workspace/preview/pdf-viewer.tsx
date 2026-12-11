@@ -40,6 +40,7 @@ import {
 } from "@/lib/mupdf/pdf-doc-cache";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
 import { MupdfPage, usePinchSharpen } from "./mupdf-page";
+import { activity } from "@/lib/debug/frame-watch";
 import { createLogger } from "@/lib/debug/logger";
 import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
 import type { PageSize } from "@/lib/mupdf/types";
@@ -1831,16 +1832,18 @@ export function PdfViewer({
           start.scale * (pinch.distance / start.distance),
         );
         stretch = target / start.scale;
+        activity("paper pinch");
         const content = contentRef.current;
         if (content) content.style.transform = `scale(${stretch})`;
         // Zooming in: the pages in view drawn sharper as it goes (a few
         // times a pinch, not at every move).
         const t = performance.now();
         const { boost } = usePinchSharpen.getState();
+        // (Only the part in view is drawn: small, quick, so often.)
         if (
           stretch > 1.05 &&
-          t - sharpenedAt > 140 &&
-          (stretch / boost > 1.25 || stretch / boost < 0.8)
+          t - sharpenedAt > 90 &&
+          (stretch / boost > 1.12 || stretch / boost < 0.89)
         ) {
           sharpenedAt = t;
           usePinchSharpen.setState({ boost: stretch });

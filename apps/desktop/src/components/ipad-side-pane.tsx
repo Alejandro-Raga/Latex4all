@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import { PlaceMenu } from "@/components/ipad-place-menu";
+import { activity } from "@/lib/debug/frame-watch";
 import { PanelBoundary } from "@/components/panel-boundary";
 import { VaultPanel } from "@/components/workspace/vault-panel";
 import { VaultStandalone } from "@/components/workspace/vault-standalone";
@@ -106,6 +107,7 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
     let last = size;
     let frame = 0;
     const move = (ev: PointerEvent) => {
+      activity("pane resize");
       last = at(ev);
       if (!frame)
         frame = requestAnimationFrame(() => {

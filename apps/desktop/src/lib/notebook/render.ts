@@ -142,14 +142,22 @@ export const PAPER_LABELS: Record<PaperStyle, string> = {
   dotted: "Dotted",
 };
 
-/** Ink as it shows on the paper: on dark paper, dark ink shows light. */
+/**
+ * Ink as it shows on the paper. On dark paper, black and grey ink shows in
+ * the paper's light ink; a dark color (the fountain pen's red or blue)
+ * keeps its hue, made light enough to read (taking every dark ink for
+ * black turned them white).
+ */
 export function inkOn(color: string, tone: PaperTone): string {
   const p = paletteOf(tone);
   if (!p.dark) return color;
   if (!/^#?[0-9a-f]{6}$/i.test(color)) return color;
-  return luminance(color.startsWith("#") ? color : `#${color}`) < 0.25
-    ? p.light
-    : color;
+  const hex = color.startsWith("#") ? color : `#${color}`;
+  const [r, g, b] = hexRgb(hex);
+  const grey = Math.max(r, g, b) - Math.min(r, g, b) < 40;
+  const lum = luminance(hex);
+  if (grey) return lum < 0.35 ? p.light : color;
+  return lum < 0.25 ? mix(hex, "#ffffff", 0.3) : color;
 }
 
 export const HIGHLIGHT_ALPHA = 0.38;
