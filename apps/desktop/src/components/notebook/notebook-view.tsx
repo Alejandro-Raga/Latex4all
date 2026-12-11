@@ -94,6 +94,14 @@ type Extra = "lasso" | "text" | null;
  * first): one frame drawing them all was the hitch after a zoom.
  */
 const redraws: { order: number; run: () => void }[] = [];
+/** One page drawn at once a frame (zoomed out, several came on screen
+ *  together, all drawn in one frame). */
+let drawnNow = 0;
+function drawNowAllowed(): boolean {
+  if (drawnNow === 0) requestAnimationFrame(() => (drawnNow = 0));
+  drawnNow++;
+  return drawnNow <= 1;
+}
 let redrawFrame = 0;
 function redrawSoon(order: number, run: () => void): () => void {
   const job = { order, run };
@@ -1252,7 +1260,7 @@ function PageView({
     // them all.
     // On the screen: drawn now, in the frame the new size shows (no blurry
     // frame first); the rest a page a frame after.
-    if (resized && onScreen.current) {
+    if (resized && onScreen.current && drawNowAllowed()) {
       canvas.width = w;
       canvas.height = h;
       handle.bs = bs;
@@ -1260,7 +1268,7 @@ function PageView({
       return;
     }
     if (resized) {
-      return redrawSoon(1, () => {
+      return redrawSoon(onScreen.current ? 0 : 1, () => {
         canvas.width = w;
         canvas.height = h;
         handle.bs = bs;

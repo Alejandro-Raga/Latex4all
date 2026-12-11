@@ -102,21 +102,47 @@ static WKWebView *L4AFindWebView(UIView *view) {
 // switch is in WebKit's feature list, looked up by name: if a later iPadOS
 // has no such switch, nothing changes.
 static void L4AFullFrameRate(WKWebView *web) {
+  // What was found and done, passed to the page for its log (the
+  // switch's name has changed between WebKit versions).
+  NSMutableArray<NSString *> *said = [NSMutableArray array];
   SEL featuresSel = NSSelectorFromString(@"_features");
   SEL setSel = NSSelectorFromString(@"_setEnabled:forFeature:");
+  SEL isSel = NSSelectorFromString(@"_isEnabledForFeature:");
   WKPreferences *prefs = web.configuration.preferences;
   if (![WKPreferences respondsToSelector:featuresSel] ||
-      ![prefs respondsToSelector:setSel])
-    return;
-  NSArray *features = ((NSArray * (*)(id, SEL)) objc_msgSend)(
-      [WKPreferences class], featuresSel);
-  for (id feature in features) {
-    NSString *key = [feature valueForKey:@"key"];
-    if ([key isEqualToString:@"PreferPageRenderingUpdatesNear60FPSEnabled"]) {
-      ((void (*)(id, SEL, BOOL, id))objc_msgSend)(prefs, setSel, NO, feature);
-      NSLog(@"Latex4All: page updates at the screen's rate");
+      ![prefs respondsToSelector:setSel]) {
+    [said addObject:@"no feature list"];
+  } else {
+    NSArray *features = ((NSArray * (*)(id, SEL)) objc_msgSend)(
+        [WKPreferences class], featuresSel);
+    for (id feature in features) {
+      NSString *key = [feature valueForKey:@"key"];
+      NSString *lower = key.lowercaseString;
+      if (![lower containsString:@"fps"] && ![lower containsString:@"framerate"] &&
+          ![lower containsString:@"60"])
+        continue;
+      BOOL before = [prefs respondsToSelector:isSel]
+                        ? ((BOOL (*)(id, SEL, id))objc_msgSend)(prefs, isSel, feature)
+                        : NO;
+      if ([key containsString:@"60FPS"] || [key containsString:@"Near60"]) {
+        ((void (*)(id, SEL, BOOL, id))objc_msgSend)(prefs, setSel, NO, feature);
+      }
+      BOOL after = [prefs respondsToSelector:isSel]
+                       ? ((BOOL (*)(id, SEL, id))objc_msgSend)(prefs, isSel, feature)
+                       : NO;
+      [said addObject:[NSString stringWithFormat:@"%@ %d->%d", key, before, after]];
     }
+    if (said.count == 0) [said addObject:@"no frame-rate feature"];
   }
+  NSString *text = [said componentsJoinedByString:@"; "];
+  NSLog(@"Latex4All frame rate: %@", text);
+  NSString *quoted = [[text stringByReplacingOccurrencesOfString:@"\\" withString:@""]
+      stringByReplacingOccurrencesOfString:@"'" withString:@""];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC),
+                 dispatch_get_main_queue(), ^{
+                   NSString *js = [NSString stringWithFormat:@"window.__l4aFrameRate = '%@';", quoted];
+                   [web evaluateJavaScript:js completionHandler:nil];
+                 });
 }
 
 // The page's view may come a moment after its window: looked for again a

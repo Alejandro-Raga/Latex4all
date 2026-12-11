@@ -295,8 +295,10 @@ export const MupdfPage = memo(function MupdfPage({
       />
 
       {/* Text layer for selection: made once per text and size, not again
-          each time the page's marks change (it holds every line). */}
-      {textLayer}
+          each time the page's marks change (it holds every line). On the
+          iPad only while the page is in view: kept on every page read, a
+          zoom laid out thousands of lines on pages nowhere near. */}
+      {(!IS_IPAD || isVisible) && textLayer}
 
       {/* Link layer */}
       {links.length > 0 && (
@@ -398,11 +400,6 @@ export const MupdfPage = memo(function MupdfPage({
                       : `${fullHeight}%`,
                     backgroundColor: ann.color,
                   };
-                  if (ai === 0 && ri === 0) {
-                    log.info(
-                      `Mark geometry: page ${pageIndex}, rawRect [${rect.join(", ")}], color ${ann.color}, style left=${style.left} top=${style.top} width=${style.width} height=${style.height}`,
-                    );
-                  }
                   // An area (a figure, a table): framed in its color.
                   if (ann.type === "image") {
                     return (

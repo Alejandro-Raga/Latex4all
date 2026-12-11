@@ -933,3 +933,9 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
   width: 1.5rem;
   height: 1.5rem;
 }
+
+/* A paper being pinched: its text layers (for selecting) aren't painted. */
+[data-pinching] .mupdf-text-layer,
+[data-pinching] .mupdf-link-layer {
+  visibility: hidden;
+}

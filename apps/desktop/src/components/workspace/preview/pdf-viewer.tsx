@@ -862,6 +862,7 @@ export function PdfViewer({
       stretched.style.transform = "";
       stretched.style.willChange = "";
     }
+    if (stretched) delete stretched.dataset.pinching;
 
     const container = containerRef.current;
     if (!container) return;
@@ -1263,7 +1264,9 @@ export function PdfViewer({
       },
       {
         root: container,
-        rootMargin: "200% 0px",
+        // On the iPad a little ahead only: zoomed out, two screens either
+        // way was many pages drawn at once.
+        rootMargin: IS_IPAD ? "60% 0px" : "200% 0px",
       },
     );
 
@@ -1805,6 +1808,8 @@ export function PdfViewer({
       stretch = 1;
       const content = contentRef.current;
       if (IS_IPAD && content) {
+        // Text layers (for selecting) not painted while pinching.
+        content.dataset.pinching = "";
         const box = content.getBoundingClientRect();
         content.style.transformOrigin = `${pinch.x - box.left}px ${pinch.y - box.top}px`;
         content.style.willChange = "transform";
@@ -1850,10 +1855,17 @@ export function PdfViewer({
               if (!touchPinchRef.current && content.style.transform) {
                 content.style.transform = "";
                 content.style.willChange = "";
+                delete content.dataset.pinching;
               }
             }, 500);
-          } else if (content) content.style.willChange = "";
-        } else if (content) content.style.willChange = "";
+          } else if (content) {
+            content.style.willChange = "";
+            delete content.dataset.pinching;
+          }
+        } else if (content) {
+          content.style.willChange = "";
+          delete content.dataset.pinching;
+        }
         stretch = 1;
       }
     };
