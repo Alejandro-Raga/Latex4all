@@ -3,6 +3,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 
 // The Apple Pencil's gestures: iPadOS gives them to apps, not to web pages,
 // so they're passed on to the page here as window events, with what
@@ -101,46 +102,69 @@ static WKWebView *L4AFindWebView(UIView *view) {
 // a setting of Safari's), which leaves ink a frame behind the Pencil. Its
 // switch is in WebKit's feature list, looked up by name: if a later iPadOS
 // has no such switch, nothing changes.
-static void L4AFullFrameRate(WKWebView *web) {
-  // What was found and done, passed to the page for its log (the
-  // switch's name has changed between WebKit versions).
+// What turning it off found and did (see L4AFullFrameRate).
+static NSString *l4aFrameRateSaid = @"not tried";
+
+/** Turns WebKit's 60 fps preference off in `prefs`; says what it did. */
+static NSString *L4ADisable60(WKPreferences *prefs) {
   NSMutableArray<NSString *> *said = [NSMutableArray array];
   SEL featuresSel = NSSelectorFromString(@"_features");
   SEL setSel = NSSelectorFromString(@"_setEnabled:forFeature:");
   SEL isSel = NSSelectorFromString(@"_isEnabledForFeature:");
-  WKPreferences *prefs = web.configuration.preferences;
-  if (![WKPreferences respondsToSelector:featuresSel] ||
-      ![prefs respondsToSelector:setSel]) {
-    [said addObject:@"no feature list"];
-  } else {
-    NSArray *features = ((NSArray * (*)(id, SEL)) objc_msgSend)(
-        [WKPreferences class], featuresSel);
-    for (id feature in features) {
-      NSString *key = [feature valueForKey:@"key"];
-      NSString *lower = key.lowercaseString;
-      if (![lower containsString:@"fps"] && ![lower containsString:@"framerate"] &&
-          ![lower containsString:@"60"])
-        continue;
-      BOOL before = [prefs respondsToSelector:isSel]
-                        ? ((BOOL (*)(id, SEL, id))objc_msgSend)(prefs, isSel, feature)
-                        : NO;
-      if ([key containsString:@"60FPS"] || [key containsString:@"Near60"]) {
-        ((void (*)(id, SEL, BOOL, id))objc_msgSend)(prefs, setSel, NO, feature);
-      }
-      BOOL after = [prefs respondsToSelector:isSel]
-                       ? ((BOOL (*)(id, SEL, id))objc_msgSend)(prefs, isSel, feature)
-                       : NO;
-      [said addObject:[NSString stringWithFormat:@"%@ %d->%d", key, before, after]];
-    }
-    if (said.count == 0) [said addObject:@"no frame-rate feature"];
+  if (!prefs || ![WKPreferences respondsToSelector:featuresSel] ||
+      ![prefs respondsToSelector:setSel])
+    return @"no feature list";
+  NSArray *features = ((NSArray * (*)(id, SEL)) objc_msgSend)(
+      [WKPreferences class], featuresSel);
+  for (id feature in features) {
+    NSString *key = [feature valueForKey:@"key"];
+    if (![key containsString:@"Near60FPS"])
+      continue;
+    BOOL before = [prefs respondsToSelector:isSel]
+                      ? ((BOOL (*)(id, SEL, id))objc_msgSend)(prefs, isSel, feature)
+                      : NO;
+    ((void (*)(id, SEL, BOOL, id))objc_msgSend)(prefs, setSel, NO, feature);
+    BOOL after = [prefs respondsToSelector:isSel]
+                     ? ((BOOL (*)(id, SEL, id))objc_msgSend)(prefs, isSel, feature)
+                     : NO;
+    [said addObject:[NSString stringWithFormat:@"%@ %d->%d", key, before, after]];
   }
-  NSString *text = [said componentsJoinedByString:@"; "];
+  return said.count ? [said componentsJoinedByString:@"; "] : @"no 60fps feature";
+}
+
+// The preference has to be in the web view's configuration when it's made:
+// set on one already showing a page, it changed nothing (still 60). The web
+// view is made by Tauri (wry); its making is caught here (WebKit's own
+// -initWithFrame:configuration:), the preference set, and it goes on as
+// it would have.
+static IMP l4aOriginalWebViewInit;
+static id L4AWebViewInit(id me, SEL cmd, CGRect frame,
+                         WKWebViewConfiguration *configuration) {
+  if (configuration)
+    l4aFrameRateSaid = [@"at creation: "
+        stringByAppendingString:L4ADisable60(configuration.preferences)];
+  return ((id (*)(id, SEL, CGRect, WKWebViewConfiguration *))
+              l4aOriginalWebViewInit)(me, cmd, frame, configuration);
+}
+
+__attribute__((constructor)) static void L4ACatchWebViewInit(void) {
+  Method m = class_getInstanceMethod([WKWebView class],
+                                     @selector(initWithFrame:configuration:));
+  if (m)
+    l4aOriginalWebViewInit =
+        method_setImplementation(m, (IMP)L4AWebViewInit);
+}
+
+/** Tells the page (for its log) what was found and set. */
+static void L4AFullFrameRate(WKWebView *web) {
+  NSString *text = l4aFrameRateSaid;
   NSLog(@"Latex4All frame rate: %@", text);
-  NSString *quoted = [[text stringByReplacingOccurrencesOfString:@"\\" withString:@""]
-      stringByReplacingOccurrencesOfString:@"'" withString:@""];
+  NSString *quoted = [text stringByReplacingOccurrencesOfString:@"'"
+                                                     withString:@""];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC),
                  dispatch_get_main_queue(), ^{
-                   NSString *js = [NSString stringWithFormat:@"window.__l4aFrameRate = '%@';", quoted];
+                   NSString *js = [NSString
+                       stringWithFormat:@"window.__l4aFrameRate = '%@';", quoted];
                    [web evaluateJavaScript:js completionHandler:nil];
                  });
 }
