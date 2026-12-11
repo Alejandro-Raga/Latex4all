@@ -105,8 +105,12 @@ export function AppRail() {
   const readerFull = useReaderFull((s) => s.on);
   const editorFull = useEditorFull((s) => s.on);
   const writing = !!projectRoot && !away;
-  // Reading across the whole window: the rail makes way too.
-  if (readerFull || (writing && editorFull)) return null;
+  // Reading across the whole window: the rail makes way too. (The iPad
+  // keeps the Library, and its paper full screen, while you're elsewhere:
+  // there it only counts in the Library.)
+  const paperFull =
+    readerFull && (!IS_IPAD || (!writing && section === "library"));
+  if (paperFull || (writing && editorFull)) return null;
   const go = (to: HomeSection) => useNav.getState().setSection(to);
   const at = (to: HomeSection) => !writing && section === to;
   const mac =
