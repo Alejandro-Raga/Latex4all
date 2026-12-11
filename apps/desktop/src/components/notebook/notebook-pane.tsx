@@ -38,11 +38,17 @@ import {
   type PaperTone,
   paperNotebookId,
 } from "@/lib/notebook/model";
-import { PAPER_LABELS, paperBackground, TONES } from "@/lib/notebook/render";
+import {
+  PAPER_LABELS,
+  paletteOf,
+  paperBackground,
+  TONE_LABELS,
+  useThemePaper,
+} from "@/lib/notebook/render";
 import { useNotebooks } from "@/lib/notebook/store";
 import { cn } from "@/lib/utils";
 import { useIPadPanels } from "@/stores/reader-full-store";
-import { NotebookView } from "./notebook-view";
+import { NotebookView, SCRATCH_KEY } from "./notebook-view";
 
 const chosenKey = (itemKey: string | undefined) =>
   itemKey ? `notebook-beside-${itemKey}` : "notebook-beside";
@@ -338,6 +344,11 @@ function DeleteItem({
 }
 
 function PaperPicker({ meta }: { meta: NotebookMeta }) {
+  // The app theme's paper shown as it is now.
+  useThemePaper((st) => st.version);
+  const [scratch, setScratch] = useState(
+    () => localStorage.getItem(SCRATCH_KEY) !== "off",
+  );
   const set = (paper: PaperStyle, tone: PaperTone) =>
     useNotebooks.getState().setPaper(meta.id, paper, tone);
   return (
@@ -367,7 +378,7 @@ function PaperPicker({ meta }: { meta: NotebookMeta }) {
                   meta.paper === style && "ring-2 ring-primary",
                 )}
                 style={{
-                  backgroundColor: TONES[meta.tone].paper,
+                  backgroundColor: paletteOf(meta.tone).paper,
                   backgroundImage: paperBackground(style, meta.tone),
                   backgroundSize: "100% 100%",
                 }}
@@ -376,26 +387,41 @@ function PaperPicker({ meta }: { meta: NotebookMeta }) {
             </button>
           ))}
         </div>
-        <div className="mt-3 flex gap-2">
-          {(Object.keys(TONES) as PaperTone[]).map((tone) => (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {(Object.keys(TONE_LABELS) as PaperTone[]).map((tone) => (
             <button
               key={tone}
               type="button"
               aria-pressed={meta.tone === tone}
               onClick={() => set(meta.paper, tone)}
               className={cn(
-                "flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md border text-sm",
+                "flex h-9 items-center justify-center gap-1.5 rounded-md border text-sm",
                 meta.tone === tone && "border-primary",
               )}
             >
               <span
                 className="size-4 rounded-full ring-1 ring-black/15"
-                style={{ background: TONES[tone].paper }}
+                style={{ background: paletteOf(tone).paper }}
               />
-              {TONES[tone].label}
+              {TONE_LABELS[tone]}
             </button>
           ))}
         </div>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={scratch}
+            onChange={(e) => {
+              setScratch(e.target.checked);
+              localStorage.setItem(
+                SCRATCH_KEY,
+                e.target.checked ? "on" : "off",
+              );
+            }}
+            className="size-4"
+          />
+          Scribble over writing to erase it
+        </label>
       </PopoverContent>
     </Popover>
   );

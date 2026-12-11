@@ -257,3 +257,60 @@ test("notebook: a tap of the pen leaves a dot", async ({ page }) => {
   });
   expect(inked).toBeGreaterThan(12);
 });
+
+test("notebook: a scribble over a word scratches it out; on empty paper it stays", async ({
+  page,
+}) => {
+  const box = await firstPage(page);
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  // A "word": three little strokes.
+  for (let k = 0; k < 3; k++) {
+    const x = box.x + 100 + k * 22;
+    await draw(page, [
+      { x, y: box.y + 200 },
+      { x: x + 6, y: box.y + 188 },
+      { x: x + 12, y: box.y + 200 },
+      { x: x + 18, y: box.y + 188 },
+    ]);
+  }
+  await expect.poll(async () => (await strokes(page)).length).toBe(3);
+  const zigzag = (x0: number, y0: number) => {
+    const pts: Pt[] = [];
+    for (let k = 0; k < 8; k++)
+      pts.push({ x: x0 + (k % 2 ? 80 : 0), y: y0 + k * 2 });
+    return pts;
+  };
+  await draw(page, zigzag(box.x + 92, box.y + 186));
+  await expect.poll(async () => (await strokes(page)).length).toBe(0);
+  // The same scribble on empty paper: ink.
+  await draw(page, zigzag(box.x + 100, box.y + 400));
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+});
+
+test("notebook: the app theme's paper takes the theme's background", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1032, height: 1100 });
+  await page.goto("/e2e/harness.html?scenario=notebook&ipad&tone=theme");
+  await page.waitForSelector('[data-nb-page="p1"]');
+  const colors = await page.evaluate(() => {
+    const el = document.querySelector('[data-nb-page="p1"]') as HTMLElement;
+    const c = document.createElement("canvas").getContext("2d")!;
+    c.fillStyle = getComputedStyle(document.documentElement)
+      .getPropertyValue("--background")
+      .trim();
+    c.fillRect(0, 0, 1, 1);
+    const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+    return [getComputedStyle(el).backgroundColor, `rgb(${r}, ${g}, ${b})`];
+  });
+  // Both the same color (the page's resolved through a canvas).
+  const rgb = (c: string) =>
+    c
+      .match(/[\d.]+/g)
+      ?.slice(0, 3)
+      .map(Number) ?? [];
+  const [a, b] = colors.map(rgb);
+  expect(a.length).toBe(3);
+  for (let i = 0; i < 3; i++)
+    expect(Math.abs(a[i] - (b[i] ?? -99))).toBeLessThan(3);
+});

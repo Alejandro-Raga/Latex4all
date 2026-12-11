@@ -13,7 +13,12 @@ import { useEffect, useMemo, useState } from "react";
 import { openToRead } from "@/components/planner/open-paper";
 import { exportNow, startNotebookExport } from "@/lib/notebook/export";
 import type { NotebookMeta } from "@/lib/notebook/model";
-import { hasInk, pageSvg } from "@/lib/notebook/render";
+import {
+  hasInk,
+  pageSvg,
+  paletteOf,
+  useThemePaper,
+} from "@/lib/notebook/render";
 import { pageKey, useNotebooks } from "@/lib/notebook/store";
 import { cn } from "@/lib/utils";
 import { useIPadPanels } from "@/stores/reader-full-store";
@@ -186,6 +191,9 @@ function Section({
 /** A notebook on the shelf: its first page, its name, when it changed. */
 function Card({ meta, onOpen }: { meta: NotebookMeta; onOpen: () => void }) {
   const first = meta.pages[0];
+  const themeVersion = useThemePaper((st) =>
+    meta.tone === "theme" ? st.version : 0,
+  );
   const page = useNotebooks((s) =>
     first ? s.pages[pageKey(meta.id, first)] : undefined,
   );
@@ -195,9 +203,9 @@ function Card({ meta, onOpen }: { meta: NotebookMeta; onOpen: () => void }) {
   const picture = useMemo(
     () =>
       page && hasInk(page)
-        ? `data:image/svg+xml,${encodeURIComponent(pageSvg(page, meta.paper, meta.tone))}`
+        ? `data:image/svg+xml,${encodeURIComponent(pageSvg(page, meta.paper, meta.tone, true))}`
         : null,
-    [page, meta.paper, meta.tone],
+    [page, meta.paper, meta.tone, themeVersion],
   );
   const pages = meta.pages.length;
   return (
@@ -211,12 +219,7 @@ function Card({ meta, onOpen }: { meta: NotebookMeta; onOpen: () => void }) {
           "relative block aspect-[595/842] w-full overflow-hidden rounded-md shadow-md ring-1 ring-black/10 transition-transform group-active:scale-[0.98]",
         )}
         style={{
-          background:
-            meta.tone === "dark"
-              ? "#1e1f22"
-              : meta.tone === "cream"
-                ? "#fbf6e8"
-                : "#fff",
+          background: paletteOf(meta.tone).paper,
         }}
       >
         {picture ? (

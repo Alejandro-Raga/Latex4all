@@ -10,7 +10,7 @@ export const PAGE_W = 595;
 export const PAGE_H = 842;
 
 export type PaperStyle = "blank" | "lined" | "grid" | "dotted";
-export type PaperTone = "white" | "cream" | "dark";
+export type PaperTone = "theme" | "white" | "cream" | "dark";
 
 export interface Stroke {
   id: string;
@@ -409,4 +409,193 @@ export function cutStroke(
   }
   end(n);
   return touched ? pieces : null;
+}
+
+// ——— Scratching out ———
+
+/** Points' convex hull (Andrew's monotone chain), [x, y] pairs. */
+export function hull(pts: [number, number][]): [number, number][] {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o: number[], a: number[], b: number[]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (const q of p) {
+    while (
+      lower.length >= 2 &&
+      cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0
+    )
+      lower.pop();
+    lower.push(q);
+  }
+  const upper: [number, number][] = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (
+      upper.length >= 2 &&
+      cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0
+    )
+      upper.pop();
+    upper.push(q);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+const polyArea = (h: [number, number][]) => {
+  let a = 0;
+  for (let i = 0; i < h.length; i++) {
+    const [x1, y1] = h[i];
+    const [x2, y2] = h[(i + 1) % h.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2;
+};
+
+/**
+ * Whether a line is a scribble: back and forth along one direction, at
+ * least three times, each swing a good part of its length (a wavy line,
+ * a loop, a letter, a circle round something aren't).
+ */
+export function isScribble(path: number[]): boolean {
+  const n = path.length / 2;
+  if (n < 8) return false;
+  // Its main direction (principal axis).
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < n; i++) {
+    mx += path[2 * i];
+    my += path[2 * i + 1];
+  }
+  mx /= n;
+  my /= n;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = path[2 * i] - mx;
+    const dy = path[2 * i + 1] - my;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  // Turns back along a direction, each after a swing of at least 40% of
+  // the line's extent that way; and that extent.
+  const turns = (ux: number, uy: number) => {
+    const along: number[] = [];
+    for (let i = 0; i < n; i++)
+      along.push((path[2 * i] - mx) * ux + (path[2 * i + 1] - my) * uy);
+    const extent = Math.max(...along) - Math.min(...along);
+    const swing = Math.max(4, extent * 0.4);
+    let reversals = 0;
+    let dir = 0;
+    let pivot = along[0];
+    for (const a of along) {
+      if (dir === 0) {
+        if (Math.abs(a - pivot) > swing) {
+          dir = a > pivot ? 1 : -1;
+          pivot = a;
+        }
+      } else if ((dir > 0 && a > pivot) || (dir < 0 && a < pivot)) {
+        pivot = a;
+      } else if (Math.abs(a - pivot) > swing) {
+        reversals++;
+        dir = -dir;
+        pivot = a;
+      }
+    }
+    return { reversals, extent };
+  };
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const major = turns(ux, uy);
+  if (major.extent < 6) return false;
+  // Back and forth along its length (over a word, side to side).
+  if (major.reversals >= 3) return true;
+  // Or across it, a tall zigzag drawn along the word (/\/\/\): more
+  // turns, and ink doubling back densely (writing "www" doesn't).
+  const minor = turns(-uy, ux);
+  let length = 0;
+  for (let i = 1; i < n; i++)
+    length += Math.hypot(
+      path[2 * i] - path[2 * i - 2],
+      path[2 * i + 1] - path[2 * i - 1],
+    );
+  return (
+    minor.extent >= 6 &&
+    minor.reversals >= 5 &&
+    length >= 1.8 * (major.extent + minor.extent)
+  );
+}
+
+/**
+ * What a scribble drawn over the page scratches out, as GoodNotes does: the
+ * strokes and text mostly under it (60% of a stroke's points within the
+ * area it covers). Nothing when it's no scribble, when there's nothing
+ * under it (a scribble on empty paper is shading, kept), or when it covers
+ * far more paper than what's under it (shading over writing, kept).
+ */
+export function scratchedOut(
+  page: Page,
+  path: number[],
+  width: number,
+): { strokes: string[]; texts: string[] } {
+  const none = { strokes: [], texts: [] };
+  if (!isScribble(path)) return none;
+  const pts: [number, number][] = [];
+  for (let i = 0; i + 1 < path.length; i += 2) pts.push([path[i], path[i + 1]]);
+  // The area it covers, a little wider (its line's width).
+  const h = hull(pts);
+  if (h.length < 3) return none;
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of h) {
+    cx += x;
+    cy += y;
+  }
+  cx /= h.length;
+  cy /= h.length;
+  const grow = width * 1.5 + 2;
+  const area: number[] = [];
+  for (const [x, y] of h) {
+    const d = Math.hypot(x - cx, y - cy) || 1;
+    area.push(x + ((x - cx) / d) * grow, y + ((y - cy) / d) * grow);
+  }
+  const strokes: string[] = [];
+  let l = Infinity;
+  let t = Infinity;
+  let r = -Infinity;
+  let b = -Infinity;
+  for (const s of page.strokes) {
+    let n = 0;
+    let inn = 0;
+    for (let i = 0; i + 1 < s.path.length; i += 2) {
+      n++;
+      if (inside(area, s.path[i], s.path[i + 1])) inn++;
+    }
+    if (n && inn / n >= 0.6) {
+      strokes.push(s.id);
+      const [a, c, d, e] = strokeBox(s);
+      l = Math.min(l, a);
+      t = Math.min(t, c);
+      r = Math.max(r, d);
+      b = Math.max(b, e);
+    }
+  }
+  const texts = page.texts
+    .filter(
+      (x) => x.text.trim() && inside(area, x.x + x.w / 2, x.y + x.size * 0.7),
+    )
+    .map((x) => x.id);
+  for (const x of page.texts.filter((x) => texts.includes(x.id))) {
+    l = Math.min(l, x.x);
+    t = Math.min(t, x.y);
+    r = Math.max(r, x.x + x.w);
+    b = Math.max(b, x.y + x.size * 1.3);
+  }
+  if (!strokes.length && !texts.length) return none;
+  // Shading over writing: it covers far more than what it would take.
+  const covered = Math.max(1, (r - l) * (b - t));
+  if (polyArea(h) > covered * 3) return none;
+  return { strokes, texts };
 }

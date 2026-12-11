@@ -562,6 +562,8 @@ export function PaperReader({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const pageWidthRef = useRef<number | null>(null);
   const [scale, setScale] = useState(() => zoomByPaper.get(paper.id) || 1);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
 
   const changeScale = useCallback(
     (next: number) => {
@@ -610,9 +612,43 @@ export function PaperReader({
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
+    // iPad: a page fitted to the reader's width stays fitted as the pane
+    // beside it opens, closes or is resized: fitted again once its size
+    // settles (not at every step of a drag). A zoom of your own is kept.
+    let base = el.clientWidth;
+    let settling = 0;
+    const settle = () => {
+      settling = 0;
+      const w = el.clientWidth;
+      const pw = pageWidthRef.current;
+      base = w;
+      if (!pw) return;
+      const page = pageRef.current;
+      changeScale((w - 40) / pw);
+      if (page)
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => scrollToPageRef.current?.(page)),
+        );
+    };
     const seen = new ResizeObserver(() => {
       const asked = refit.current;
       const width = el.clientWidth;
+      if (IS_IPAD && !asked && pageWidthRef.current) {
+        if (settling) {
+          window.clearTimeout(settling);
+          settling = window.setTimeout(settle, 180);
+          return;
+        }
+        const fit = (base - 40) / pageWidthRef.current;
+        if (
+          Math.abs(width - base) >= 8 &&
+          Math.abs(scaleRef.current - fit) / fit < 0.03
+        ) {
+          settling = window.setTimeout(settle, 180);
+          return;
+        }
+        base = width;
+      }
       if (!asked || !pageWidthRef.current || Math.abs(width - asked.width) < 8)
         return;
       refit.current = null;
@@ -625,7 +661,10 @@ export function PaperReader({
       }
     });
     seen.observe(el);
-    return () => seen.disconnect();
+    return () => {
+      window.clearTimeout(settling);
+      seen.disconnect();
+    };
   }, [changeScale]);
 
   // Opened: among the recently opened. It's only "reading" on its lists

@@ -5,6 +5,7 @@
  * The line drawn while the Pencil is down and the line kept are shaped by
  * the same function in the same units, so nothing shifts when it's lifted.
  */
+import { create } from "zustand";
 import { penOutline } from "@/components/workspace/preview/ink-tools";
 import {
   PAGE_H,
@@ -17,24 +18,113 @@ import {
 
 export type Point = [number, number, number];
 
-export const TONES: Record<
-  PaperTone,
-  { paper: string; line: string; margin: string; label: string }
-> = {
+interface Palette {
+  paper: string;
+  line: string;
+  margin: string;
+  /** Dark paper: dark ink is shown light on it. */
+  dark: boolean;
+  /** The ink dark ink becomes on dark paper. */
+  light: string;
+}
+
+const FIXED: Record<Exclude<PaperTone, "theme">, Palette> = {
   white: {
     paper: "#ffffff",
     line: "#cfd8e3",
     margin: "#f0b8b8",
-    label: "White",
+    dark: false,
+    light: "#ececec",
   },
   cream: {
     paper: "#fbf6e8",
     line: "#ddd2b8",
     margin: "#e9b9a6",
-    label: "Cream",
+    dark: false,
+    light: "#ececec",
   },
-  dark: { paper: "#1e1f22", line: "#3a3c42", margin: "#5a3a3a", label: "Dark" },
+  dark: {
+    paper: "#1e1f22",
+    line: "#3a3c42",
+    margin: "#5a3a3a",
+    dark: true,
+    light: "#ececec",
+  },
 };
+
+export const TONE_LABELS: Record<PaperTone, string> = {
+  theme: "App theme",
+  white: "White",
+  cream: "Cream",
+  dark: "Dark",
+};
+
+const hexRgb = (hex: string) => {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const rgbHex = (c: number[]) =>
+  `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+const mix = (a: string, b: string, t: number) => {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  return rgbHex(x.map((v, i) => v + (y[i] - v) * t));
+};
+const luminance = (hex: string) => {
+  const [r, g, b] = hexRgb(hex);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+};
+
+/**
+ * The app theme's paper: its background, lines from its text color, the
+ * margin from its accent; read from the page's CSS (any color a theme is
+ * written in, through a canvas), and again whenever the theme changes.
+ */
+let themePalette: Palette = FIXED.white;
+export const useThemePaper = create<{ version: number }>(() => ({
+  version: 0,
+}));
+function readThemePalette(): Palette {
+  const style = getComputedStyle(document.documentElement);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const hex = (name: string, fallback: string) => {
+    if (!ctx) return fallback;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = fallback;
+    ctx.fillStyle = style.getPropertyValue(name).trim() || fallback;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return rgbHex([r, g, b]);
+  };
+  const paper = hex("--background", "#ffffff");
+  const ink = hex("--foreground", "#111111");
+  const accent = hex("--primary", "#e05252");
+  return {
+    paper,
+    line: mix(paper, ink, 0.13),
+    margin: mix(paper, accent, 0.35),
+    dark: luminance(paper) < 0.45,
+    light: ink,
+  };
+}
+if (typeof document !== "undefined") {
+  const refresh = () => {
+    themePalette = readThemePalette();
+    useThemePaper.setState((s) => ({ version: s.version + 1 }));
+  };
+  refresh();
+  new MutationObserver(refresh).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "style", "data-background", "data-theme"],
+  });
+}
+
+/** A tone's colors (the app theme's as they are now). */
+export function paletteOf(tone: PaperTone): Palette {
+  return tone === "theme" ? themePalette : (FIXED[tone] ?? FIXED.white);
+}
 
 export const PAPER_LABELS: Record<PaperStyle, string> = {
   blank: "Blank",
@@ -43,18 +133,14 @@ export const PAPER_LABELS: Record<PaperStyle, string> = {
   dotted: "Dotted",
 };
 
-/** Ink as it shows on the paper: on dark paper, black ink shows white. */
+/** Ink as it shows on the paper: on dark paper, dark ink shows light. */
 export function inkOn(color: string, tone: PaperTone): string {
-  if (tone !== "dark") return color;
-  const m = /^#?([0-9a-f]{6})$/i.exec(color);
-  if (!m) return color;
-  const n = Number.parseInt(m[1], 16);
-  const lum =
-    (0.2126 * ((n >> 16) & 255) +
-      0.7152 * ((n >> 8) & 255) +
-      0.0722 * (n & 255)) /
-    255;
-  return lum < 0.25 ? "#ececec" : color;
+  const p = paletteOf(tone);
+  if (!p.dark) return color;
+  if (!/^#?[0-9a-f]{6}$/i.test(color)) return color;
+  return luminance(color.startsWith("#") ? color : `#${color}`) < 0.25
+    ? p.light
+    : color;
 }
 
 export const HIGHLIGHT_ALPHA = 0.38;
@@ -160,7 +246,7 @@ export function drawPage(
 
 /** The paper's lines, as SVG drawn over the page's 595 × 842. */
 export function paperLines(style: PaperStyle, tone: PaperTone): string {
-  const { line, margin } = TONES[tone];
+  const { line, margin } = paletteOf(tone);
   const parts: string[] = [];
   if (style === "lined") {
     for (let y = 96; y < PAGE_H - 30; y += 24) {
@@ -195,8 +281,12 @@ const esc = (s: string) =>
 export function pageSvg(
   page: Page,
   style: PaperStyle,
-  tone: PaperTone,
+  asTone: PaperTone,
+  /** In the app (the shelf): in the app theme's colors, as it's shown. */
+  asShown = false,
 ): string {
+  // The vault's copy on white paper (read elsewhere, in other themes).
+  const tone = asTone === "theme" && !asShown ? "white" : asTone;
   const ink: string[] = [];
   for (const pass of [true, false]) {
     for (const s of page.strokes) {
@@ -214,7 +304,7 @@ export function pageSvg(
       (t) =>
         `<foreignObject x="${t.x}" y="${t.y}" width="${t.w}" height="${PAGE_H - t.y}"><div xmlns="http://www.w3.org/1999/xhtml" style="font: ${t.size}px/1.3 -apple-system, Helvetica, sans-serif; color: ${inkOn(t.color, tone)}; white-space: pre-wrap; overflow-wrap: break-word">${esc(t.text)}</div></foreignObject>`,
     );
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PAGE_W} ${PAGE_H}" width="${PAGE_W}" height="${PAGE_H}"><rect width="100%" height="100%" fill="${TONES[tone].paper}"/>${paperLines(style, tone)}${ink.join("")}${texts.join("")}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PAGE_W} ${PAGE_H}" width="${PAGE_W}" height="${PAGE_H}"><rect width="100%" height="100%" fill="${paletteOf(tone).paper}"/>${paperLines(style, tone)}${ink.join("")}${texts.join("")}</svg>\n`;
 }
 
 /** Whether a page has anything on it. */

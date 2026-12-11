@@ -137,7 +137,7 @@ export const useNotebooks = create<NotebookState>((set, get) => {
       title,
       ...(itemKey ? { itemKey } : {}),
       paper: "lined",
-      tone: "white",
+      tone: "theme",
       pages: [first],
       created: now,
       updated: now,

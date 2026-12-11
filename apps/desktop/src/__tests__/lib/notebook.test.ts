@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  isScribble,
   lassoed,
   moved,
   type Page,
   pageText,
   parsePage,
   recognizeShape,
+  scratchedOut,
 } from "@/lib/notebook/model";
 
 /** A hand's wobble: deterministic, a unit or so either way. */
@@ -268,5 +270,98 @@ describe("dots", () => {
     const o = penOutline(dash, "pen", 1.4);
     const ys = o.filter((p) => p[0] > 3 && p[0] < 6).map((p) => p[1]);
     expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(1.5);
+  });
+});
+
+describe("scratching out", () => {
+  /** A word: a few letter-like strokes along a line, x0 to x0 + 60. */
+  const word = (x0: number, y0: number): Page => ({
+    strokes: Array.from({ length: 4 }, (_, k) => {
+      const path: number[] = [];
+      for (let i = 0; i <= 10; i++)
+        path.push(x0 + k * 15 + i, y0 + Math.sin(i / 2) * 6);
+      return {
+        id: `w${k}`,
+        tool: "pen" as const,
+        color: "#000",
+        width: 1.4,
+        path,
+        pressure: path.filter((_, i) => i % 2 === 0).map(() => 0.5),
+      };
+    }),
+    texts: [],
+  });
+  /** Back and forth across x0..x0+w, `times` times, drifting down a bit. */
+  const zigzag = (
+    x0: number,
+    y0: number,
+    w: number,
+    times: number,
+    rise = 3,
+  ) => {
+    const p: number[] = [];
+    for (let k = 0; k < times; k++) {
+      for (let i = 0; i <= 10; i++) {
+        const f = k % 2 ? 1 - i / 10 : i / 10;
+        p.push(x0 + f * w, y0 + k * rise + i * 0.2);
+      }
+    }
+    return p;
+  };
+
+  it("a scribble over a word takes the word out", () => {
+    const got = scratchedOut(word(100, 100), zigzag(95, 92, 70, 7), 1.4);
+    expect(got.strokes.sort()).toEqual(["w0", "w1", "w2", "w3"]);
+  });
+
+  it("a scribble on empty paper is shading: kept", () => {
+    expect(
+      scratchedOut(word(100, 100), zigzag(300, 300, 70, 7), 1.4).strokes,
+    ).toEqual([]);
+  });
+
+  it("shading far bigger than the word under it is kept", () => {
+    expect(
+      scratchedOut(word(100, 100), zigzag(40, 40, 300, 16, 10), 1.4).strokes,
+    ).toEqual([]);
+  });
+
+  it("a line underlining or a wave through the word isn't a scribble", () => {
+    const wave: number[] = [];
+    for (let i = 0; i <= 70; i++) wave.push(95 + i, 100 + Math.sin(i / 6) * 4);
+    expect(scratchedOut(word(100, 100), wave, 1.4).strokes).toEqual([]);
+    expect(isScribble(zigzag(95, 92, 70, 2))).toBe(false);
+  });
+
+  it("a circle drawn round the word isn't one either", () => {
+    const ring: number[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const a = (i / 60) * Math.PI * 2;
+      ring.push(130 + Math.cos(a) * 45, 100 + Math.sin(a) * 15);
+    }
+    expect(scratchedOut(word(100, 100), ring, 1.4).strokes).toEqual([]);
+  });
+});
+
+describe("scratching out with a tall zigzag", () => {
+  const saw = (x0: number, y0: number, w: number, h: number, teeth: number) => {
+    const p: number[] = [];
+    for (let k = 0; k <= teeth * 2; k++) {
+      p.push(x0 + (k / (teeth * 2)) * w, y0 + (k % 2 ? h : 0));
+      // Points along each side, as the Pencil sends them.
+      if (k < teeth * 2)
+        for (let i = 1; i < 6; i++)
+          p.push(
+            x0 + ((k + i / 6) / (teeth * 2)) * w,
+            y0 + (k % 2 ? h - (h * i) / 6 : (h * i) / 6),
+          );
+    }
+    return p;
+  };
+  it("a dense /\\/\\/\\ across a word is a scribble", () => {
+    expect(isScribble(saw(95, 85, 70, 30, 8))).toBe(true);
+  });
+  it("writing www (a few low teeth) isn't", () => {
+    expect(isScribble(saw(95, 85, 70, 10, 3))).toBe(false);
   });
 });

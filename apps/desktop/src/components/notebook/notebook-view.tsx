@@ -51,6 +51,7 @@ import {
   strokeBox,
   type TextBox,
   lassoed,
+  scratchedOut,
 } from "@/lib/notebook/model";
 import {
   drawPage,
@@ -61,7 +62,8 @@ import {
   outlinePath,
   paperBackground,
   type Point,
-  TONES,
+  paletteOf,
+  useThemePaper,
 } from "@/lib/notebook/render";
 import { pageKey, useNotebooks } from "@/lib/notebook/store";
 import { cn } from "@/lib/utils";
@@ -91,6 +93,8 @@ interface PageHandle {
   bs: number;
   drawn: Page | null;
   hidden: Set<string> | undefined;
+  /** The paper's colors it was drawn for. */
+  look?: string;
 }
 
 interface Selection {
@@ -99,6 +103,10 @@ interface Selection {
 }
 
 const dpr = () => window.devicePixelRatio || 1;
+
+/** Scratching out by scribbling over writing (on unless turned off). */
+export const SCRATCH_KEY = "notebook-scratch-out";
+const scratchOn = () => localStorage.getItem(SCRATCH_KEY) !== "off";
 /** Points' x and y, flat (their pressure left out). */
 function flatXY(pts: Point[]): number[] {
   const out: number[] = [];
@@ -530,6 +538,35 @@ export function NotebookView({
         }
         return;
       }
+      // A scribble over writing (pen or fountain pen): what's under it is
+      // scratched out, the scribble with it, at once (one undo brings it
+      // back). On empty paper, or as shading, it's ink as any line is.
+      if (!l.shape && l.tool !== "highlighter" && scratchOn()) {
+        const page = getPage(l.page);
+        const out = scratchedOut(page, flatXY(l.pts), l.width);
+        if (out.strokes.length || out.texts.length) {
+          const gone = new Set([...out.strokes, ...out.texts]);
+          const next = {
+            strokes: page.strokes.filter((x) => !gone.has(x.id)),
+            texts: page.texts.filter((x) => !gone.has(x.id)),
+          };
+          edit(id, l.page, next);
+          const h = handles.current.get(l.page);
+          const c = h?.canvas?.getContext("2d");
+          if (h && c) {
+            drawPage(
+              c,
+              next,
+              h.bs,
+              now.current.meta?.tone ?? "white",
+              h.hidden,
+            );
+            h.drawn = next;
+          }
+          clearLive();
+          return;
+        }
+      }
       // The line kept, drawn onto its page in the same frame the live one
       // goes.
       const pts = l.shape ? shapePoints(l) : l.pts;
@@ -897,17 +934,35 @@ function PageView({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Near the screen: it has a canvas. On it: drawn first (after a resize
+  // or a zoom, the pages beside it a moment later).
   const [near, setNear] = useState(false);
+  const onScreen = useRef(false);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const seen = new IntersectionObserver(
       ([entry]) => setNear(entry.isIntersecting),
-      { root: scroller.current, rootMargin: "120% 0px" },
+      { root: scroller.current, rootMargin: "80% 0px" },
+    );
+    const shown = new IntersectionObserver(
+      ([entry]) => {
+        onScreen.current = entry.isIntersecting;
+      },
+      { root: scroller.current },
     );
     seen.observe(el);
-    return () => seen.disconnect();
+    shown.observe(el);
+    return () => {
+      seen.disconnect();
+      shown.disconnect();
+    };
   }, [scroller]);
+  // The app theme's paper: drawn again when the theme changes.
+  const themeVersion = useThemePaper((st) =>
+    meta.tone === "theme" ? st.version : 0,
+  );
+  const look = `${meta.tone}:${themeVersion}`;
 
   const bs = Math.min(
     dpr() * s,
@@ -933,6 +988,7 @@ function PageView({
       bs,
       drawn: resized ? null : (prev?.drawn ?? null),
       hidden,
+      look,
     };
     handles.set(page, handle);
     const p = content ?? emptyPage();
@@ -941,17 +997,27 @@ function PageView({
       handle.drawn === p &&
       prev?.hidden === hidden &&
       prev?.bs === bs &&
-      prev.canvas === canvas
+      prev.canvas === canvas &&
+      prev.look === look
     )
       return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    drawPage(ctx, p, bs, meta.tone, hidden);
-    handle.drawn = p;
-  }, [near, content, bs, meta.tone, hidden, page, handles]);
+    const draw = () => {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      drawPage(ctx, p, bs, meta.tone, hidden);
+      handle.drawn = p;
+    };
+    // A page off the screen, drawn again whole (resized, zoomed): after
+    // those on it, so they come first.
+    if (resized && !onScreen.current) {
+      const later = window.setTimeout(draw, 40);
+      return () => window.clearTimeout(later);
+    }
+    draw();
+  }, [near, content, bs, meta.tone, hidden, page, handles, look]);
   useEffect(() => () => void handles.delete(page), [handles, page]);
 
-  const paper = TONES[meta.tone];
+  const paper = paletteOf(meta.tone);
   const style: CSSProperties = useMemo(
     () => ({
       width: PAGE_W * s,
@@ -960,7 +1026,7 @@ function PageView({
       backgroundImage: paperBackground(meta.paper, meta.tone),
       backgroundSize: "100% 100%",
     }),
-    [s, paper.paper, meta.paper, meta.tone],
+    [s, paper.paper, meta.paper, meta.tone, themeVersion],
   );
   return (
     <div
