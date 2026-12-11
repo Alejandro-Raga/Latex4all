@@ -2,6 +2,7 @@
 
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <objc/message.h>
 
 // The Apple Pencil's gestures: iPadOS gives them to apps, not to web pages,
 // so they're passed on to the page here as window events, with what
@@ -95,6 +96,29 @@ static WKWebView *L4AFindWebView(UIView *view) {
   return nil;
 }
 
+// The page drawn at the screen's own rate (120 Hz on ProMotion iPads): WebKit
+// holds pages to 60 by default ("Prefer Page Rendering Updates near 60fps",
+// a setting of Safari's), which leaves ink a frame behind the Pencil. Its
+// switch is in WebKit's feature list, looked up by name: if a later iPadOS
+// has no such switch, nothing changes.
+static void L4AFullFrameRate(WKWebView *web) {
+  SEL featuresSel = NSSelectorFromString(@"_features");
+  SEL setSel = NSSelectorFromString(@"_setEnabled:forFeature:");
+  WKPreferences *prefs = web.configuration.preferences;
+  if (![WKPreferences respondsToSelector:featuresSel] ||
+      ![prefs respondsToSelector:setSel])
+    return;
+  NSArray *features = ((NSArray * (*)(id, SEL)) objc_msgSend)(
+      [WKPreferences class], featuresSel);
+  for (id feature in features) {
+    NSString *key = [feature valueForKey:@"key"];
+    if ([key isEqualToString:@"PreferPageRenderingUpdatesNear60FPSEnabled"]) {
+      ((void (*)(id, SEL, BOOL, id))objc_msgSend)(prefs, setSel, NO, feature);
+      NSLog(@"Latex4All: page updates at the screen's rate");
+    }
+  }
+}
+
 // The page's view may come a moment after its window: looked for again a
 // few times.
 static void L4AAttachPencil(UIWindow *window, int tries) {
@@ -110,6 +134,7 @@ static void L4AAttachPencil(UIWindow *window, int tries) {
   }
   if (l4aPencil.webView == web)
     return;
+  L4AFullFrameRate(web);
   if (!l4aPencil)
     l4aPencil = [L4APencil new];
   l4aPencil.webView = web;

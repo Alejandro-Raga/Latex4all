@@ -1,7 +1,7 @@
 /**
  * App data between linked devices: the app's own Planner lists (Inbox,
  * lists of one's own, reading — when there's no vault to keep them) and
- * highlights on PDFs that aren't in Zotero. Each file is a text in the
+ * highlights on PDFs that aren't in Zotero, handwritten notebooks. Each file is a text in the
  * library's document, under its path in the app's folder.
  *
  * A file changed here goes in as the words that changed, so edits made on
@@ -19,9 +19,10 @@ import { writeTextSafely } from "@/lib/safe-write";
 import { trashFileFromDisk } from "@/lib/tauri/fs";
 import { INBOX, listKey, READING, usePlanStore } from "@/lib/plan/plan-store";
 import { combineLists, dedupeListText } from "@/lib/plan/plan-merge";
+import { notebookFileSynced } from "@/lib/notebook/store";
 
 /** The folders synced, inside the app's data folder. */
-const FOLDERS = ["planner", "pdf-notes"];
+const FOLDERS = ["planner", "pdf-notes", "notebooks"];
 /** Past this a file stays on its device (a highlights file is a few KB). */
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -226,6 +227,8 @@ export async function syncAppData(
   for (const path of written) {
     const key = planKeyOf(path);
     if (key) void usePlanStore.getState().load(key);
+    if (path.startsWith("notebooks/"))
+      void notebookFileSynced(path.slice("notebooks/".length));
   }
   return next;
 }

@@ -9,6 +9,7 @@ import {
   HighlighterIcon,
   PenLineIcon,
   PenToolIcon,
+  Redo2Icon,
   Undo2Icon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -74,10 +75,12 @@ const FIRST: InkChoice = {
 };
 
 /** The pen chosen, kept from one reading to the next. */
-export function useInkChoice(): [InkChoice, (next: InkChoice) => void] {
+export function useInkChoice(
+  key = CHOICE_KEY,
+): [InkChoice, (next: InkChoice) => void] {
   const [choice, setChoice] = useState<InkChoice>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? "null");
+      const saved = JSON.parse(localStorage.getItem(key) ?? "null");
       return saved?.tool
         ? { ...FIRST, ...saved, eraser: { ...FIRST.eraser, ...saved.eraser } }
         : FIRST;
@@ -90,7 +93,7 @@ export function useInkChoice(): [InkChoice, (next: InkChoice) => void] {
     (next) => {
       setChoice(next);
       try {
-        localStorage.setItem(CHOICE_KEY, JSON.stringify(next));
+        localStorage.setItem(key, JSON.stringify(next));
       } catch {
         // For this session.
       }
@@ -254,19 +257,32 @@ export function InkPalette({
   onChange,
   onDone,
   onUndo,
+  onRedo,
   at,
   onAway,
+  docked,
+  extra,
+  extraOn,
+  onExtra,
 }: {
   choice: InkChoice;
   onChange: (next: InkChoice) => void;
-  onDone: () => void;
+  onDone?: () => void;
   onUndo: () => void;
+  onRedo?: () => void;
+  /** In a toolbar of its own (a notebook's), rather than floating. */
+  docked?: boolean;
+  /** Tools of its own after the pens (a notebook's lasso, text), and the
+   *  one in hand (the pens then aren't). */
+  extra?: { id: string; label: string; icon: typeof PenLineIcon }[];
+  extraOn?: string | null;
+  onExtra?: (id: string | null) => void;
   /** Brought to the Pencil's tip (squeeze, double-tap): there, centred
    *  above it, until a tool is picked or the page is touched. */
   at?: { x: number; y: number };
   onAway?: () => void;
 }) {
-  const pen = choice.tool === "eraser" ? null : choice.tool;
+  const pen = choice.tool === "eraser" || extraOn ? null : choice.tool;
   const ref = useRef<HTMLDivElement>(null);
   // Back to its place below once the page is touched again.
   useEffect(() => {
@@ -282,7 +298,7 @@ export function InkPalette({
   useEffect(() => {
     const root = document.documentElement;
     const el = ref.current;
-    if (at || !el) {
+    if (at || !el || docked) {
       root.style.removeProperty("--ink-palette-room");
       return;
     }
@@ -295,7 +311,7 @@ export function InkPalette({
       seen.disconnect();
       root.style.removeProperty("--ink-palette-room");
     };
-  }, [at]);
+  }, [at, docked]);
   const width = ref.current?.offsetWidth ?? 560;
   return (
     <div
@@ -304,14 +320,18 @@ export function InkPalette({
       aria-label="Drawing"
       data-floating={at ? "" : undefined}
       className={cn(
-        "fixed z-40 flex items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl",
-        at
-          ? "ring-2 ring-primary/40 transition-[left,top] duration-150"
-          : // Above a pane at the bottom of the screen (ipad-side-pane).
-            "bottom-[var(--ink-palette-bottom,1.5rem)] left-1/2 -translate-x-1/2",
+        docked
+          ? "flex flex-wrap items-center gap-0.5 px-1.5 py-1"
+          : "fixed z-40 flex items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl",
+        docked
+          ? ""
+          : at
+            ? "ring-2 ring-primary/40 transition-[left,top] duration-150"
+            : // Above a pane at the bottom of the screen (ipad-side-pane).
+              "bottom-[var(--ink-palette-bottom,1.5rem)] left-1/2 -translate-x-1/2",
       )}
       style={
-        at
+        at && !docked
           ? {
               left: Math.max(
                 8,
@@ -328,23 +348,40 @@ export function InkPalette({
           type="button"
           title={label}
           aria-label={label}
-          aria-pressed={choice.tool === tool}
-          onClick={() =>
+          aria-pressed={!extraOn && choice.tool === tool}
+          onClick={() => {
+            onExtra?.(null);
             onChange({
               ...choice,
               tool,
               lastPen: tool === "eraser" ? choice.lastPen : tool,
-            })
-          }
+            });
+          }}
           className={cn(
             "flex size-11 items-center justify-center rounded-xl text-muted-foreground",
-            choice.tool === tool && "bg-muted text-foreground",
+            !extraOn && choice.tool === tool && "bg-muted text-foreground",
           )}
         >
           <Icon className="size-5" />
         </button>
       ))}
-      {choice.tool === "eraser" && (
+      {extra?.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          type="button"
+          title={label}
+          aria-label={label}
+          aria-pressed={extraOn === id}
+          onClick={() => onExtra?.(extraOn === id ? null : id)}
+          className={cn(
+            "flex size-11 items-center justify-center rounded-xl text-muted-foreground",
+            extraOn === id && "bg-muted text-foreground",
+          )}
+        >
+          <Icon className="size-5" />
+        </button>
+      ))}
+      {choice.tool === "eraser" && !extraOn && (
         <>
           <span className="mx-1 h-7 w-px bg-border" />
           {(
@@ -482,14 +519,27 @@ export function InkPalette({
       >
         <Undo2Icon className="size-5" />
       </button>
-      <button
-        type="button"
-        onClick={onDone}
-        className="flex h-11 items-center gap-1.5 rounded-xl px-3 font-medium text-sm"
-      >
-        <CheckIcon className="size-4" />
-        Done
-      </button>
+      {onRedo && (
+        <button
+          type="button"
+          title="Redo"
+          aria-label="Redo"
+          onClick={onRedo}
+          className="flex size-11 items-center justify-center rounded-xl text-muted-foreground"
+        >
+          <Redo2Icon className="size-5" />
+        </button>
+      )}
+      {onDone && (
+        <button
+          type="button"
+          onClick={onDone}
+          className="flex h-11 items-center gap-1.5 rounded-xl px-3 font-medium text-sm"
+        >
+          <CheckIcon className="size-4" />
+          Done
+        </button>
+      )}
     </div>
   );
 }

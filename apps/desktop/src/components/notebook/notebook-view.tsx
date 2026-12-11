@@ -1,0 +1,1243 @@
+/**
+ * A notebook open beside a paper (iPad): pages of paper written on with the
+ * Apple Pencil, as in GoodNotes. The Pencil writes; fingers scroll, and
+ * pinch to zoom; a palm resting on the page does nothing.
+ *
+ * How it keeps up with the Pencil: every sample the Pencil sends (240 a
+ * second, getCoalescedEvents) goes into the line, and where iPadOS expects
+ * it next (getPredictedEvents) is drawn ahead of it. The line under way is
+ * drawn on a canvas of its own, over the pages, once a frame, shaped by the
+ * same pen (perfect-freehand) as the line it becomes; lifted, it's drawn
+ * onto its page's canvas in the same moment, so it never blinks or moves.
+ * Drawn and held still at its end, it snaps to the shape it was meant to
+ * be.
+ */
+import {
+  CopyIcon,
+  LassoIcon,
+  PlusIcon,
+  Trash2Icon,
+  TypeIcon,
+} from "lucide-react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ERASER_SIZES,
+  erasePart,
+  InkPalette,
+  PENS,
+  touches,
+  useInkChoice,
+} from "@/components/workspace/preview/ink-tools";
+import {
+  emptyPage,
+  moved,
+  newId,
+  type NotebookMeta,
+  PAGE_H,
+  PAGE_W,
+  type Page,
+  recognizeShape,
+  type Stroke,
+  strokeBox,
+  type TextBox,
+  lassoed,
+} from "@/lib/notebook/model";
+import {
+  drawPage,
+  drawStroke,
+  HIGHLIGHT_ALPHA,
+  inkOn,
+  outline,
+  outlinePath,
+  paperBackground,
+  type Point,
+  TONES,
+} from "@/lib/notebook/render";
+import { pageKey, useNotebooks } from "@/lib/notebook/store";
+import { cn } from "@/lib/utils";
+import { useIPadPanels } from "@/stores/reader-full-store";
+
+const PAD = 14;
+const GAP = 22;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+/** A page's canvas at most this many pixels (memory): sharp to ~2× zoom. */
+const MAX_PAGE_PIXELS = 7_000_000;
+/** Held this long at the end of a line, it becomes a shape. */
+const HOLD_MS = 550;
+const TEXT_SIZE = 15;
+
+const EXTRA = [
+  { id: "lasso", label: "Lasso", icon: LassoIcon },
+  { id: "text", label: "Text", icon: TypeIcon },
+];
+type Extra = "lasso" | "text" | null;
+
+/** A page's canvas and what's drawn on it, for strokes to be added at once. */
+interface PageHandle {
+  canvas: HTMLCanvasElement | null;
+  /** Canvas pixels a page unit. */
+  bs: number;
+  drawn: Page | null;
+  hidden: Set<string> | undefined;
+}
+
+interface Selection {
+  page: string;
+  ids: Set<string>;
+}
+
+const dpr = () => window.devicePixelRatio || 1;
+/** Points' x and y, flat (their pressure left out). */
+function flatXY(pts: Point[]): number[] {
+  const out: number[] = [];
+  for (const [x, y] of pts) out.push(x, y);
+  return out;
+}
+const clampPressure = (p: number) => Math.min(1, Math.max(0.05, p || 0.5));
+
+export function NotebookView({
+  id,
+  header,
+}: {
+  id: string;
+  /** The bar above the tools (the notebook's name, its paper). */
+  header?: ReactNode;
+}) {
+  const meta = useNotebooks((s) => s.metas[id]);
+  const allPages = useNotebooks((s) => s.pages);
+  const [choice, setChoice] = useInkChoice("notebook-ink-choice");
+  const [extra, setExtra] = useState<Extra>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const liveRef = useRef<HTMLCanvasElement>(null);
+  const handles = useRef(new Map<string, PageHandle>());
+  const [width, setWidth] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const s = width ? ((width - 2 * PAD) / PAGE_W) * zoom : 0;
+
+  const pageIds = meta?.pages ?? [];
+  useEffect(() => {
+    void useNotebooks.getState().open(id);
+  }, [id, pageIds.join()]);
+
+  // Its width (the pages fit it at zoom 1), and the live canvas's size.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    const live = liveRef.current;
+    if (!el || !live) return;
+    const size = () => {
+      setWidth(el.clientWidth);
+      live.width = Math.round(el.clientWidth * dpr());
+      live.height = Math.round(el.clientHeight * dpr());
+    };
+    size();
+    const seen = new ResizeObserver(size);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+
+  // What the Pencil's handlers read, kept current.
+  const now = useRef({ choice, extra, s, meta, selection, zoom });
+  now.current = { choice, extra, s, meta, selection, zoom };
+
+  // Another tool: what was selected isn't any more.
+  useEffect(() => {
+    if (extra !== "lasso") setSelection(null);
+    if (extra !== "text") setEditing(null);
+  }, [extra]);
+
+  const edit = useNotebooks((st) => st.edit);
+  const getPage = useCallback(
+    (page: string) =>
+      useNotebooks.getState().pages[pageKey(id, page)] ?? emptyPage(),
+    [id],
+  );
+
+  // ——— The Pencil ———
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const live = liveRef.current;
+    const ctx = live?.getContext("2d");
+    if (!scroller || !live || !ctx) return;
+
+    type Line = {
+      kind: "ink" | "erase" | "lasso" | "text";
+      pointerId: number;
+      page: string;
+      /** The page's box on screen, and the live canvas's, at the start
+       *  (nothing scrolls while it's drawn). */
+      rect: DOMRect;
+      box: DOMRect;
+      s: number;
+      pts: Point[];
+      ahead: Point[];
+      tool: Stroke["tool"];
+      color: string;
+      width: number;
+      shape: number[] | null;
+      group: string;
+      still: { x: number; y: number };
+      hold: number | null;
+      down: { x: number; y: number };
+      moved: boolean;
+    };
+    let line: Line | null = null;
+    let frame = 0;
+
+    const clearLive = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, live.width, live.height);
+    };
+    const toPage = (l: Line, x: number, y: number) => [
+      (x - l.rect.left) / l.s,
+      (y - l.rect.top) / l.s,
+    ];
+    const paint = () => {
+      frame = 0;
+      clearLive();
+      const l = line;
+      if (!l) return;
+      const k = dpr();
+      ctx.setTransform(
+        k * l.s,
+        0,
+        0,
+        k * l.s,
+        k * (l.rect.left - l.box.left),
+        k * (l.rect.top - l.box.top),
+      );
+      const tone = now.current.meta?.tone ?? "white";
+      if (l.kind === "ink") {
+        const pts: Point[] = l.shape
+          ? shapePoints(l)
+          : l.ahead.length
+            ? [...l.pts, ...l.ahead]
+            : l.pts;
+        ctx.globalAlpha = l.tool === "highlighter" ? HIGHLIGHT_ALPHA : 1;
+        ctx.fillStyle = inkOn(l.color, tone);
+        ctx.fill(
+          outlinePath(
+            outline(
+              pts,
+              { tool: l.tool, width: l.width, shape: Boolean(l.shape) },
+              false,
+            ),
+          ),
+        );
+        ctx.globalAlpha = 1;
+      } else if (l.kind === "lasso" && l.pts.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(l.pts[0][0], l.pts[0][1]);
+        for (const [x, y] of l.pts) ctx.lineTo(x, y);
+        ctx.lineWidth = 1.4 / l.s;
+        ctx.setLineDash([5 / l.s, 4 / l.s]);
+        ctx.strokeStyle = "#3b82f6";
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (l.kind === "erase" && l.pts.length) {
+        const [x, y] = l.pts[l.pts.length - 1];
+        ctx.beginPath();
+        ctx.arc(x, y, eraserRadius(l.s), 0, Math.PI * 2);
+        ctx.lineWidth = 1 / l.s;
+        ctx.strokeStyle = tone === "dark" ? "#ffffff99" : "#00000066";
+        ctx.stroke();
+      }
+    };
+    const paintSoon = () => {
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const shapePoints = (l: Line): Point[] => {
+      const p =
+        l.pts.reduce((sum, q) => sum + q[2], 0) / Math.max(1, l.pts.length);
+      const out: Point[] = [];
+      const path = l.shape ?? [];
+      for (let i = 0; i + 1 < path.length; i += 2)
+        out.push([path[i], path[i + 1], p]);
+      return out;
+    };
+    const eraserRadius = (sc: number) =>
+      ERASER_SIZES[now.current.choice.eraser.size] / 2 / sc;
+
+    const redraw = (page: string) => {
+      const h = handles.current.get(page);
+      const c = h?.canvas?.getContext("2d");
+      if (!h || !c) return;
+      const p = getPage(page);
+      drawPage(c, p, h.bs, now.current.meta?.tone ?? "white", h.hidden);
+      h.drawn = p;
+    };
+
+    const eraseAt = (l: Line, x: number, y: number) => {
+      const page = getPage(l.page);
+      const r = eraserRadius(l.s);
+      const whole = now.current.choice.eraser.mode === "line";
+      let changed = false;
+      const out: Stroke[] = [];
+      for (const st of page.strokes) {
+        const [a, b, c, d] = strokeBox(st);
+        if (x < a - r || x > c + r || y < b - r || y > d + r) {
+          out.push(st);
+          continue;
+        }
+        if (whole) {
+          if (touches(st.path, st.width, x, y, r)) changed = true;
+          else out.push(st);
+          continue;
+        }
+        const cut = erasePart(
+          { paths: [st.path], pressures: [st.pressure], width: st.width },
+          x,
+          y,
+          r,
+        );
+        if (!cut) {
+          out.push(st);
+          continue;
+        }
+        changed = true;
+        cut.paths.forEach((path, i) =>
+          out.push({
+            ...st,
+            id: newId(),
+            path,
+            pressure: cut.pressures?.[i] ?? path.map(() => 0.5),
+          }),
+        );
+      }
+      if (!changed) return;
+      edit(id, l.page, { ...page, strokes: out }, l.group);
+      redraw(l.page);
+    };
+
+    const addPoint = (l: Line, e: PointerEvent) => {
+      const [x, y] = toPage(l, e.clientX, e.clientY);
+      const last = l.pts[l.pts.length - 1];
+      if (last && Math.hypot(x - last[0], y - last[1]) < 0.25 / l.s) return;
+      const p = e.pointerType === "pen" ? clampPressure(e.pressure) : 0.5;
+      if (l.kind === "erase" && last) {
+        // Fast strokes: the points between too, none skipped.
+        const r = eraserRadius(l.s);
+        const steps = Math.ceil(Math.hypot(x - last[0], y - last[1]) / r);
+        for (let i = 1; i <= steps; i++)
+          eraseAt(
+            l,
+            last[0] + ((x - last[0]) * i) / steps,
+            last[1] + ((y - last[1]) * i) / steps,
+          );
+      } else if (l.kind === "erase") {
+        eraseAt(l, x, y);
+      }
+      l.pts.push([x, y, p]);
+    };
+
+    const inUi = (t: EventTarget | null) =>
+      t instanceof Element && Boolean(t.closest("[data-nb-ui]"));
+
+    const onDown = (e: PointerEvent) => {
+      if (line || inUi(e.target)) return;
+      const pen = e.pointerType === "pen" || e.pointerType === "mouse";
+      const { extra: ex, choice: ch, s: sc, selection: sel } = now.current;
+      // Fingers scroll; in the text tool, a finger's tap adds a box too.
+      if (!pen && ex !== "text") return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const pageEl = (e.target as Element).closest<HTMLElement>(
+        "[data-nb-page]",
+      );
+      const page = pageEl?.dataset.nbPage;
+      if (!pageEl || !page || !sc) return;
+      if (sel) setSelection(null);
+      useIPadPanels.setState({ active: "notebook" });
+      const kind: Line["kind"] =
+        ex === "lasso"
+          ? "lasso"
+          : ex === "text"
+            ? "text"
+            : ch.tool === "eraser"
+              ? "erase"
+              : "ink";
+      const tool = ch.tool === "eraser" ? ch.lastPen : ch.tool;
+      line = {
+        kind,
+        pointerId: e.pointerId,
+        page,
+        rect: pageEl.getBoundingClientRect(),
+        box: live.getBoundingClientRect(),
+        s: sc,
+        pts: [],
+        ahead: [],
+        tool,
+        color: ch.color[tool],
+        width: PENS[tool].sizes[ch.size[tool]],
+        shape: null,
+        group: newId(),
+        still: { x: e.clientX, y: e.clientY },
+        hold: null,
+        down: { x: e.clientX, y: e.clientY },
+        moved: false,
+      };
+      if (kind === "text") return;
+      e.preventDefault();
+      scroller.setPointerCapture(e.pointerId);
+      addPoint(line, e);
+      if (kind === "ink") armHold(line);
+      paintSoon();
+    };
+
+    const armHold = (l: Line) => {
+      if (l.hold !== null) window.clearTimeout(l.hold);
+      l.hold = window.setTimeout(() => {
+        l.hold = null;
+        if (line !== l || l.shape) return;
+        const flat = flatXY(l.pts);
+        const shape = recognizeShape(flat);
+        if (shape) {
+          l.shape = shape.path;
+          l.ahead = [];
+          paintSoon();
+        }
+      }, HOLD_MS);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const l = line;
+      if (!l || e.pointerId !== l.pointerId) return;
+      if (Math.hypot(e.clientX - l.down.x, e.clientY - l.down.y) > 6)
+        l.moved = true;
+      if (l.kind === "text" || l.shape) return;
+      const samples = e.getCoalescedEvents?.() ?? [];
+      for (const ev of samples.length ? samples : [e]) addPoint(l, ev);
+      if (l.kind === "ink") {
+        // Held still at the end: a shape, soon (a move starts it over).
+        if (Math.hypot(e.clientX - l.still.x, e.clientY - l.still.y) > 3) {
+          l.still = { x: e.clientX, y: e.clientY };
+          armHold(l);
+        }
+        const predicted =
+          (
+            e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }
+          ).getPredictedEvents?.() ?? [];
+        l.ahead = predicted.slice(0, 3).map((ev) => {
+          const [x, y] = toPage(l, ev.clientX, ev.clientY);
+          return [
+            x,
+            y,
+            ev.pointerType === "pen" ? clampPressure(ev.pressure) : 0.5,
+          ] as Point;
+        });
+      }
+      paintSoon();
+    };
+
+    const onUp = (e: PointerEvent) => {
+      const l = line;
+      if (!l || e.pointerId !== l.pointerId) return;
+      line = null;
+      if (l.hold !== null) window.clearTimeout(l.hold);
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      const cancelled = e.type === "pointercancel";
+      if (l.kind === "text") {
+        if (!cancelled && !l.moved) {
+          const [x, y] = toPage(l, e.clientX, e.clientY);
+          addText(l.page, x, y);
+        }
+        return;
+      }
+      if (!cancelled && l.kind !== "erase" && l.kind !== "lasso") {
+        addPoint(l, e);
+      }
+      if (l.kind === "lasso") {
+        clearLive();
+        const poly = flatXY(l.pts);
+        const got = lassoed(getPage(l.page), poly);
+        const ids = new Set([...got.strokes, ...got.texts]);
+        if (ids.size) setSelection({ page: l.page, ids });
+        return;
+      }
+      if (l.kind === "erase") {
+        clearLive();
+        return;
+      }
+      // The line kept, drawn onto its page in the same frame the live one
+      // goes.
+      const pts = l.shape ? shapePoints(l) : l.pts;
+      if (pts.length) {
+        const stroke: Stroke = {
+          id: newId(),
+          tool: l.tool,
+          color: l.color,
+          width: l.width,
+          path: flatXY(pts),
+          pressure: pts.map((q) => q[2]),
+          ...(l.shape ? { shape: true } : {}),
+        };
+        const page = getPage(l.page);
+        const next = { ...page, strokes: [...page.strokes, stroke] };
+        edit(id, l.page, next);
+        const h = handles.current.get(l.page);
+        const c = h?.canvas?.getContext("2d");
+        if (h && c) {
+          const tone = now.current.meta?.tone ?? "white";
+          if (stroke.tool === "highlighter") {
+            drawPage(c, next, h.bs, tone, h.hidden);
+          } else {
+            c.setTransform(h.bs, 0, 0, h.bs, 0, 0);
+            drawStroke(c, stroke, tone);
+          }
+          h.drawn = next;
+        }
+      }
+      clearLive();
+    };
+
+    const addText = (page: string, x: number, y: number) => {
+      const p = getPage(page);
+      const box: TextBox = {
+        id: newId(),
+        x: Math.max(8, Math.min(x - 4, PAGE_W - 120)),
+        y: Math.max(8, y - TEXT_SIZE * 0.8),
+        w: Math.min(300, PAGE_W - Math.max(8, x - 4) - 16),
+        size: TEXT_SIZE,
+        color: now.current.choice.color.pen,
+        text: "",
+      };
+      edit(id, page, { ...p, texts: [...p.texts, box] });
+      setEditing(box.id);
+    };
+
+    // The Pencil doesn't scroll; nothing scrolls while it writes (a palm).
+    const isStylus = (t: Touch) =>
+      (t as Touch & { touchType?: string }).touchType === "stylus";
+    const onTouchStart = (e: TouchEvent) => {
+      if (inUi(e.target)) return;
+      if (Array.from(e.changedTouches).some(isStylus)) e.preventDefault();
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (line && line.kind !== "text") e.preventDefault();
+    };
+
+    // Pinching: the pages scaled as they are while the fingers move, laid
+    // out again at the new size (sharp) when they're lifted.
+    let pinch: {
+      from: number;
+      at: { x: number; y: number };
+      k: number;
+    } | null = null;
+    const content = contentRef.current;
+    type Gesture = Event & { scale: number; clientX: number; clientY: number };
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      if (line || !content) return;
+      const g = e as Gesture;
+      const box = content.getBoundingClientRect();
+      pinch = {
+        from: now.current.zoom,
+        at: { x: g.clientX, y: g.clientY },
+        k: 1,
+      };
+      content.style.transformOrigin = `${g.clientX - box.left}px ${g.clientY - box.top}px`;
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      if (!pinch || !content) return;
+      const z = Math.min(
+        MAX_ZOOM,
+        Math.max(MIN_ZOOM, pinch.from * (e as Gesture).scale),
+      );
+      pinch.k = z / pinch.from;
+      content.style.transform = `scale(${pinch.k})`;
+    };
+    const onGestureEnd = () => {
+      if (!pinch || !content) return;
+      const { from, at, k } = pinch;
+      pinch = null;
+      const box = scroller.getBoundingClientRect();
+      // The point between the fingers stays where it is.
+      zoomAnchor.current = {
+        x: scroller.scrollLeft + at.x - box.left,
+        y: scroller.scrollTop + at.y - box.top,
+        vx: at.x - box.left,
+        vy: at.y - box.top,
+        k,
+      };
+      content.style.transform = "";
+      setZoom(from * k);
+    };
+
+    // The Apple Pencil's double-tap: the eraser and back, or the pen before.
+    const onPencil = (e: Event) => {
+      const panels = useIPadPanels.getState();
+      if (panels.side !== "notebook" || panels.active !== "notebook") return;
+      const action = (e as CustomEvent<{ action?: string }>).detail?.action;
+      const c = now.current.choice;
+      if (action === "eraser" || action === "previous") {
+        setExtra(null);
+        setChoice(
+          c.tool === "eraser"
+            ? { ...c, tool: c.lastPen }
+            : { ...c, tool: "eraser", lastPen: c.tool },
+        );
+      }
+    };
+
+    scroller.addEventListener("pointerdown", onDown);
+    scroller.addEventListener("pointermove", onMove);
+    scroller.addEventListener("pointerup", onUp);
+    scroller.addEventListener("pointercancel", onUp);
+    scroller.addEventListener("touchstart", onTouchStart, { passive: false });
+    scroller.addEventListener("touchmove", onTouchMove, { passive: false });
+    scroller.addEventListener("gesturestart", onGestureStart, {
+      passive: false,
+    });
+    scroller.addEventListener("gesturechange", onGestureChange, {
+      passive: false,
+    });
+    scroller.addEventListener("gestureend", onGestureEnd);
+    window.addEventListener("pencil-double-tap", onPencil);
+    window.addEventListener("pencil-squeeze", onPencil);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      scroller.removeEventListener("pointerdown", onDown);
+      scroller.removeEventListener("pointermove", onMove);
+      scroller.removeEventListener("pointerup", onUp);
+      scroller.removeEventListener("pointercancel", onUp);
+      scroller.removeEventListener("touchstart", onTouchStart);
+      scroller.removeEventListener("touchmove", onTouchMove);
+      scroller.removeEventListener("gesturestart", onGestureStart);
+      scroller.removeEventListener("gesturechange", onGestureChange);
+      scroller.removeEventListener("gestureend", onGestureEnd);
+      window.removeEventListener("pencil-double-tap", onPencil);
+      window.removeEventListener("pencil-squeeze", onPencil);
+    };
+  }, [id, edit, getPage, setChoice]);
+
+  // After a pinch: scrolled so the point between the fingers stayed put.
+  const zoomAnchor = useRef<{
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    k: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const a = zoomAnchor.current;
+    const el = scrollerRef.current;
+    if (!a || !el) return;
+    zoomAnchor.current = null;
+    el.scrollLeft = a.x * a.k - a.vx;
+    el.scrollTop = a.y * a.k - a.vy;
+  }, [zoom]);
+
+  // The tools' bar as tall as it has been at this width: picking another
+  // tool (fewer options) doesn't move the pages under the Pencil.
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [toolsHeight, setToolsHeight] = useState(0);
+  const hasMeta = Boolean(meta);
+  useEffect(() => setToolsHeight(0), [width]);
+  useLayoutEffect(() => {
+    const el = toolsRef.current?.firstElementChild as HTMLElement | null;
+    if (!el) return;
+    const seen = new ResizeObserver(() =>
+      setToolsHeight((h) => Math.max(h, el.offsetHeight)),
+    );
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [hasMeta]);
+
+  const removePage = useNotebooks((st) => st.deletePage);
+  const addPage = useNotebooks((st) => st.addPage);
+
+  if (!meta) return null;
+  return (
+    <div
+      className="flex h-full min-h-0 flex-col"
+      onPointerDownCapture={() =>
+        useIPadPanels.setState({ active: "notebook" })
+      }
+    >
+      {header}
+      <div
+        ref={toolsRef}
+        className="shrink-0 border-b"
+        style={{ minHeight: toolsHeight || undefined }}
+      >
+        <InkPalette
+          docked
+          choice={choice}
+          onChange={setChoice}
+          onUndo={() => useNotebooks.getState().undo(id)}
+          onRedo={() => useNotebooks.getState().redo(id)}
+          extra={EXTRA}
+          extraOn={extra}
+          onExtra={(x) => setExtra(x as Extra)}
+        />
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollerRef}
+          className="nb-scroller absolute inset-0 overflow-auto overscroll-contain bg-muted/40"
+          style={{ touchAction: "pan-x pan-y" }}
+        >
+          <div
+            ref={contentRef}
+            className="flex flex-col items-center"
+            style={{
+              width: s ? PAGE_W * s + 2 * PAD : "100%",
+              padding: `${PAD}px ${PAD}px 40vh`,
+              gap: GAP,
+              minWidth: "100%",
+            }}
+          >
+            {s > 0 &&
+              pageIds.map((page, i) => (
+                <div key={page} className="flex flex-col items-center gap-1.5">
+                  <PageView
+                    nb={id}
+                    page={page}
+                    content={allPages[pageKey(id, page)]}
+                    meta={meta}
+                    s={s}
+                    handles={handles.current}
+                    scroller={scrollerRef}
+                    hidden={
+                      selection?.page === page ? selection.ids : undefined
+                    }
+                    textTool={extra === "text"}
+                    editing={editing}
+                    onEditing={setEditing}
+                  >
+                    {selection?.page === page && (
+                      <SelectionBox
+                        nb={id}
+                        page={page}
+                        content={allPages[pageKey(id, page)]}
+                        ids={selection.ids}
+                        s={s}
+                        tone={meta.tone}
+                        onDone={(ids) =>
+                          setSelection(ids ? { page, ids } : null)
+                        }
+                      />
+                    )}
+                  </PageView>
+                  <div
+                    data-nb-ui
+                    className="flex items-center gap-3 text-muted-foreground text-xs"
+                  >
+                    <span>{i + 1}</span>
+                    {pageIds.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Delete page ${i + 1}`}
+                        title="Delete page"
+                        className="flex size-7 items-center justify-center rounded-md"
+                        onClick={() => removePage(id, page)}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`New page after page ${i + 1}`}
+                      title="New page after this one"
+                      className="flex size-7 items-center justify-center rounded-md"
+                      onClick={() => addPage(id, i)}
+                    >
+                      <PlusIcon className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+        {/* The line under way, over the pages. */}
+        <canvas
+          ref={liveRef}
+          className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+        />
+      </div>
+    </div>
+  );
+}
+
+/** One page: its paper, its canvas (while near the screen), its text. */
+function PageView({
+  nb,
+  page,
+  content,
+  meta,
+  s,
+  handles,
+  scroller,
+  hidden,
+  textTool,
+  editing,
+  onEditing,
+  children,
+}: {
+  nb: string;
+  page: string;
+  content: Page | undefined;
+  meta: NotebookMeta;
+  s: number;
+  handles: Map<string, PageHandle>;
+  scroller: React.RefObject<HTMLDivElement | null>;
+  hidden: Set<string> | undefined;
+  textTool: boolean;
+  editing: string | null;
+  onEditing: (id: string | null) => void;
+  children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const seen = new IntersectionObserver(
+      ([entry]) => setNear(entry.isIntersecting),
+      { root: scroller.current, rootMargin: "120% 0px" },
+    );
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [scroller]);
+
+  const bs = Math.min(
+    dpr() * s,
+    Math.sqrt(MAX_PAGE_PIXELS / (PAGE_W * PAGE_H)),
+  );
+  useLayoutEffect(() => {
+    if (!near) {
+      handles.delete(page);
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const w = Math.round(PAGE_W * bs);
+    const h = Math.round(PAGE_H * bs);
+    const resized = canvas.width !== w || canvas.height !== h;
+    if (resized) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const prev = handles.get(page);
+    const handle: PageHandle = {
+      canvas,
+      bs,
+      drawn: resized ? null : (prev?.drawn ?? null),
+      hidden,
+    };
+    handles.set(page, handle);
+    const p = content ?? emptyPage();
+    // Drawn already, as it was added (the Pencil's lift)?
+    if (
+      handle.drawn === p &&
+      prev?.hidden === hidden &&
+      prev?.bs === bs &&
+      prev.canvas === canvas
+    )
+      return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    drawPage(ctx, p, bs, meta.tone, hidden);
+    handle.drawn = p;
+  }, [near, content, bs, meta.tone, hidden, page, handles]);
+  useEffect(() => () => void handles.delete(page), [handles, page]);
+
+  const paper = TONES[meta.tone];
+  const style: CSSProperties = useMemo(
+    () => ({
+      width: PAGE_W * s,
+      height: PAGE_H * s,
+      backgroundColor: paper.paper,
+      backgroundImage: paperBackground(meta.paper, meta.tone),
+      backgroundSize: "100% 100%",
+    }),
+    [s, paper.paper, meta.paper, meta.tone],
+  );
+  return (
+    <div
+      ref={ref}
+      data-nb-page={page}
+      className="relative shrink-0 overflow-hidden rounded-sm shadow-md ring-1 ring-black/5"
+      style={style}
+    >
+      {near && (
+        <canvas
+          ref={canvasRef}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        />
+      )}
+      {(content?.texts ?? []).map((t) =>
+        hidden?.has(t.id) ? null : (
+          <TextView
+            key={t.id}
+            nb={nb}
+            page={page}
+            box={t}
+            s={s}
+            tone={meta.tone}
+            live={textTool}
+            editing={editing === t.id}
+            onEditing={onEditing}
+          />
+        ),
+      )}
+      {children}
+    </div>
+  );
+}
+
+function TextView({
+  nb,
+  page,
+  box,
+  s,
+  tone,
+  live,
+  editing,
+  onEditing,
+}: {
+  nb: string;
+  page: string;
+  box: TextBox;
+  s: number;
+  tone: NotebookMeta["tone"];
+  live: boolean;
+  editing: boolean;
+  onEditing: (id: string | null) => void;
+}) {
+  const style: CSSProperties = {
+    left: box.x * s,
+    top: box.y * s,
+    width: box.w * s,
+    fontSize: box.size * s,
+    lineHeight: 1.3,
+    color: inkOn(box.color, tone),
+  };
+  const [text, setText] = useState(box.text);
+  useEffect(() => setText(box.text), [box.text]);
+  // Kept as it's typed (one undo for the whole box); left empty, it goes.
+  const save = (value: string) => {
+    const st = useNotebooks.getState();
+    const p = st.pages[pageKey(nb, page)] ?? emptyPage();
+    st.edit(
+      nb,
+      page,
+      {
+        ...p,
+        texts: p.texts.map((t) =>
+          t.id === box.id ? { ...t, text: value } : t,
+        ),
+      },
+      `text-${box.id}`,
+    );
+  };
+  const dropIfEmpty = useCallback(() => {
+    const st = useNotebooks.getState();
+    const p = st.pages[pageKey(nb, page)] ?? emptyPage();
+    if (p.texts.some((t) => t.id === box.id && !t.text.trim()))
+      st.edit(
+        nb,
+        page,
+        { ...p, texts: p.texts.filter((t) => t.id !== box.id) },
+        `text-${box.id}`,
+      );
+  }, [nb, page, box.id]);
+  useEffect(() => {
+    if (editing) return dropIfEmpty;
+  }, [editing, dropIfEmpty]);
+  if (editing) {
+    return (
+      <textarea
+        data-nb-ui
+        // biome-ignore lint/a11y/noAutofocus: a box just placed is typed in
+        autoFocus
+        value={text}
+        rows={Math.max(1, text.split("\n").length)}
+        onChange={(e) => {
+          setText(e.target.value);
+          save(e.target.value);
+        }}
+        onBlur={() => onEditing(null)}
+        className="absolute resize-none overflow-hidden rounded-sm bg-transparent p-0 outline outline-1 outline-primary/50"
+        style={{ ...style, fontFamily: "inherit" }}
+      />
+    );
+  }
+  return (
+    <div
+      data-nb-ui={live ? "" : undefined}
+      role={live ? "button" : undefined}
+      tabIndex={live ? 0 : undefined}
+      onClick={live ? () => onEditing(box.id) : undefined}
+      className={cn(
+        "absolute whitespace-pre-wrap break-words",
+        live
+          ? "rounded-sm outline-dashed outline-1 outline-primary/30"
+          : "pointer-events-none",
+      )}
+      style={style}
+    >
+      {box.text}
+    </div>
+  );
+}
+
+/**
+ * What the lasso took: drawn in a box of its own over the page (hidden on
+ * the page itself), dragged to move it, its corner to size it; and what
+ * can be done with it.
+ */
+function SelectionBox({
+  nb,
+  page,
+  content,
+  ids,
+  s,
+  tone,
+  onDone,
+}: {
+  nb: string;
+  page: string;
+  content: Page | undefined;
+  ids: Set<string>;
+  s: number;
+  tone: NotebookMeta["tone"];
+  onDone: (ids: Set<string> | null) => void;
+}) {
+  const p = content ?? emptyPage();
+  const strokes = p.strokes.filter((st) => ids.has(st.id));
+  const texts = p.texts.filter((t) => ids.has(t.id));
+  let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const st of strokes) {
+    const [a, c, d, e] = strokeBox(st);
+    l = Math.min(l, a);
+    t = Math.min(t, c);
+    r = Math.max(r, d);
+    b = Math.max(b, e);
+  }
+  for (const x of texts) {
+    l = Math.min(l, x.x);
+    t = Math.min(t, x.y);
+    r = Math.max(r, x.x + x.w);
+    b = Math.max(
+      b,
+      x.y + x.size * 1.3 * Math.max(1, x.text.split("\n").length),
+    );
+  }
+  // Room round it (a thin line's box is easy to miss with a finger).
+  const room = 10 / s;
+  l -= room;
+  t -= room;
+  r += room;
+  b += room;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const w = Math.max(1, r - l);
+  const h = Math.max(1, b - t);
+  useLayoutEffect(() => {
+    const c = canvasRef.current;
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    const k = dpr() * s;
+    c.width = Math.ceil(w * k);
+    c.height = Math.ceil(h * k);
+    ctx.setTransform(k, 0, 0, k, -l * k, -t * k);
+    for (const pass of [true, false])
+      for (const st of strokes)
+        if ((st.tool === "highlighter") === pass) drawStroke(ctx, st, tone);
+  });
+
+  const drag = (e: React.PointerEvent, scaling: boolean) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const el = boxRef.current;
+    if (!el) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const from = { x: e.clientX, y: e.clientY };
+    let move = { tx: 0, ty: 0, k: 1 };
+    const target = e.currentTarget as HTMLElement;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - from.x;
+      const dy = ev.clientY - from.y;
+      move = scaling
+        ? {
+            tx: 0,
+            ty: 0,
+            k: Math.max(
+              0.2,
+              ((w * s + dx) / (w * s) + (h * s + dy) / (h * s)) / 2,
+            ),
+          }
+        : { tx: dx, ty: dy, k: 1 };
+      el.style.transform = `translate(${move.tx}px, ${move.ty}px) scale(${move.k})`;
+    };
+    const onUp = () => {
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onUp);
+      el.style.transform = "";
+      if (move.tx === 0 && move.ty === 0 && move.k === 1) return;
+      const st = useNotebooks.getState();
+      const cur = st.pages[pageKey(nb, page)] ?? emptyPage();
+      st.edit(
+        nb,
+        page,
+        moved(cur, ids, {
+          k: move.k,
+          dx: l * (1 - move.k) + move.tx / s,
+          dy: t * (1 - move.k) + move.ty / s,
+        }),
+      );
+    };
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onUp);
+  };
+
+  const change = (f: (p: Page) => Page) => {
+    const st = useNotebooks.getState();
+    st.edit(nb, page, f(st.pages[pageKey(nb, page)] ?? emptyPage()));
+  };
+  const recolor = (color: string) =>
+    change((cur) => ({
+      strokes: cur.strokes.map((x) =>
+        ids.has(x.id) && x.tool !== "highlighter" ? { ...x, color } : x,
+      ),
+      texts: cur.texts.map((x) => (ids.has(x.id) ? { ...x, color } : x)),
+    }));
+  const remove = () => {
+    change((cur) => ({
+      strokes: cur.strokes.filter((x) => !ids.has(x.id)),
+      texts: cur.texts.filter((x) => !ids.has(x.id)),
+    }));
+    onDone(null);
+  };
+  const duplicate = () => {
+    const copies = new Set<string>();
+    const shift = 14;
+    change((cur) => ({
+      strokes: [
+        ...cur.strokes,
+        ...cur.strokes
+          .filter((x) => ids.has(x.id))
+          .map((x) => {
+            const id = newId();
+            copies.add(id);
+            return { ...x, id, path: x.path.map((n) => n + shift) };
+          }),
+      ],
+      texts: [
+        ...cur.texts,
+        ...cur.texts
+          .filter((x) => ids.has(x.id))
+          .map((x) => {
+            const id = newId();
+            copies.add(id);
+            return { ...x, id, x: x.x + shift, y: x.y + shift };
+          }),
+      ],
+    }));
+    onDone(copies);
+  };
+  if (!Number.isFinite(l)) return null;
+  const menuAbove = t * s > 56;
+  return (
+    <>
+      <div
+        ref={boxRef}
+        data-nb-ui
+        className="absolute z-10 touch-none rounded-sm border border-primary border-dashed bg-primary/5"
+        style={{
+          left: l * s,
+          top: t * s,
+          width: w * s,
+          height: h * s,
+          transformOrigin: "0 0",
+        }}
+        onPointerDown={(e) => drag(e, false)}
+      >
+        <canvas
+          ref={canvasRef}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        />
+        {texts.map((x) => (
+          <div
+            key={x.id}
+            className="pointer-events-none absolute whitespace-pre-wrap break-words"
+            style={{
+              left: (x.x - l) * s,
+              top: (x.y - t) * s,
+              width: x.w * s,
+              fontSize: x.size * s,
+              lineHeight: 1.3,
+              color: inkOn(x.color, tone),
+            }}
+          >
+            {x.text}
+          </div>
+        ))}
+        <div
+          role="slider"
+          aria-label="Resize"
+          aria-valuenow={1}
+          tabIndex={-1}
+          className="absolute -right-3 -bottom-3 size-6 rounded-full border-2 border-primary bg-background"
+          onPointerDown={(e) => drag(e, true)}
+        />
+      </div>
+      <div
+        data-nb-ui
+        className="absolute z-20 flex items-center gap-0.5 rounded-xl border bg-popover px-1 py-0.5 shadow-lg"
+        style={{
+          left: Math.max(4, l * s),
+          top: menuAbove ? t * s - 50 : b * s + 10,
+        }}
+      >
+        {PENS.pen.colors.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-label={`Color ${c}`}
+            className="flex size-10 items-center justify-center"
+            onClick={() => recolor(c)}
+          >
+            <span className="size-6 rounded-full" style={{ background: c }} />
+          </button>
+        ))}
+        <span className="mx-1 h-6 w-px bg-border" />
+        <button
+          type="button"
+          title="Duplicate"
+          aria-label="Duplicate"
+          className="flex size-10 items-center justify-center rounded-lg text-muted-foreground"
+          onClick={duplicate}
+        >
+          <CopyIcon className="size-5" />
+        </button>
+        <button
+          type="button"
+          title="Delete"
+          aria-label="Delete"
+          className="flex size-10 items-center justify-center rounded-lg text-muted-foreground"
+          onClick={remove}
+        >
+          <Trash2Icon className="size-5" />
+        </button>
+      </div>
+    </>
+  );
+}

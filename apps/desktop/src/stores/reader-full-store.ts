@@ -64,9 +64,12 @@ export type Edge = "left" | "right" | "top" | "bottom";
  */
 export interface IPadPanels {
   library: boolean;
-  side: "note" | "paper" | null;
-  /** The paper read, whose note the pane shows. */
+  side: "note" | "notebook" | "paper" | null;
+  /** The side last shown (the Vault button brings it back). */
+  lastSide?: "note" | "notebook" | "paper";
+  /** The paper read, whose note the pane shows; its name. */
   itemKey?: string;
+  label?: string;
   /** The paper read beside it. */
   second?: {
     itemKey: string;
@@ -76,8 +79,8 @@ export interface IPadPanels {
   };
   /** The next paper picked in the library opens beside, not in place. */
   picking: boolean;
-  /** The reader last touched (Pencil gestures go to it). */
-  active: "main" | "second";
+  /** The reader or notebook last touched (Pencil gestures go to it). */
+  active: "main" | "second" | "notebook";
   edges: { library: Edge; side: Edge };
 }
 

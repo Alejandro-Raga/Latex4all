@@ -634,8 +634,8 @@ export function PaperReader({
   // The iPad's main reader (it has Back): its paper is the one whose note
   // the vault pane shows.
   useEffect(() => {
-    if (onBack) useIPadPanels.setState({ itemKey });
-  }, [onBack, itemKey]);
+    if (onBack) useIPadPanels.setState({ itemKey, label: paper.label });
+  }, [onBack, itemKey, paper.label]);
   useEffect(() => {
     if (!visible || !itemKey) return;
     useBookmarkStore.getState().opened(itemKey, paper.label);
@@ -1052,6 +1052,9 @@ export function PaperReader({
       // Two papers side by side: the one in use takes it (the main one has
       // Back; the second hasn't).
       const panels = useIPadPanels.getState();
+      // Writing in the notebook beside it: the notebook takes them.
+      if (IS_IPAD && panels.side === "notebook" && panels.active === "notebook")
+        return;
       if (
         IS_IPAD &&
         panels.side === "paper" &&
@@ -2247,7 +2250,11 @@ function PanelButtons({ at }: { at: "start" | "end" }) {
       onClick={() => {
         const st = useIPadPanels.getState();
         useIPadPanels.setState({
-          side: st.side ? null : st.second ? "paper" : "note",
+          side: st.side
+            ? null
+            : st.lastSide === "paper" && !st.second
+              ? "note"
+              : (st.lastSide ?? (st.second ? "paper" : "note")),
         });
       }}
     >

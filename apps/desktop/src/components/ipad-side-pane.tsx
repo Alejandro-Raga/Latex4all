@@ -6,7 +6,14 @@
  * edge is dragged to size it.
  */
 import { Loader2Icon, PlusIcon, XIcon } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { PanelBoundary } from "@/components/panel-boundary";
 import { VaultPanel } from "@/components/workspace/vault-panel";
 import { VaultStandalone } from "@/components/workspace/vault-standalone";
@@ -19,6 +26,9 @@ import {
   useReaderFull,
 } from "@/stores/reader-full-store";
 import { useZoteroStore } from "@/stores/zotero-store";
+
+// Loaded the first time it's opened (the app starts lighter).
+const NotebookPane = lazy(() => import("@/components/notebook/notebook-pane"));
 
 const SIZE_KEY = "latex4all-ipad-side-pane";
 const MIN = 0.25;
@@ -38,6 +48,10 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
   const side = useIPadPanels((s) => s.side);
   const full = useReaderFull((s) => s.on);
   const open = Boolean(side) && full;
+  // The side shown, for the Vault button to bring back.
+  useEffect(() => {
+    if (side) useIPadPanels.setState({ lastSide: side });
+  }, [side]);
   const vertical = edge === "top" || edge === "bottom";
   const before = edge === "left" || edge === "top";
 
@@ -168,7 +182,17 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
         >
           <SideHeader />
           <div className="relative min-h-0 flex-1">
-            {side === "paper" ? <SecondPaper /> : <NoteSide />}
+            {side === "paper" ? (
+              <SecondPaper />
+            ) : side === "notebook" ? (
+              <PanelBoundary name="Notebook">
+                <Suspense fallback={<Spinner />}>
+                  <NotebookPane />
+                </Suspense>
+              </PanelBoundary>
+            ) : (
+              <NoteSide />
+            )}
           </div>
           {/* Its inner edge, dragged to size it. */}
           <div
@@ -213,6 +237,14 @@ function SideHeader() {
       </button>
       <button
         type="button"
+        className={tab(side === "notebook")}
+        aria-pressed={side === "notebook"}
+        onClick={() => useIPadPanels.setState({ side: "notebook" })}
+      >
+        Notebook
+      </button>
+      <button
+        type="button"
         className={tab(side === "paper")}
         aria-pressed={side === "paper"}
         onClick={() =>
@@ -221,7 +253,7 @@ function SideHeader() {
             : useIPadPanels.setState({ picking: true, library: true })
         }
       >
-        {second ? "Second paper" : "Open a second paper…"}
+        {second ? "Second paper" : "Second paper…"}
       </button>
       <span className="flex-1" />
       {side === "paper" && second && (
@@ -254,6 +286,14 @@ function SideHeader() {
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <div className="flex h-full items-center justify-center text-muted-foreground">
+      <Loader2Icon className="size-5 animate-spin" />
     </div>
   );
 }

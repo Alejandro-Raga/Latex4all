@@ -1143,3 +1143,41 @@ if (scenario === "help") {
     </ThemeProvider>,
   );
 }
+
+if (scenario === "notebook") {
+  // A notebook as the iPad's pane shows it beside a paper (?paper=grid…).
+  Promise.all([
+    import("@/components/notebook/notebook-view"),
+    import("@/lib/notebook/store"),
+  ]).then(([{ NotebookView }, { useNotebooks }]) => {
+    const now = Date.now();
+    useNotebooks.setState({
+      ready: true,
+      metas: {
+        "nb-e2e": {
+          id: "nb-e2e",
+          title: "Reading notes",
+          paper: (params.get("paper") as "lined") ?? "lined",
+          tone: (params.get("tone") as "white") ?? "white",
+          pages: ["p1", "p2"],
+          created: now,
+          updated: now,
+        },
+      },
+      pages: {
+        "nb-e2e.p1": { strokes: [], texts: [] },
+        "nb-e2e.p2": { strokes: [], texts: [] },
+      },
+    });
+    (window as unknown as { notebooks: unknown }).notebooks = useNotebooks;
+    root.render(
+      <ThemeProvider attribute="class" defaultTheme="light">
+        <div className="flex h-screen justify-end bg-neutral-300">
+          <div className="h-full w-[520px] border-l bg-background">
+            <NotebookView id="nb-e2e" />
+          </div>
+        </div>
+      </ThemeProvider>,
+    );
+  });
+}
