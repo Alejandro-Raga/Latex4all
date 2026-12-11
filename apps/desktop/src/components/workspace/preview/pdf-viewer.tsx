@@ -13,7 +13,7 @@ import {
   type PdfSearchHit,
 } from "@/lib/mupdf/mupdf-client";
 import { PdfSearchBar } from "./pdf-search";
-import { inkOutline } from "./ink-tools";
+import { freshSamples, inkOutline } from "./ink-tools";
 import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { markAt, usePdfMarks } from "./use-pdf-annotations";
@@ -329,12 +329,12 @@ interface PdfViewerProps {
    *  the page, its one rect in PDF coordinates, to keep as Zotero keeps a
    *  "select area" (a figure, a table). */
   onHighlighterArea?: (area: PdfTextSelection) => void;
-  /** The eraser at a point (PDF points) on a page: ink within `radius` of
-   *  it goes; and when it's lifted. */
+  /** The eraser over points (PDF points, [x, y]) on a page, a frame's
+   *  worth at a time: ink within `radius` of them goes; and when it's
+   *  lifted. */
   onErase?: (at: {
     pageIndex: number;
-    x: number;
-    y: number;
+    points: [number, number][];
     radius: number;
   }) => void;
   onEraseEnd?: () => void;
@@ -2127,6 +2127,29 @@ export function PdfViewer({
         ),
       );
     };
+    // The eraser's points waiting for the next frame: one change to the
+    // page a frame, not one per Pencil sample (240 a second).
+    const eraseQueue: {
+      points: [number, number][];
+      page: number;
+      radius: number;
+      frame: number;
+      last: { x: number; y: number; page: number } | null;
+    } = { points: [], page: 0, radius: 0, frame: 0, last: null };
+    const flushErase = () => {
+      if (eraseQueue.frame) cancelAnimationFrame(eraseQueue.frame);
+      eraseQueue.frame = 0;
+      if (!eraseQueue.points.length) return;
+      const points = eraseQueue.points;
+      eraseQueue.points = [];
+      onEraseRef.current?.({
+        pageIndex: eraseQueue.page,
+        points,
+        radius: eraseQueue.radius,
+      });
+    };
+    // The Pencil's samples taken this stroke (freshSamples).
+    let penSeen = { t: Number.NEGATIVE_INFINITY, recent: [] as string[] };
     const inkPoint = (x: number, y: number, force = 0) => {
       if (!ink) return;
       if (Math.hypot(x - ink.last.x, y - ink.last.y) < 0.75) return;
@@ -2135,14 +2158,29 @@ export function PdfViewer({
       const px = ((x - box.left) / box.width) * size.width;
       const py = size.height - ((y - box.top) / box.height) * size.height;
       if (ink.erasing) {
-        // The eraser's width on screen (its size), whatever the zoom.
-        onEraseRef.current?.({
-          pageIndex: ink.pageIndex,
-          x: px,
-          y: py,
-          radius:
-            (((drawingRef.current?.width ?? 24) / 2) * size.width) / box.width,
-        });
+        // The eraser's width on screen (its size), whatever the zoom; the
+        // points between samples too (a quick stroke skips none), given to
+        // the reader once a frame.
+        const radius =
+          (((drawingRef.current?.width ?? 24) / 2) * size.width) / box.width;
+        const prev = eraseQueue.last;
+        if (prev && prev.page === ink.pageIndex) {
+          const steps = Math.min(
+            40,
+            Math.ceil(Math.hypot(px - prev.x, py - prev.y) / (radius * 0.7)),
+          );
+          for (let i = 1; i < steps; i++)
+            eraseQueue.points.push([
+              prev.x + ((px - prev.x) * i) / steps,
+              prev.y + ((py - prev.y) * i) / steps,
+            ]);
+        }
+        eraseQueue.points.push([px, py]);
+        eraseQueue.last = { x: px, y: py, page: ink.pageIndex };
+        eraseQueue.radius = radius;
+        eraseQueue.page = ink.pageIndex;
+        if (!eraseQueue.frame)
+          eraseQueue.frame = requestAnimationFrame(flushErase);
         return;
       }
       // How hard the Pencil pressed, 0 to 1 (a light touch still inks).
@@ -2162,6 +2200,7 @@ export function PdfViewer({
       const root = rootRef.current?.getBoundingClientRect();
       if (!size || !root) return false;
       const box = pageEl.getBoundingClientRect();
+      penSeen = { t: Number.NEGATIVE_INFINITY, recent: [] };
       ink = {
         pageIndex,
         box,
@@ -2283,6 +2322,8 @@ export function PdfViewer({
     };
     const endInk = () => {
       if (!ink) return;
+      flushErase();
+      eraseQueue.last = null;
       const stroke = ink;
       ink = null;
       pointerInk = false;
@@ -2348,7 +2389,7 @@ export function PdfViewer({
       if (!ink || e.pointerType !== "pen") return;
       pointerInk = true;
       const samples = e.getCoalescedEvents?.() ?? [];
-      for (const ev of samples.length ? samples : [e]) {
+      for (const ev of freshSamples(samples.length ? samples : [e], penSeen)) {
         inkPoint(ev.clientX, ev.clientY, ev.pressure);
       }
       if (ink.erasing) return;

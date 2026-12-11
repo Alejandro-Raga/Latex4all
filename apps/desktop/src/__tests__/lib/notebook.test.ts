@@ -162,3 +162,77 @@ describe("notebook block in a note", () => {
     expect(withNotebookBlock(two, "x", "H", [])).toBe(note);
   });
 });
+
+describe("smoothing and cutting", () => {
+  it("runs a curve through sparse points, through each of them", async () => {
+    const { smoothed } = await import(
+      "@/components/workspace/preview/ink-tools"
+    );
+    const pts: [number, number, number][] = [
+      [0, 0, 0.2],
+      [20, 10, 0.4],
+      [40, 0, 0.6],
+    ];
+    const out = smoothed(pts);
+    expect(out.length).toBeGreaterThan(20);
+    for (const p of pts) expect(out).toContainEqual(p);
+    // Pressure goes from one sample's to the next's.
+    expect(out.every(([, , p]) => p >= 0.2 && p <= 0.6)).toBe(true);
+  });
+
+  it("cuts a stroke in two, the cut ends blunt", async () => {
+    const { cutStroke } = await import("@/lib/notebook/model");
+    const path: number[] = [];
+    for (let i = 0; i <= 20; i++) path.push(i * 5, 0);
+    const pieces = cutStroke(
+      {
+        id: "s",
+        tool: "pen",
+        color: "#000",
+        width: 1,
+        path,
+        pressure: path.filter((_, i) => i % 2 === 0).map(() => 0.5),
+      },
+      50,
+      0,
+      6,
+    );
+    expect(pieces?.map((p) => p.cut)).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+    expect(pieces?.[0].path.length).toBe(
+      (pieces?.[0].pressure.length ?? 0) * 2,
+    );
+  });
+});
+
+describe("the Pencil's samples taken once", () => {
+  it("skips samples handed back again", async () => {
+    const { freshSamples } = await import(
+      "@/components/workspace/preview/ink-tools"
+    );
+    const ev = (t: number, x: number) =>
+      ({ timeStamp: t, clientX: x, clientY: 0 }) as PointerEvent;
+    const seen = { t: 0, recent: [] as string[] };
+    const a = freshSamples([ev(1, 1), ev(2, 2), ev(3, 3)], seen);
+    const b = freshSamples([ev(2, 2), ev(3, 3), ev(4, 4)], seen);
+    expect([...a, ...b].map((e) => e.clientX)).toEqual([1, 2, 3, 4]);
+    // All timed alike: told apart by where they are.
+    const same = { t: 0, recent: [] as string[] };
+    const c = freshSamples([ev(5, 1), ev(5, 2)], same);
+    const d = freshSamples([ev(5, 2), ev(5, 3)], same);
+    expect([...c, ...d].map((e) => e.clientX)).toEqual([1, 2, 3]);
+  });
+
+  it("draws an old line without the samples taken twice", async () => {
+    const { withoutRepeats } = await import(
+      "@/components/workspace/preview/ink-tools"
+    );
+    const xs = [306.8, 307.3, 307.8, 308.2, 308.7, 309.2, 307.8, 308.2, 309.7];
+    const out = withoutRepeats(xs.map((x) => [x, 0, 0.5]));
+    expect(out.map((p) => p[0])).toEqual([
+      306.8, 307.3, 307.8, 308.2, 308.7, 309.2, 309.7,
+    ]);
+  });
+});

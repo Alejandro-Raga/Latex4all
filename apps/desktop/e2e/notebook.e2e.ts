@@ -86,7 +86,16 @@ test("notebook: the eraser takes a line out; undo brings it back", async ({
     { x: box.x + 152, y: box.y + 240 },
   ]);
   await expect.poll(async () => (await strokes(page)).length).toBe(0);
-  await page.getByRole("button", { name: "Undo" }).click();
+  // Undo is in the notebook's bar (not shown here): as it does.
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        notebooks: { getState: () => { undo: (id: string) => void } };
+      }
+    ).notebooks
+      .getState()
+      .undo("nb-e2e"),
+  );
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
 });
 
@@ -139,4 +148,24 @@ test("notebook: text tool adds a box that's typed in", async ({ page }) => {
   );
   expect(texts.map((t) => t.text)).toEqual(["Key idea: priors"]);
   await expect(page.getByText("Key idea: priors")).toBeVisible();
+});
+
+test("notebook: the part eraser cuts a line in two", async ({ page }) => {
+  const box = await firstPage(page);
+  await draw(page, [
+    { x: box.x + 60, y: box.y + 200 },
+    { x: box.x + 200, y: box.y + 205 },
+    { x: box.x + 340, y: box.y + 210 },
+  ]);
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  await page.getByRole("button", { name: "Eraser" }).click();
+  await page.getByRole("button", { name: "Part" }).click();
+  await draw(page, [
+    { x: box.x + 200, y: box.y + 160 },
+    { x: box.x + 202, y: box.y + 250 },
+  ]);
+  await expect.poll(async () => (await strokes(page)).length).toBe(2);
+  const cut = (await strokes(page)) as unknown as { cut?: boolean[] }[];
+  expect(cut[0].cut).toEqual([false, true]);
+  expect(cut[1].cut).toEqual([true, false]);
 });

@@ -900,12 +900,47 @@ export function PaperReader({
   annotationsRef.current = annotations;
   const erased = useRef(new Set<string>());
   const onErase = useCallback(
-    (at: { pageIndex: number; x: number; y: number; radius: number }) => {
+    (at: { pageIndex: number; points: [number, number][]; radius: number }) => {
       // Whole lines, or only the part passed over (the palette says).
       const rub = choiceRef.current.eraser.mode === "part" ? erasePart : erase;
+      // All the frame's points over one drawing: what's left, or null if
+      // untouched. Points away from its box are passed by.
+      const rubAll = <
+        T extends {
+          paths?: number[][];
+          pressures?: number[][];
+          width?: number;
+        },
+      >(
+        a: T,
+        box?: number[],
+      ) => {
+        const paths = a.paths ?? [];
+        if (!paths.length) return null;
+        const [x1, y1, x2, y2] = box ?? inkBox(paths);
+        const reach = at.radius + (a.width ?? 2);
+        let cur: { paths: number[][]; pressures?: number[][]; width?: number } =
+          a as never;
+        let touched = false;
+        for (const [x, y] of at.points) {
+          if (
+            x < x1 - reach ||
+            x > x2 + reach ||
+            y < y1 - reach ||
+            y > y2 + reach
+          )
+            continue;
+          const left = rub(cur, x, y, at.radius);
+          if (!left) continue;
+          touched = true;
+          cur = { ...cur, paths: left.paths, pressures: left.pressures };
+          if (!left.paths.length) break;
+        }
+        return touched ? { paths: cur.paths, pressures: cur.pressures } : null;
+      };
       const d = draftRef.current;
       if (d && d.pageIndex === at.pageIndex) {
-        const left = rub(d, at.x, at.y, at.radius);
+        const left = rubAll(d);
         if (left) {
           const next = left.paths.length
             ? { ...d, paths: left.paths, pressures: left.pressures ?? [] }
@@ -917,7 +952,7 @@ export function PaperReader({
       // Drawings still being saved.
       for (const a of inkingRef.current) {
         if (a.pageIndex !== at.pageIndex || !a.key) continue;
-        const left = rub(a, at.x, at.y, at.radius);
+        const left = rubAll(a);
         if (!left) continue;
         inkEdits.current.set(a.key, left);
         setInking((list) =>
@@ -940,7 +975,7 @@ export function PaperReader({
       for (const a of annotationsRef.current) {
         if (a.type !== "ink" || a.pageIndex !== at.pageIndex || !a.key)
           continue;
-        const left = rub(a, at.x, at.y, at.radius);
+        const left = rubAll(a);
         if (!left) continue;
         erased.current.add(a.key);
         change(
@@ -2240,25 +2275,45 @@ function PanelButtons({ at }: { at: "start" | "end" }) {
       <LibraryPanelIcon className="size-5" />
     </Button>
   ) : (
-    <Button
-      variant={side ? "secondary" : "ghost"}
-      size="icon"
-      className="size-10 shrink-0"
-      aria-pressed={Boolean(side)}
-      title="Vault"
-      aria-label="Show the vault"
-      onClick={() => {
-        const st = useIPadPanels.getState();
-        useIPadPanels.setState({
-          side: st.side
-            ? null
-            : st.lastSide === "paper" && !st.second
-              ? "note"
-              : (st.lastSide ?? (st.second ? "paper" : "note")),
-        });
-      }}
-    >
-      <NotebookTextIcon className="size-5" />
-    </Button>
+    <>
+      <Button
+        variant={side === "notebook" ? "secondary" : "ghost"}
+        size="icon"
+        className="size-10 shrink-0"
+        aria-pressed={side === "notebook"}
+        title="Notebook"
+        aria-label="Show the notebook"
+        onClick={() =>
+          useIPadPanels.setState({
+            side: side === "notebook" ? null : "notebook",
+          })
+        }
+      >
+        <NotebookPenIcon className="size-5" />
+      </Button>
+      <Button
+        variant={side === "note" || side === "paper" ? "secondary" : "ghost"}
+        size="icon"
+        className="size-10 shrink-0"
+        aria-pressed={side === "note" || side === "paper"}
+        title="Vault"
+        aria-label="Show the vault"
+        onClick={() => {
+          const st = useIPadPanels.getState();
+          useIPadPanels.setState({
+            side:
+              st.side === "note" || st.side === "paper"
+                ? null
+                : st.lastSide === "paper" && st.second
+                  ? "paper"
+                  : st.second && !st.lastSide
+                    ? "paper"
+                    : "note",
+          });
+        }}
+      >
+        <NotebookTextIcon className="size-5" />
+      </Button>
+    </>
   );
 }

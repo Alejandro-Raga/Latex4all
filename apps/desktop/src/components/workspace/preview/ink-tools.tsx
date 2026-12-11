@@ -319,9 +319,10 @@ export function InkPalette({
       role="toolbar"
       aria-label="Drawing"
       data-floating={at ? "" : undefined}
+      data-ink-docked={docked ? "" : undefined}
       className={cn(
         docked
-          ? "flex flex-wrap items-center gap-0.5 px-1.5 py-1"
+          ? "flex flex-nowrap items-center gap-0.5 overflow-x-auto px-1.5 py-1"
           : "fixed z-40 flex items-center gap-1 rounded-2xl border border-border bg-popover px-2 py-1.5 shadow-xl",
         docked
           ? ""
@@ -509,17 +510,19 @@ export function InkPalette({
           ))}
         </>
       )}
-      <span className="mx-1 h-7 w-px bg-border" />
-      <button
-        type="button"
-        title="Undo"
-        aria-label="Undo"
-        onClick={onUndo}
-        className="flex size-11 items-center justify-center rounded-xl text-muted-foreground"
-      >
-        <Undo2Icon className="size-5" />
-      </button>
-      {onRedo && (
+      {!docked && <span className="mx-1 h-7 w-px bg-border" />}
+      {!docked && (
+        <button
+          type="button"
+          title="Undo"
+          aria-label="Undo"
+          onClick={onUndo}
+          className="flex size-11 items-center justify-center rounded-xl text-muted-foreground"
+        >
+          <Undo2Icon className="size-5" />
+        </button>
+      )}
+      {onRedo && !docked && (
         <button
           type="button"
           title="Redo"
@@ -613,9 +616,10 @@ export function inkOptions(tool: InkTool, width: number) {
     thinning: 1,
     easing: pressureCurve(brush.curve),
     smoothing: 0.5,
-    // Procreate's StreamLine 0 is the Pencil as it went; a touch here
-    // still evens out its samples.
-    streamline: 0.1 + brush.streamline * 0.75,
+    // Procreate's StreamLine 0 is the Pencil as it went, but Procreate
+    // evens out the Pencil's samples first; this does it here (without it
+    // the pen's line came out choppy).
+    streamline: 0.28 + brush.streamline * 0.6,
     simulatePressure: false,
     start: {
       taper: brush.taperStart * full * 10,
@@ -630,13 +634,159 @@ export function inkOptions(tool: InkTool, width: number) {
   };
 }
 
+/**
+ * The Pencil's samples not already taken: WebKit's getCoalescedEvents on
+ * the iPad hands back samples an earlier event gave too, and taken again
+ * the line went back over itself (choppy). By time; samples timed alike,
+ * by where they are (one of the last few is the same one).
+ */
+export function freshSamples(
+  events: PointerEvent[],
+  seen: { t: number; recent: string[] },
+): PointerEvent[] {
+  const out: PointerEvent[] = [];
+  for (const ev of events) {
+    const at = `${ev.clientX},${ev.clientY}`;
+    if (ev.timeStamp < seen.t) continue;
+    if (ev.timeStamp === seen.t && seen.recent.includes(at)) continue;
+    seen.t = ev.timeStamp;
+    seen.recent.push(at);
+    if (seen.recent.length > 24) seen.recent.shift();
+    out.push(ev);
+  }
+  return out;
+}
+
+/**
+ * A line's points with the samples taken twice left out (a point the same
+ * as one of the last few before it): lines drawn before freshSamples went
+ * back over themselves, and are drawn as they were meant.
+ */
+export function withoutRepeats(
+  pts: [number, number, number][],
+): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (const p of pts) {
+    let repeat = false;
+    for (let j = out.length - 1; j >= 0 && j >= out.length - 16; j--) {
+      if (
+        Math.abs(out[j][0] - p[0]) < 1e-6 &&
+        Math.abs(out[j][1] - p[1]) < 1e-6
+      ) {
+        repeat = true;
+        break;
+      }
+    }
+    if (!repeat) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * A line's points with the jitter under a pixel taken out: each averaged
+ * with its neighbours along the line (a Gaussian, `sigma` wide, in the
+ * line's own units), less near its ends, its first and last points kept.
+ * The Pencil's positions come in steps of a pixel; joined as they are, a
+ * thin pen's line showed every step. Nothing is added after the tip, so
+ * the line doesn't lag behind it.
+ */
+export function denoised(
+  pts: [number, number, number][],
+  sigma = 1.3,
+): [number, number, number][] {
+  const n = pts.length;
+  if (n < 3) return pts;
+  const arc = new Float64Array(n);
+  for (let i = 1; i < n; i++)
+    arc[i] =
+      arc[i - 1] +
+      Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const total = arc[n - 1];
+  const out: [number, number, number][] = [pts[0]];
+  for (let i = 1; i < n - 1; i++) {
+    // At least as wide as the samples are apart here (sparse samples, a
+    // quick stroke, still reach their neighbours).
+    const spacing = (arc[i + 1] - arc[i - 1]) / 2;
+    const sg = Math.min(
+      Math.max(sigma, spacing * 0.8),
+      arc[i] / 2,
+      (total - arc[i]) / 2,
+    );
+    if (sg <= 0.01) {
+      out.push(pts[i]);
+      continue;
+    }
+    let wx = 0;
+    let wy = 0;
+    let w = 0;
+    for (let j = i; j >= 0 && arc[i] - arc[j] <= 3 * sg; j--) {
+      const d = arc[i] - arc[j];
+      const k = Math.exp((-d * d) / (2 * sg * sg));
+      wx += pts[j][0] * k;
+      wy += pts[j][1] * k;
+      w += k;
+    }
+    for (let j = i + 1; j < n && arc[j] - arc[i] <= 3 * sg; j++) {
+      const d = arc[j] - arc[i];
+      const k = Math.exp((-d * d) / (2 * sg * sg));
+      wx += pts[j][0] * k;
+      wy += pts[j][1] * k;
+      w += k;
+    }
+    out.push([wx / w, wy / w, pts[i][2]]);
+  }
+  out.push(pts[n - 1]);
+  return out;
+}
+
+/**
+ * A line's points with a smooth curve run through them (Catmull-Rom),
+ * points added about every `step` along it: the Pencil's samples joined
+ * straight left a quick stroke a polygon, its corners showing. The
+ * pressure between two samples goes from one to the other.
+ */
+export function smoothed(
+  pts: [number, number, number][],
+  step = 1.2,
+): [number, number, number][] {
+  if (pts.length < 3) return pts;
+  const out: [number, number, number][] = [pts[0]];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p0 = pts[i - 1] ?? pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] ?? p2;
+    const n = Math.min(
+      24,
+      Math.floor(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step),
+    );
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const at = (j: 0 | 1) =>
+        0.5 *
+        (2 * p1[j] +
+          (p2[j] - p0[j]) * t +
+          (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 +
+          (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3);
+      out.push([at(0), at(1), p1[2] + (p2[2] - p1[2]) * t]);
+    }
+    out.push(p2);
+  }
+  return out;
+}
+
 /** A line's outline as SVG path data, from its points [x, y, pressure]. */
 export function inkOutline(
   points: [number, number, number][],
   tool: InkTool,
   width: number,
 ): string {
-  const outline = getStroke(points, inkOptions(tool, width));
+  const outline = getStroke(
+    smoothed(denoised(withoutRepeats(points), width * 0.35 + 0.5)),
+    inkOptions(tool, width),
+  );
   if (outline.length < 2) return "";
   const f = (n: number) => Math.round(n * 100) / 100;
   // Through the midpoints between the outline's points: smooth, as drawn.

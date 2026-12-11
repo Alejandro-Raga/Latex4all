@@ -918,3 +918,18 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
   background-color: rgba(255, 140, 0, 0.55);
   box-shadow: 0 0 0 2px rgba(255, 140, 0, 0.8);
 }
+
+/* The drawing tools in a notebook's bar: one row, a little smaller. */
+[data-ink-docked] .size-11 {
+  width: 2.125rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+}
+[data-ink-docked] .h-11 {
+  height: 2.25rem;
+  flex-shrink: 0;
+}
+[data-ink-docked] .size-7 {
+  width: 1.5rem;
+  height: 1.5rem;
+}

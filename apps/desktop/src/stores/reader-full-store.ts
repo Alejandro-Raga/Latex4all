@@ -65,8 +65,8 @@ export type Edge = "left" | "right" | "top" | "bottom";
 export interface IPadPanels {
   library: boolean;
   side: "note" | "notebook" | "paper" | null;
-  /** The side last shown (the Vault button brings it back). */
-  lastSide?: "note" | "notebook" | "paper";
+  /** The vault's side last shown (the Vault button brings it back). */
+  lastSide?: "note" | "paper";
   /** The paper read, whose note the pane shows; its name. */
   itemKey?: string;
   label?: string;

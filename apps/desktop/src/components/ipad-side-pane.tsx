@@ -48,9 +48,11 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
   const side = useIPadPanels((s) => s.side);
   const full = useReaderFull((s) => s.on);
   const open = Boolean(side) && full;
-  // The side shown, for the Vault button to bring back.
+  // The vault's side shown (note or second paper), for the Vault button
+  // to bring back.
   useEffect(() => {
-    if (side) useIPadPanels.setState({ lastSide: side });
+    if (side === "note" || side === "paper")
+      useIPadPanels.setState({ lastSide: side });
   }, [side]);
   const vertical = edge === "top" || edge === "bottom";
   const before = edge === "left" || edge === "top";
@@ -167,7 +169,7 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
         <div
           ref={paneRef}
           role="complementary"
-          aria-label="Beside the paper"
+          aria-label={side === "notebook" ? "Notebook" : "Beside the paper"}
           className={cn(
             "z-30 flex min-h-0 min-w-0 flex-col bg-background",
             {
@@ -180,14 +182,16 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
           )}
           style={paneStyle}
         >
-          <SideHeader />
+          {side !== "notebook" && <SideHeader />}
           <div className="relative min-h-0 flex-1">
             {side === "paper" ? (
               <SecondPaper />
             ) : side === "notebook" ? (
               <PanelBoundary name="Notebook">
                 <Suspense fallback={<Spinner />}>
-                  <NotebookPane />
+                  <NotebookPane
+                    onClose={() => useIPadPanels.setState({ side: null })}
+                  />
                 </Suspense>
               </PanelBoundary>
             ) : (
@@ -237,14 +241,6 @@ function SideHeader() {
       </button>
       <button
         type="button"
-        className={tab(side === "notebook")}
-        aria-pressed={side === "notebook"}
-        onClick={() => useIPadPanels.setState({ side: "notebook" })}
-      >
-        Notebook
-      </button>
-      <button
-        type="button"
         className={tab(side === "paper")}
         aria-pressed={side === "paper"}
         onClick={() =>
@@ -253,7 +249,7 @@ function SideHeader() {
             : useIPadPanels.setState({ picking: true, library: true })
         }
       >
-        {second ? "Second paper" : "Second paper…"}
+        {second ? "Second paper" : "Open a second paper…"}
       </button>
       <span className="flex-1" />
       {side === "paper" && second && (

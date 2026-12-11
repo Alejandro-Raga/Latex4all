@@ -11,7 +11,10 @@ import {
   NotebookPenIcon,
   PencilIcon,
   PlusIcon,
+  Redo2Icon,
   Trash2Icon,
+  Undo2Icon,
+  XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -42,7 +45,7 @@ import { NotebookView } from "./notebook-view";
 const chosenKey = (itemKey: string | undefined) =>
   itemKey ? `notebook-beside-${itemKey}` : "notebook-beside";
 
-export default function NotebookPane() {
+export default function NotebookPane({ onClose }: { onClose?: () => void }) {
   const itemKey = useIPadPanels((s) => s.itemKey);
   const label = useIPadPanels((s) => s.label);
   const [id, setId] = useState<string | null>(null);
@@ -107,6 +110,7 @@ export default function NotebookPane() {
           itemKey={itemKey}
           label={label}
           onChoose={choose}
+          onClose={onClose}
         />
       }
     />
@@ -118,12 +122,16 @@ function NotebookBar({
   itemKey,
   label,
   onChoose,
+  onClose,
 }: {
   id: string;
   itemKey?: string;
   label?: string;
   onChoose: (id: string | null) => void;
+  onClose?: () => void;
 }) {
+  const canUndo = useNotebooks((s) => Boolean(s.history[id]?.undo.length));
+  const canRedo = useNotebooks((s) => Boolean(s.history[id]?.redo.length));
   const metas = useNotebooks((s) => s.metas);
   const meta = metas[id];
   const [naming, setNaming] = useState<"new" | "rename" | null>(null);
@@ -245,7 +253,38 @@ function NotebookBar({
         </DropdownMenuContent>
       </DropdownMenu>
       <span className="flex-1" />
+      <button
+        type="button"
+        title="Undo"
+        aria-label="Undo"
+        disabled={!canUndo}
+        onClick={() => useNotebooks.getState().undo(id)}
+        className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground disabled:opacity-35"
+      >
+        <Undo2Icon className="size-5" />
+      </button>
+      <button
+        type="button"
+        title="Redo"
+        aria-label="Redo"
+        disabled={!canRedo}
+        onClick={() => useNotebooks.getState().redo(id)}
+        className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground disabled:opacity-35"
+      >
+        <Redo2Icon className="size-5" />
+      </button>
       <PaperPicker meta={meta} />
+      {onClose && (
+        <button
+          type="button"
+          title="Close"
+          aria-label="Close the notebook"
+          onClick={onClose}
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground"
+        >
+          <XIcon className="size-5" />
+        </button>
+      )}
     </div>
   );
 }

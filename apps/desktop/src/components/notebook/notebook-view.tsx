@@ -31,13 +31,14 @@ import {
 } from "react";
 import {
   ERASER_SIZES,
-  erasePart,
+  freshSamples,
   InkPalette,
   PENS,
   touches,
   useInkChoice,
 } from "@/components/workspace/preview/ink-tools";
 import {
+  cutStroke,
   emptyPage,
   moved,
   newId,
@@ -192,6 +193,12 @@ export function NotebookView({
       hold: number | null;
       down: { x: number; y: number };
       moved: boolean;
+      /** The eraser: the page as it's being erased (kept when it's
+       *  lifted), and its points waiting for the next frame. */
+      work: Page | null;
+      queue: [number, number][];
+      /** The samples taken so far (freshSamples). */
+      seen: { t: number; recent: string[] };
     };
     let line: Line | null = null;
     let frame = 0;
@@ -270,74 +277,84 @@ export function NotebookView({
     const eraserRadius = (sc: number) =>
       ERASER_SIZES[now.current.choice.eraser.size] / 2 / sc;
 
-    const redraw = (page: string) => {
-      const h = handles.current.get(page);
-      const c = h?.canvas?.getContext("2d");
-      if (!h || !c) return;
-      const p = getPage(page);
-      drawPage(c, p, h.bs, now.current.meta?.tone ?? "white", h.hidden);
-      h.drawn = p;
-    };
-
-    const eraseAt = (l: Line, x: number, y: number) => {
-      const page = getPage(l.page);
+    // The eraser: a frame's points at once, over a copy of the page, drawn
+    // onto the page's canvas; the page itself changes when it's lifted (one
+    // change, one undo), not at each of the Pencil's 240 samples a second.
+    let eraseFrame = 0;
+    const eraseNow = () => {
+      eraseFrame = 0;
+      const l = line;
+      if (!l || l.kind !== "erase" || !l.work || !l.queue.length) return;
       const r = eraserRadius(l.s);
       const whole = now.current.choice.eraser.mode === "line";
+      let strokes = l.work.strokes;
       let changed = false;
-      const out: Stroke[] = [];
-      for (const st of page.strokes) {
-        const [a, b, c, d] = strokeBox(st);
-        if (x < a - r || x > c + r || y < b - r || y > d + r) {
-          out.push(st);
-          continue;
+      for (const [x, y] of l.queue) {
+        let hit = false;
+        const out: Stroke[] = [];
+        for (const st of strokes) {
+          const [a, b, c, d] = strokeBox(st);
+          if (x < a - r || x > c + r || y < b - r || y > d + r) {
+            out.push(st);
+            continue;
+          }
+          if (whole) {
+            if (touches(st.path, st.width, x, y, r)) hit = true;
+            else out.push(st);
+            continue;
+          }
+          const pieces = cutStroke(st, x, y, r);
+          if (!pieces) out.push(st);
+          else {
+            hit = true;
+            out.push(...pieces);
+          }
         }
-        if (whole) {
-          if (touches(st.path, st.width, x, y, r)) changed = true;
-          else out.push(st);
-          continue;
+        if (hit) {
+          strokes = out;
+          changed = true;
         }
-        const cut = erasePart(
-          { paths: [st.path], pressures: [st.pressure], width: st.width },
-          x,
-          y,
-          r,
-        );
-        if (!cut) {
-          out.push(st);
-          continue;
-        }
-        changed = true;
-        cut.paths.forEach((path, i) =>
-          out.push({
-            ...st,
-            id: newId(),
-            path,
-            pressure: cut.pressures?.[i] ?? path.map(() => 0.5),
-          }),
-        );
       }
+      l.queue = [];
       if (!changed) return;
-      edit(id, l.page, { ...page, strokes: out }, l.group);
-      redraw(l.page);
+      l.work = { ...l.work, strokes };
+      const h = handles.current.get(l.page);
+      const c = h?.canvas?.getContext("2d");
+      if (h && c) {
+        drawPage(c, l.work, h.bs, now.current.meta?.tone ?? "white", h.hidden);
+        h.drawn = l.work;
+      }
     };
 
+    // The Pencil's samples: one kept once it has moved a screen pixel (the
+    // hand's tremor below that, kept, made the line lumpy), its pressure
+    // evened out over the last few (the width no longer flickers with it).
     const addPoint = (l: Line, e: PointerEvent) => {
       const [x, y] = toPage(l, e.clientX, e.clientY);
       const last = l.pts[l.pts.length - 1];
-      if (last && Math.hypot(x - last[0], y - last[1]) < 0.25 / l.s) return;
-      const p = e.pointerType === "pen" ? clampPressure(e.pressure) : 0.5;
-      if (l.kind === "erase" && last) {
+      const raw = e.pointerType === "pen" ? clampPressure(e.pressure) : 0.5;
+      const p = last ? last[2] + (raw - last[2]) * 0.35 : raw;
+      if (last && Math.hypot(x - last[0], y - last[1]) < 1 / l.s) {
+        // Still, pressing harder or lighter: the width follows.
+        if (l.kind === "ink") last[2] = p;
+        return;
+      }
+      if (l.kind === "erase") {
         // Fast strokes: the points between too, none skipped.
         const r = eraserRadius(l.s);
-        const steps = Math.ceil(Math.hypot(x - last[0], y - last[1]) / r);
-        for (let i = 1; i <= steps; i++)
-          eraseAt(
-            l,
-            last[0] + ((x - last[0]) * i) / steps,
-            last[1] + ((y - last[1]) * i) / steps,
+        if (last) {
+          const steps = Math.min(
+            40,
+            Math.ceil(Math.hypot(x - last[0], y - last[1]) / (r * 0.7)),
           );
-      } else if (l.kind === "erase") {
-        eraseAt(l, x, y);
+          for (let i = 1; i < steps; i++)
+            l.queue.push([
+              last[0] + ((x - last[0]) * i) / steps,
+              last[1] + ((y - last[1]) * i) / steps,
+            ]);
+        }
+        l.queue.push([x, y]);
+        if (!eraseFrame) eraseFrame = requestAnimationFrame(eraseNow);
       }
       l.pts.push([x, y, p]);
     };
@@ -386,6 +403,9 @@ export function NotebookView({
         hold: null,
         down: { x: e.clientX, y: e.clientY },
         moved: false,
+        work: kind === "erase" ? getPage(page) : null,
+        queue: [],
+        seen: { t: e.timeStamp, recent: [`${e.clientX},${e.clientY}`] },
       };
       if (kind === "text") return;
       e.preventDefault();
@@ -417,7 +437,8 @@ export function NotebookView({
         l.moved = true;
       if (l.kind === "text" || l.shape) return;
       const samples = e.getCoalescedEvents?.() ?? [];
-      for (const ev of samples.length ? samples : [e]) addPoint(l, ev);
+      for (const ev of freshSamples(samples.length ? samples : [e], l.seen))
+        addPoint(l, ev);
       if (l.kind === "ink") {
         // Held still at the end: a shape, soon (a move starts it over).
         if (Math.hypot(e.clientX - l.still.x, e.clientY - l.still.y) > 3) {
@@ -430,11 +451,7 @@ export function NotebookView({
           ).getPredictedEvents?.() ?? [];
         l.ahead = predicted.slice(0, 3).map((ev) => {
           const [x, y] = toPage(l, ev.clientX, ev.clientY);
-          return [
-            x,
-            y,
-            ev.pointerType === "pen" ? clampPressure(ev.pressure) : 0.5,
-          ] as Point;
+          return [x, y, l.pts[l.pts.length - 1]?.[2] ?? 0.5] as Point;
         });
       }
       paintSoon();
@@ -443,6 +460,9 @@ export function NotebookView({
     const onUp = (e: PointerEvent) => {
       const l = line;
       if (!l || e.pointerId !== l.pointerId) return;
+      if (l.kind === "erase") eraseNow();
+      if (eraseFrame) cancelAnimationFrame(eraseFrame);
+      eraseFrame = 0;
       line = null;
       if (l.hold !== null) window.clearTimeout(l.hold);
       if (frame) cancelAnimationFrame(frame);
@@ -468,6 +488,11 @@ export function NotebookView({
       }
       if (l.kind === "erase") {
         clearLive();
+        if (l.work && l.work !== getPage(l.page)) {
+          edit(id, l.page, l.work);
+          const h = handles.current.get(l.page);
+          if (h) h.drawn = l.work;
+        }
         return;
       }
       // The line kept, drawn onto its page in the same frame the live one
@@ -609,6 +634,7 @@ export function NotebookView({
     window.addEventListener("pencil-squeeze", onPencil);
     return () => {
       if (frame) cancelAnimationFrame(frame);
+      if (eraseFrame) cancelAnimationFrame(eraseFrame);
       scroller.removeEventListener("pointerdown", onDown);
       scroller.removeEventListener("pointermove", onMove);
       scroller.removeEventListener("pointerup", onUp);
@@ -640,22 +666,6 @@ export function NotebookView({
     el.scrollTop = a.y * a.k - a.vy;
   }, [zoom]);
 
-  // The tools' bar as tall as it has been at this width: picking another
-  // tool (fewer options) doesn't move the pages under the Pencil.
-  const toolsRef = useRef<HTMLDivElement>(null);
-  const [toolsHeight, setToolsHeight] = useState(0);
-  const hasMeta = Boolean(meta);
-  useEffect(() => setToolsHeight(0), [width]);
-  useLayoutEffect(() => {
-    const el = toolsRef.current?.firstElementChild as HTMLElement | null;
-    if (!el) return;
-    const seen = new ResizeObserver(() =>
-      setToolsHeight((h) => Math.max(h, el.offsetHeight)),
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [hasMeta]);
-
   const removePage = useNotebooks((st) => st.deletePage);
   const addPage = useNotebooks((st) => st.addPage);
 
@@ -668,17 +678,12 @@ export function NotebookView({
       }
     >
       {header}
-      <div
-        ref={toolsRef}
-        className="shrink-0 border-b"
-        style={{ minHeight: toolsHeight || undefined }}
-      >
+      <div className="shrink-0 border-b">
         <InkPalette
           docked
           choice={choice}
           onChange={setChoice}
           onUndo={() => useNotebooks.getState().undo(id)}
-          onRedo={() => useNotebooks.getState().redo(id)}
           extra={EXTRA}
           extraOn={extra}
           onExtra={(x) => setExtra(x as Extra)}

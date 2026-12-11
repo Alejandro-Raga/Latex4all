@@ -6,7 +6,12 @@
  * the same function in the same units, so nothing shifts when it's lifted.
  */
 import { getStroke } from "perfect-freehand";
-import { inkOptions } from "@/components/workspace/preview/ink-tools";
+import {
+  denoised,
+  inkOptions,
+  smoothed,
+  withoutRepeats,
+} from "@/components/workspace/preview/ink-tools";
 import {
   PAGE_H,
   PAGE_W,
@@ -60,20 +65,40 @@ export function inkOn(color: string, tone: PaperTone): string {
 
 export const HIGHLIGHT_ALPHA = 0.38;
 
-function options(s: { tool: Stroke["tool"]; width: number; shape?: boolean }) {
+type Shaping = {
+  tool: Stroke["tool"];
+  width: number;
+  shape?: boolean;
+  cut?: [boolean, boolean];
+};
+
+function options(s: Shaping) {
   const o = inkOptions(s.tool, s.width);
-  if (!s.shape || s.tool === "highlighter") return o;
-  // A shape: even, its ends round (no taper).
-  return { ...o, start: { cap: true }, end: { cap: true } };
+  if (s.tool === "highlighter") return o;
+  // A shape: even, its ends round (no taper). A cut end: blunt.
+  const blunt = { cap: true };
+  return {
+    ...o,
+    start: s.shape || s.cut?.[0] ? blunt : o.start,
+    end: s.shape || s.cut?.[1] ? blunt : o.end,
+  };
 }
 
 /** The stroke's outline (perfect-freehand), in page units. */
 export function outline(
   points: Point[],
-  s: { tool: Stroke["tool"]; width: number; shape?: boolean },
+  s: Shaping,
   last: boolean,
 ): number[][] {
-  return getStroke(points, { ...options(s), last });
+  // A shape's points are its own (already even); a hand's, run through a
+  // smooth curve.
+  return getStroke(
+    s.shape ? points : smoothed(denoised(withoutRepeats(points))),
+    {
+      ...options(s),
+      last,
+    },
+  );
 }
 
 /** An outline as a path to fill: through the midpoints, smooth. */

@@ -23,6 +23,8 @@ export interface Stroke {
   pressure: number[];
   /** Snapped to a shape: drawn evenly, without the pen's tapered ends. */
   shape?: boolean;
+  /** Its start and end cut by the eraser: blunt, not tapered. */
+  cut?: [boolean, boolean];
 }
 
 export interface TextBox {
@@ -365,4 +367,46 @@ export function recognizeShape(
     return { kind: "polygon", path: sampled([...poly, poly[0]]) };
   }
   return null;
+}
+
+/**
+ * A stroke with what the eraser passed over (within `r` of x, y) taken
+ * out: the pieces either side, their cut ends blunt (not tapered as a pen
+ * line's own ends are). Null if it wasn't touched.
+ */
+export function cutStroke(
+  s: Stroke,
+  x: number,
+  y: number,
+  r: number,
+): Stroke[] | null {
+  const reach = r + s.width / 2;
+  const n = s.path.length / 2;
+  const pieces: Stroke[] = [];
+  let from = -1;
+  let touched = false;
+  const end = (to: number) => {
+    // [from, to): a piece of two points or more.
+    if (from >= 0 && to - from >= 2) {
+      const was = s.cut ?? [false, false];
+      pieces.push({
+        ...s,
+        id: newId(),
+        path: s.path.slice(from * 2, to * 2),
+        pressure: s.pressure.slice(from, to),
+        cut: [from === 0 ? was[0] : true, to === n ? was[1] : true],
+      });
+    }
+    from = -1;
+  };
+  for (let i = 0; i < n; i++) {
+    if (Math.hypot(s.path[2 * i] - x, s.path[2 * i + 1] - y) <= reach) {
+      touched = true;
+      end(i);
+    } else if (from < 0) {
+      from = i;
+    }
+  }
+  end(n);
+  return touched ? pieces : null;
 }
