@@ -616,10 +616,11 @@ export function inkOptions(tool: InkTool, width: number) {
     thinning: 1,
     easing: pressureCurve(brush.curve),
     smoothing: 0.5,
-    // Procreate's StreamLine 0 is the Pencil as it went, but Procreate
-    // evens out the Pencil's samples first; this does it here (without it
-    // the pen's line came out choppy).
-    streamline: 0.28 + brush.streamline * 0.6,
+    // Procreate's StreamLine 0 is the Pencil as it went; a touch here
+    // still evens out its samples. (The line's chop was samples taken
+    // twice, freshSamples; more streamline only made it lag and blunted
+    // dots.)
+    streamline: 0.1 + brush.streamline * 0.75,
     simulatePressure: false,
     start: {
       taper: brush.taperStart * full * 10,
@@ -777,16 +778,58 @@ export function smoothed(
   return out;
 }
 
+/**
+ * A line's outline (perfect-freehand), from its points [x, y, pressure]:
+ * evened out and curved through its samples, shaped by its pen. A tap, or
+ * a line hardly longer than the pen is wide (the point of an i, a full
+ * stop), is a round dot as firm as it was pressed; a short line's tapered
+ * ends are no longer than a third of it each (tapers as long as a word's
+ * stroke left short ones a faint wisp). A shape is even, round at its
+ * ends; a cut end (the eraser's) blunt.
+ */
+export function penOutline(
+  points: [number, number, number][],
+  tool: InkTool,
+  width: number,
+  how: { shape?: boolean; cut?: [boolean, boolean]; last?: boolean } = {},
+): number[][] {
+  const last = how.last ?? true;
+  let pts = how.shape
+    ? points
+    : smoothed(denoised(withoutRepeats(points), width * 0.35 + 0.5));
+  const o = inkOptions(tool, width);
+  if (tool === "highlighter" || !("taper" in o.start) || !("taper" in o.end))
+    return getStroke(pts, { ...o, last });
+  const blunt = { cap: true };
+  let length = 0;
+  for (let i = 1; i < pts.length; i++)
+    length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  if (!how.shape && length < o.size * 3) {
+    const firm = Math.max(...pts.map((q) => q[2]));
+    pts = pts.map(([x, y]) => [x, y, firm]);
+    return getStroke(pts, { ...o, start: blunt, end: blunt, last });
+  }
+  return getStroke(pts, {
+    ...o,
+    start:
+      how.shape || how.cut?.[0]
+        ? blunt
+        : { ...o.start, taper: Math.min(o.start.taper ?? 0, length * 0.3) },
+    end:
+      how.shape || how.cut?.[1]
+        ? blunt
+        : { ...o.end, taper: Math.min(o.end.taper ?? 0, length * 0.3) },
+    last,
+  });
+}
+
 /** A line's outline as SVG path data, from its points [x, y, pressure]. */
 export function inkOutline(
   points: [number, number, number][],
   tool: InkTool,
   width: number,
 ): string {
-  const outline = getStroke(
-    smoothed(denoised(withoutRepeats(points), width * 0.35 + 0.5)),
-    inkOptions(tool, width),
-  );
+  const outline = penOutline(points, tool, width);
   if (outline.length < 2) return "";
   const f = (n: number) => Math.round(n * 100) / 100;
   // Through the midpoints between the outline's points: smooth, as drawn.

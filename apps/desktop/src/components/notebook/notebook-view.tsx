@@ -367,7 +367,8 @@ export function NotebookView({
       const [x, y] = toPage(l, e.clientX, e.clientY);
       const last = l.pts[l.pts.length - 1];
       const raw = e.pointerType === "pen" ? clampPressure(e.pressure) : 0.5;
-      const p = last ? last[2] + (raw - last[2]) * 0.35 : raw;
+      // Lightly: a quick tap's few samples still reach its pressure.
+      const p = last ? last[2] + (raw - last[2]) * 0.6 : raw;
       if (last && Math.hypot(x - last[0], y - last[1]) < 1 / l.s) {
         // Still, pressing harder or lighter: the width follows.
         if (l.kind === "ink") last[2] = p;

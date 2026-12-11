@@ -5,13 +5,7 @@
  * The line drawn while the Pencil is down and the line kept are shaped by
  * the same function in the same units, so nothing shifts when it's lifted.
  */
-import { getStroke } from "perfect-freehand";
-import {
-  denoised,
-  inkOptions,
-  smoothed,
-  withoutRepeats,
-} from "@/components/workspace/preview/ink-tools";
+import { penOutline } from "@/components/workspace/preview/ink-tools";
 import {
   PAGE_H,
   PAGE_W,
@@ -72,33 +66,17 @@ type Shaping = {
   cut?: [boolean, boolean];
 };
 
-function options(s: Shaping) {
-  const o = inkOptions(s.tool, s.width);
-  if (s.tool === "highlighter") return o;
-  // A shape: even, its ends round (no taper). A cut end: blunt.
-  const blunt = { cap: true };
-  return {
-    ...o,
-    start: s.shape || s.cut?.[0] ? blunt : o.start,
-    end: s.shape || s.cut?.[1] ? blunt : o.end,
-  };
-}
-
 /** The stroke's outline (perfect-freehand), in page units. */
 export function outline(
   points: Point[],
   s: Shaping,
   last: boolean,
 ): number[][] {
-  // A shape's points are its own (already even); a hand's, run through a
-  // smooth curve.
-  return getStroke(
-    s.shape ? points : smoothed(denoised(withoutRepeats(points))),
-    {
-      ...options(s),
-      last,
-    },
-  );
+  return penOutline(points, s.tool, s.width, {
+    shape: s.shape,
+    cut: s.cut,
+    last,
+  });
 }
 
 /** An outline as a path to fill: through the midpoints, smooth. */

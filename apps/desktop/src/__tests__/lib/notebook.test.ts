@@ -236,3 +236,37 @@ describe("the Pencil's samples taken once", () => {
     ]);
   });
 });
+
+describe("dots", () => {
+  const extent = (o: number[][]) => {
+    const xs = o.map((p) => p[0]);
+    const ys = o.map((p) => p[1]);
+    return Math.max(
+      Math.max(...xs) - Math.min(...xs),
+      Math.max(...ys) - Math.min(...ys),
+    );
+  };
+  it("a tap is a round dot about as wide as the pen's line", async () => {
+    const { penOutline } = await import(
+      "@/components/workspace/preview/ink-tools"
+    );
+    const tap = penOutline([[50, 50, 0.6]], "pen", 1.4);
+    const line: [number, number, number][] = [];
+    for (let i = 0; i <= 40; i++) line.push([i * 2, 0, 0.6]);
+    const mid = penOutline(line, "pen", 1.4);
+    // The line's thickness in its middle, from the outline's y spread there.
+    const ys = mid.filter((p) => p[0] > 30 && p[0] < 50).map((p) => p[1]);
+    const thick = Math.max(...ys) - Math.min(...ys);
+    expect(extent(tap)).toBeGreaterThan(thick * 0.8);
+  });
+  it("a short dash keeps its width (tapers no longer than a third of it)", async () => {
+    const { penOutline } = await import(
+      "@/components/workspace/preview/ink-tools"
+    );
+    const dash: [number, number, number][] = [];
+    for (let i = 0; i <= 6; i++) dash.push([i * 1.5, 0, 0.6]);
+    const o = penOutline(dash, "pen", 1.4);
+    const ys = o.filter((p) => p[0] > 3 && p[0] < 6).map((p) => p[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(1.5);
+  });
+});

@@ -240,3 +240,20 @@ test("notebook: two fingers tapped undo, three redo", async ({ page }) => {
   await tapWith(3);
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
 });
+
+test("notebook: a tap of the pen leaves a dot", async ({ page }) => {
+  const box = await firstPage(page);
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  await page.mouse.click(box.x + 200, box.y + 300);
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  const inked = await page.evaluate(() => {
+    const c = document.querySelector(
+      '[data-nb-page="p1"] canvas',
+    ) as HTMLCanvasElement;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++;
+    return n;
+  });
+  expect(inked).toBeGreaterThan(12);
+});
