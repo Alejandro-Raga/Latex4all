@@ -7,6 +7,18 @@ import { createLogger } from "./logger";
 const log = createLogger("lag");
 
 export function installLagMonitor(): void {
+  // How many frames a second the page is drawn at (120 on a ProMotion
+  // iPad when main.mm's switch took), measured once, a little after start.
+  window.setTimeout(() => {
+    let frames = 0;
+    const from = performance.now();
+    const count = () => {
+      frames++;
+      if (performance.now() - from < 1000) requestAnimationFrame(count);
+      else log.info(`page drawn at ${frames} frames a second`);
+    };
+    requestAnimationFrame(count);
+  }, 6000);
   let last = performance.now();
   window.setInterval(() => {
     const now = performance.now();

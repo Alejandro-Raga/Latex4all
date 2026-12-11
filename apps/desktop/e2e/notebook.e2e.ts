@@ -414,3 +414,24 @@ test("notebook: a Pencil stroke with no pointer events is drawn from its touches
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
   expect((await strokes(page))[0].path.length).toBeGreaterThan(8);
 });
+
+test("notebook: a line held to snap, then swung round its start", async ({
+  page,
+}) => {
+  const box = await firstPage(page);
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  const start = { x: box.x + 100, y: box.y + 200 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 150, start.y + 3, { steps: 12 });
+  await page.waitForTimeout(800);
+  // Snapped: swung down and out, the start kept.
+  await page.mouse.move(start.x + 40, start.y + 200, { steps: 10 });
+  await page.mouse.up();
+  const s = (await strokes(page))[0];
+  expect(s.shape).toBe(true);
+  const [ex, ey] = s.path.slice(-2);
+  const [sx, sy] = s.path.slice(0, 2);
+  // The end where the Pencil was let go (page units ≈ screen ÷ scale).
+  expect(ey - sy).toBeGreaterThan(ex - sx);
+});

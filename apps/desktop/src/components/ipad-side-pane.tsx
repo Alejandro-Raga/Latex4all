@@ -158,12 +158,14 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
     // window's title strip.
     ["--titlebar-height" as string]: "0px",
   };
+  // A finger's target: 40 points across the edge, half over the paper.
   const handleSide = {
-    left: "right-0 top-0 h-full w-4 translate-x-1/2 cursor-col-resize",
-    right: "left-0 top-0 h-full w-4 -translate-x-1/2 cursor-col-resize",
-    top: "bottom-0 left-0 w-full h-4 translate-y-1/2 cursor-row-resize",
-    bottom: "top-0 left-0 w-full h-4 -translate-y-1/2 cursor-row-resize",
+    left: "right-0 top-0 h-full w-10 translate-x-1/2 cursor-col-resize",
+    right: "left-0 top-0 h-full w-10 -translate-x-1/2 cursor-col-resize",
+    top: "bottom-0 left-0 w-full h-10 translate-y-1/2 cursor-row-resize",
+    bottom: "top-0 left-0 w-full h-10 -translate-y-1/2 cursor-row-resize",
   }[edge];
+  const [dragging, setDragging] = useState(false);
 
   return (
     <>
@@ -213,15 +215,25 @@ export function IPadSidePane({ edge }: { edge: Edge }) {
           <div
             role="separator"
             aria-label="Resize"
-            onPointerDown={drag}
+            onPointerDown={(e) => {
+              setDragging(true);
+              const done = () => {
+                setDragging(false);
+                window.removeEventListener("pointerup", done);
+                window.removeEventListener("pointercancel", done);
+              };
+              window.addEventListener("pointerup", done);
+              window.addEventListener("pointercancel", done);
+              drag(e);
+            }}
             className={cn("absolute z-10 touch-none", handleSide)}
           >
+            {/* The grip: a pill on the edge, the accent while dragged. */}
             <div
               className={cn(
-                "absolute rounded-full bg-border",
-                vertical
-                  ? "top-1/2 left-1/2 h-1 w-10 -translate-x-1/2 -translate-y-1/2"
-                  : "top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2",
+                "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm ring-4 ring-background transition-colors",
+                dragging ? "bg-primary" : "bg-muted-foreground/60",
+                vertical ? "h-1.5 w-16" : "h-16 w-1.5",
               )}
             />
           </div>

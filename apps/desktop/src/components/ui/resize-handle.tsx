@@ -1,4 +1,5 @@
 import { PanelResizeHandle } from "react-resizable-panels";
+import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,6 +24,8 @@ export function ResizeHandle({
   const vertical = direction === "vertical";
   return (
     <PanelResizeHandle
+      // A finger's target on the iPad (a pointer's is narrower).
+      hitAreaMargins={IS_IPAD ? { coarse: 22, fine: 22 } : undefined}
       className={cn(
         "group/handle relative z-10 flex shrink-0 items-center justify-center bg-border outline-none",
         vertical ? "w-px" : "h-px",
@@ -43,6 +46,11 @@ export function ResizeHandle({
           vertical
             ? "h-8 w-[3px] group-data-[resize-handle-state=drag]/handle:h-12"
             : "h-[3px] w-8 group-data-[resize-handle-state=drag]/handle:w-12",
+          // The iPad has no hover: the grip shows always, a size to find.
+          IS_IPAD &&
+            (vertical
+              ? "h-14 w-1.5 opacity-70 ring-4 ring-background"
+              : "h-1.5 w-14 opacity-70 ring-4 ring-background"),
         )}
       />
     </PanelResizeHandle>

@@ -854,6 +854,15 @@ export function PdfViewer({
     if (!pending || Math.abs(pending.nextScale - scale) > 0.001) return;
     pendingZoomScrollRef.current = null;
 
+    // A pinch's stretch, kept until now: taken off in the frame the pages
+    // have their new size (taken off at the lift, the pages showed at the
+    // old size for a frame, then jumped).
+    const stretched = contentRef.current;
+    if (stretched?.style.transform) {
+      stretched.style.transform = "";
+      stretched.style.willChange = "";
+    }
+
     const container = containerRef.current;
     if (!container) return;
 
@@ -1827,13 +1836,24 @@ export function PdfViewer({
       touchPinchRef.current = null;
       if (IS_IPAD) {
         const content = contentRef.current;
-        if (content) {
-          content.style.transform = "";
-          content.style.willChange = "";
-        }
+        const kept = content?.style.transform ?? "";
+        // Measured unstretched (where the point between the fingers is on
+        // its page), stretched again before anything is drawn: the stretch
+        // goes when the new size is laid out.
+        if (content) content.style.transform = "";
         if (Math.abs(stretch - 1) > 0.01) {
           zoomAtPoint(start.scale * stretch, start.x, start.y);
-        }
+          if (content && pendingZoomScrollRef.current) {
+            content.style.transform = kept;
+            // Never left stretched (a zoom that didn't come).
+            window.setTimeout(() => {
+              if (!touchPinchRef.current && content.style.transform) {
+                content.style.transform = "";
+                content.style.willChange = "";
+              }
+            }, 500);
+          } else if (content) content.style.willChange = "";
+        } else if (content) content.style.willChange = "";
         stretch = 1;
       }
     };

@@ -52,6 +52,8 @@ import {
   type TextBox,
   lassoed,
   scratchedOut,
+  adjustShape,
+  type ShapeKind,
 } from "@/lib/notebook/model";
 import {
   drawPage,
@@ -256,6 +258,13 @@ export function NotebookView({
       color: string;
       width: number;
       shape: number[] | null;
+      /** The shape as it snapped, its kind, and where the Pencil was then
+       *  (moving on from there adjusts it: adjustShape). */
+      snapped: {
+        kind: ShapeKind;
+        base: number[];
+        at: [number, number];
+      } | null;
       group: string;
       still: { x: number; y: number };
       hold: number | null;
@@ -473,6 +482,7 @@ export function NotebookView({
         color: ch.color[tool],
         width: PENS[tool].sizes[ch.size[tool]],
         shape: null,
+        snapped: null,
         group: newId(),
         still: { x: e.clientX, y: e.clientY },
         hold: null,
@@ -516,6 +526,12 @@ export function NotebookView({
         const shape = recognizeShape(flat);
         if (shape) {
           l.shape = shape.path;
+          const tip = l.pts[l.pts.length - 1];
+          l.snapped = {
+            kind: shape.kind,
+            base: shape.path,
+            at: [tip[0], tip[1]],
+          };
           l.ahead = [];
           paintSoon();
         }
@@ -527,7 +543,19 @@ export function NotebookView({
       if (!l || e.pointerId !== l.pointerId) return;
       if (Math.hypot(e.clientX - l.down.x, e.clientY - l.down.y) > 6)
         l.moved = true;
-      if (l.kind === "text" || l.shape) return;
+      if (l.kind === "text") return;
+      // A shape just snapped: the Pencil turns and sizes it as it moves.
+      if (l.shape) {
+        if (l.snapped) {
+          const [x, y] = toPage(l, e.clientX, e.clientY);
+          l.shape = adjustShape(l.snapped.kind, l.snapped.base, l.snapped.at, [
+            x,
+            y,
+          ]);
+          paintSoon();
+        }
+        return;
+      }
       const samples = e.getCoalescedEvents?.() ?? [];
       for (const ev of freshSamples(samples.length ? samples : [e], l.seen))
         addPoint(l, ev);
@@ -541,10 +569,21 @@ export function NotebookView({
           (
             e as PointerEvent & { getPredictedEvents?: () => PointerEvent[] }
           ).getPredictedEvents?.() ?? [];
-        l.ahead = predicted.slice(0, 3).map((ev) => {
-          const [x, y] = toPage(l, ev.clientX, ev.clientY);
-          return [x, y, l.pts[l.pts.length - 1]?.[2] ?? 0.5] as Point;
-        });
+        // One step ahead, no longer than the last real one: further
+        // guesses overshot on curves (the line's end swung about the tip).
+        const tip = l.pts[l.pts.length - 1];
+        const before = l.pts[l.pts.length - 2];
+        const guess = predicted[0];
+        l.ahead = [];
+        if (tip && before && guess) {
+          const [x, y] = toPage(l, guess.clientX, guess.clientY);
+          const step = Math.hypot(tip[0] - before[0], tip[1] - before[1]);
+          const d = Math.hypot(x - tip[0], y - tip[1]);
+          const f = d > step && d > 0 ? step / d : 1;
+          l.ahead = [
+            [tip[0] + (x - tip[0]) * f, tip[1] + (y - tip[1]) * f, tip[2]],
+          ];
+        }
       }
       paintSoon();
     };
@@ -874,17 +913,31 @@ export function NotebookView({
       if (!pinch || !content) return;
       const { from, at, k } = pinch;
       pinch = null;
+      const to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, from * k));
+      if (Math.abs(to - from) < 0.005) {
+        content.style.transform = "";
+        return;
+      }
+      // The point between the fingers stays where it is: which page it's
+      // on and where on it, as shown now (stretched).
+      const pageEl = document
+        .elementFromPoint(at.x, at.y)
+        ?.closest<HTMLElement>("[data-nb-page]");
+      const r = pageEl?.getBoundingClientRect();
       const box = scroller.getBoundingClientRect();
-      // The point between the fingers stays where it is.
       zoomAnchor.current = {
+        page: pageEl?.dataset.nbPage ?? null,
+        u: r ? (at.x - r.left) / r.width : 0,
+        v: r ? (at.y - r.top) / r.height : 0,
+        at,
         x: scroller.scrollLeft + at.x - box.left,
         y: scroller.scrollTop + at.y - box.top,
-        vx: at.x - box.left,
-        vy: at.y - box.top,
         k,
       };
-      content.style.transform = "";
-      setZoom(from * k);
+      // The stretch stays until the pages are laid out at the new size (in
+      // the same frame: taken off now, they showed a frame at the old size,
+      // then jumped).
+      setZoom(to);
     };
 
     // The Apple Pencil's double-tap: the eraser and back, or the pen before.
@@ -944,10 +997,12 @@ export function NotebookView({
 
   // After a pinch: scrolled so the point between the fingers stayed put.
   const zoomAnchor = useRef<{
+    page: string | null;
+    u: number;
+    v: number;
+    at: { x: number; y: number };
     x: number;
     y: number;
-    vx: number;
-    vy: number;
     k: number;
   } | null>(null);
   useLayoutEffect(() => {
@@ -955,8 +1010,20 @@ export function NotebookView({
     const el = scrollerRef.current;
     if (!a || !el) return;
     zoomAnchor.current = null;
-    el.scrollLeft = a.x * a.k - a.vx;
-    el.scrollTop = a.y * a.k - a.vy;
+    const content = contentRef.current;
+    if (content) content.style.transform = "";
+    const pageEl = a.page
+      ? el.querySelector<HTMLElement>(`[data-nb-page="${a.page}"]`)
+      : null;
+    if (pageEl) {
+      const r = pageEl.getBoundingClientRect();
+      el.scrollLeft += r.left + a.u * r.width - a.at.x;
+      el.scrollTop += r.top + a.v * r.height - a.at.y;
+    } else {
+      const box = el.getBoundingClientRect();
+      el.scrollLeft = a.x * a.k - (a.at.x - box.left);
+      el.scrollTop = a.y * a.k - (a.at.y - box.top);
+    }
   }, [zoom]);
 
   const removePage = useNotebooks((st) => st.deletePage);
@@ -1183,8 +1250,17 @@ function PageView({
     // those on the screen first; until then the picture it had is shown
     // stretched (not cleared), so nothing blinks and no frame waits for
     // them all.
+    // On the screen: drawn now, in the frame the new size shows (no blurry
+    // frame first); the rest a page a frame after.
+    if (resized && onScreen.current) {
+      canvas.width = w;
+      canvas.height = h;
+      handle.bs = bs;
+      draw();
+      return;
+    }
     if (resized) {
-      return redrawSoon(onScreen.current ? 0 : 1, () => {
+      return redrawSoon(1, () => {
         canvas.width = w;
         canvas.height = h;
         handle.bs = bs;

@@ -599,3 +599,59 @@ export function scratchedOut(
   if (polyArea(h) > covered * 3) return none;
   return { strokes, texts };
 }
+
+/**
+ * A shape just snapped, adjusted as the Pencil (still down) moves on from
+ * where it was when it snapped, as GoodNotes does: a line keeps its start
+ * and its end follows the Pencil (turned and lengthened; level, upright or
+ * at 45° when near); any other shape turns and grows about its middle, by
+ * how far round and how far out the Pencil has gone.
+ */
+export function adjustShape(
+  kind: ShapeKind,
+  base: number[],
+  from: [number, number],
+  to: [number, number],
+): number[] {
+  if (kind === "line") {
+    const sx = base[0];
+    const sy = base[1];
+    const len = Math.hypot(to[0] - sx, to[1] - sy);
+    const a = snapAngle(
+      Math.atan2(to[1] - sy, to[0] - sx),
+      (5 * Math.PI) / 180,
+    );
+    return sampled([
+      [sx, sy],
+      [sx + Math.cos(a) * len, sy + Math.sin(a) * len],
+    ]);
+  }
+  let l = Infinity;
+  let t = Infinity;
+  let r = -Infinity;
+  let b = -Infinity;
+  for (let i = 0; i + 1 < base.length; i += 2) {
+    l = Math.min(l, base[i]);
+    r = Math.max(r, base[i]);
+    t = Math.min(t, base[i + 1]);
+    b = Math.max(b, base[i + 1]);
+  }
+  const cx = (l + r) / 2;
+  const cy = (t + b) / 2;
+  const d0 = Math.hypot(from[0] - cx, from[1] - cy);
+  const d1 = Math.hypot(to[0] - cx, to[1] - cy);
+  // The Pencil right on the middle: nothing to turn by.
+  if (d0 < 2 || d1 < 2) return base;
+  const k = Math.max(0.15, d1 / d0);
+  const turn =
+    Math.atan2(to[1] - cy, to[0] - cx) - Math.atan2(from[1] - cy, from[0] - cx);
+  const cos = Math.cos(turn) * k;
+  const sin = Math.sin(turn) * k;
+  const out: number[] = [];
+  for (let i = 0; i + 1 < base.length; i += 2) {
+    const x = base[i] - cx;
+    const y = base[i + 1] - cy;
+    out.push(cx + x * cos - y * sin, cy + x * sin + y * cos);
+  }
+  return out;
+}

@@ -13,7 +13,7 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { getStroke } from "perfect-freehand";
+import { getStroke, getStrokeOutlinePoints } from "perfect-freehand";
 import type { InkTool } from "@/lib/zotero-api";
 import { inkBox } from "@/lib/zotero-api";
 import { cn } from "@/lib/utils";
@@ -571,7 +571,10 @@ const BRUSHES = {
     taperSize: 0.6,
     tipSharpness: 0.233,
     /** The width at full pressure, a share of the pen's size. */
-    full: 2.4,
+    full: 1.6,
+    /** The narrowest it goes, a share of full (a ballpoint's steadiness:
+     *  written lightly, small letters came out spidery and uneven). */
+    floor: 0.55,
   },
   fountain: {
     curve: [0.289169, 0.552224],
@@ -614,7 +617,11 @@ export function inkOptions(tool: InkTool, width: number) {
     // Its radius is size × the curve at full thinning: half the full width.
     size: full / 2,
     thinning: 1,
-    easing: pressureCurve(brush.curve),
+    easing:
+      "floor" in brush
+        ? (p: number) =>
+            brush.floor + (1 - brush.floor) * pressureCurve(brush.curve)(p)
+        : pressureCurve(brush.curve),
     smoothing: 0.5,
     // Procreate's StreamLine 0 is the Pencil as it went; a touch here
     // still evens out its samples. (The line's chop was samples taken
@@ -799,6 +806,83 @@ export function steadyStart(
   return pts.map((p, i) => (i < k && p[2] < at ? [p[0], p[1], at] : p));
 }
 
+/** How much larger a line is shaped than it's drawn (see outlineOf). */
+const MAGNIFY = 4;
+
+type Shaped = Parameters<typeof getStrokeOutlinePoints>[1] & {
+  streamline?: number;
+};
+
+/**
+ * A line's outline, perfect-freehand's way, without two things it does
+ * that suit lines drawn in screen pixels but not a page's units (a pen
+ * there is about 3 wide, a small letter's loop 20 round): it leaves out a
+ * line's first points until the line is a pen's width long (a small
+ * circle began with a straight chord, and didn't close), and it rounds
+ * off the outline's last 3 units. Its points are made here with none left
+ * out, and the outline is shaped four times larger, then brought back.
+ */
+function outlineOf(
+  pts: [number, number, number][],
+  o: Shaped,
+  last: boolean,
+): number[][] {
+  if (pts.length < 3) return getStroke(pts, { ...o, last });
+  const k = MAGNIFY;
+  const t = 0.15 + (1 - (o.streamline ?? 0.5)) * 0.85;
+  type P = {
+    point: number[];
+    pressure: number;
+    vector: number[];
+    distance: number;
+    runningLength: number;
+  };
+  const first: P = {
+    point: [pts[0][0] * k, pts[0][1] * k],
+    pressure: pts[0][2],
+    vector: [1, 1],
+    distance: 0,
+    runningLength: 0,
+  };
+  const points: P[] = [first];
+  let prev = first;
+  let running = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const rx = pts[i][0] * k;
+    const ry = pts[i][1] * k;
+    const end = last && i === pts.length - 1;
+    const x = end ? rx : prev.point[0] + (rx - prev.point[0]) * t;
+    const y = end ? ry : prev.point[1] + (ry - prev.point[1]) * t;
+    const dx = prev.point[0] - x;
+    const dy = prev.point[1] - y;
+    const d = Math.hypot(dx, dy);
+    if (d === 0) continue;
+    running += d;
+    prev = {
+      point: [x, y],
+      pressure: pts[i][2],
+      vector: [dx / d, dy / d],
+      distance: d,
+      runningLength: running,
+    };
+    points.push(prev);
+  }
+  if (points.length < 2) return getStroke(pts, { ...o, last });
+  first.vector = points[1].vector;
+  const grow = (end: Shaped["start"]) =>
+    end && typeof end.taper === "number"
+      ? { ...end, taper: end.taper * k }
+      : end;
+  const outline = getStrokeOutlinePoints(points as never, {
+    ...o,
+    size: (o.size ?? 16) * k,
+    start: grow(o.start),
+    end: grow(o.end),
+    last,
+  });
+  return outline.map(([x, y]) => [x / k, y / k]);
+}
+
 /**
  * A line's outline (perfect-freehand), from its points [x, y, pressure]:
  * evened out and curved through its samples, shaped by its pen. A tap, or
@@ -822,7 +906,7 @@ export function penOutline(
       );
   const o = inkOptions(tool, width);
   if (tool === "highlighter" || !("taper" in o.start) || !("taper" in o.end))
-    return getStroke(pts, { ...o, last });
+    return outlineOf(pts, o, last);
   const blunt = { cap: true };
   let length = 0;
   for (let i = 1; i < pts.length; i++)
@@ -830,20 +914,23 @@ export function penOutline(
   if (!how.shape && length < o.size * 3) {
     const firm = Math.max(...pts.map((q) => q[2]));
     pts = pts.map(([x, y]) => [x, y, firm]);
-    return getStroke(pts, { ...o, start: blunt, end: blunt, last });
+    return outlineOf(pts, { ...o, start: blunt, end: blunt }, last);
   }
-  return getStroke(pts, {
-    ...o,
-    start:
-      how.shape || how.cut?.[0]
-        ? blunt
-        : { ...o.start, taper: Math.min(o.start.taper ?? 0, length * 0.12) },
-    end:
-      how.shape || how.cut?.[1]
-        ? blunt
-        : { ...o.end, taper: Math.min(o.end.taper ?? 0, length * 0.22) },
+  return outlineOf(
+    pts,
+    {
+      ...o,
+      start:
+        how.shape || how.cut?.[0]
+          ? blunt
+          : { ...o.start, taper: Math.min(o.start.taper ?? 0, length * 0.12) },
+      end:
+        how.shape || how.cut?.[1]
+          ? blunt
+          : { ...o.end, taper: Math.min(o.end.taper ?? 0, length * 0.22) },
+    },
     last,
-  });
+  );
 }
 
 /** A line's outline as SVG path data, from its points [x, y, pressure]. */

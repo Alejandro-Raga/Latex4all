@@ -365,3 +365,31 @@ describe("scratching out with a tall zigzag", () => {
     expect(isScribble(saw(95, 85, 70, 10, 3))).toBe(false);
   });
 });
+
+describe("a snapped shape, adjusted while the Pencil is down", () => {
+  it("a line keeps its start; its end follows (turned, longer)", async () => {
+    const { adjustShape } = await import("@/lib/notebook/model");
+    const out = adjustShape("line", [0, 0, 50, 0, 100, 0], [100, 0], [0, 150]);
+    expect(out.slice(0, 2)).toEqual([0, 0]);
+    expect(out[out.length - 2]).toBeCloseTo(0, 5);
+    expect(out[out.length - 1]).toBeCloseTo(150, 5);
+  });
+  it("near 45°, a line settles on it", async () => {
+    const { adjustShape } = await import("@/lib/notebook/model");
+    const out = adjustShape("line", [0, 0, 10, 0], [10, 0], [100, 97]);
+    const [x, y] = out.slice(-2);
+    expect(x).toBeCloseTo(y, 5);
+  });
+  it("a rectangle turns and grows about its middle", async () => {
+    const { adjustShape } = await import("@/lib/notebook/model");
+    const box = [0, 0, 20, 0, 20, 10, 0, 10, 0, 0];
+    // From a corner (20, 10), a quarter turn round the middle (10, 5), twice as far.
+    const out = adjustShape("rectangle", box, [20, 10], [10 - 10, 5 + 20]);
+    const xs = out.filter((_, i) => i % 2 === 0);
+    const ys = out.filter((_, i) => i % 2 === 1);
+    // Turned a quarter: now 20 wide (was 10 tall) × 40 tall (was 20 wide).
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(20, 3);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(40, 3);
+    expect((Math.max(...xs) + Math.min(...xs)) / 2).toBeCloseTo(10, 3);
+  });
+});

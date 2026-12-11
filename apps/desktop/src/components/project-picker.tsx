@@ -254,6 +254,23 @@ export function ProjectPicker() {
       v.has(activeSection) ? v : new Set([...v, activeSection]),
     );
   }, [activeSection]);
+  // iPad: the other parts made ready in the background once the app has
+  // started (one at a time, a few seconds apart, kept hidden): the first
+  // switch to each after a restart was slow, building it then.
+  useEffect(() => {
+    if (!IS_IPAD) return;
+    const timers = (["planner", "library", "notebooks"] as const).map(
+      (section, i) =>
+        window.setTimeout(
+          () =>
+            setVisited((v) => (v.has(section) ? v : new Set([...v, section]))),
+          4000 + i * 2500,
+        ),
+    );
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+    };
+  }, []);
   const setActiveSection = (section: ProjectPickerSection) =>
     useNav.getState().setSection(section);
   // The Planner asked for (from the day's summary).
