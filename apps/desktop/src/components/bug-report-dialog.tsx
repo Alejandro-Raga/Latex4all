@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { prepareImage } from "@/lib/collab/chat";
 import { type SystemInfo, useLogStore } from "@/lib/debug/log-store";
+import { redact } from "@/lib/debug/redact";
 import { providerLabel, useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { getSyncSettings } from "@/lib/tauri/sync-settings";
@@ -70,8 +71,11 @@ async function appDetails(): Promise<{
   if (lib.link) {
     app.linked = `${lib.devices.length} devices, ${lib.here}/${lib.projects} projects here, ${lib.status}${lib.error ? `; ${lib.error}` : ""}`;
   }
-  // Only what's known.
-  for (const [k, v] of Object.entries(app)) if (!v) delete app[k];
+  // Only what's known, without secrets or names.
+  for (const [k, v] of Object.entries(app)) {
+    if (!v) delete app[k];
+    else app[k] = redact(v);
+  }
   const log = useLogStore
     .getState()
     .getEntries()
@@ -84,7 +88,7 @@ async function appDetails(): Promise<{
         }`,
     )
     .join("\n");
-  return { app, log };
+  return { app, log: redact(log) };
 }
 
 /**
