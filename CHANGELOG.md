@@ -21,6 +21,39 @@ tag.
 
 ## [Unreleased]
 
+- Notebooks on the Mac and Windows: **Notebooks** in the menu on the left
+  lists every notebook, including those written on the iPad. To write beside
+  a paper, turn on **Notebook** in the bar above Library & Vault. Write with
+  the mouse, trackpad or a pen tablet; ⌘Z and ⌘⇧Z undo and redo; hold ⌘ and
+  scroll, or pinch, to zoom.
+- Notebooks written on another device are no longer deleted by a computer
+  that doesn't have them yet.
+- Find in a paper: the reader's Find button (or ⌘F in the PDF) marks every
+  match and lists them with their pages.
+- Contents in the reader's bar lists a paper's sections when the PDF has
+  them.
+- Clicking a citation such as "[12]" or "(Rossman, 1998)" shows its entry
+  from the paper's references, ready to add to read.
+- Define and Translate for text selected in a paper. Translate sends the
+  text to MyMemory, a free online service.
+- Gentler reading: pages in the app theme's colors, with Warmth,
+  Brightness and Contrast settings.
+- The Gradient background can take your own colors, angle and strength.
+- The app starts faster, and large projects open faster.
+- Shared projects sync faster: only the files that changed are read again.
+- Settings → Updates: go back to an earlier version if an update broke
+  something.
+- A project already open in one window is brought to the front instead of
+  being opened again in another.
+- Windows: project history works in folders with very long paths.
+- Planner timeline: a date moved across the night the clocks go back no
+  longer lands a day early.
+- Linked devices: a device on an older version no longer resets settings it
+  doesn't know about.
+- Bug reports no longer include share links' keys, passwords, keys, email
+  addresses or your user name from file paths.
+- Shared projects keep working if the Latex4All server moves to a new
+  address.
 - Planner: project names show in full again, wrapping when long; the flag
   and deadline sit on a line under the name.
 - The bar across the top of the window, the header rows and the formatting
