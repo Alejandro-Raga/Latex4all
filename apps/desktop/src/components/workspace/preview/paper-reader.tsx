@@ -1,12 +1,14 @@
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { ensureAreaImage } from "@/lib/vault/area-image";
+import { LibraryPage } from "@/components/workspace/vault-standalone";
 import { ReferenceBubble } from "./reference-bubble";
 import { definable, type Lookup, LookupCard } from "./lookup-card";
 import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
@@ -673,9 +675,21 @@ export function PaperReader({
   const itemKey = paper.zotero?.itemKey;
   // The iPad's main reader (it has Back): its paper is the one whose note
   // the vault pane shows.
+  // On a computer, the Library page's reader: its paper's notebook is the
+  // one the Notebook pane beside it shows.
+  const onLibraryPage = useContext(LibraryPage);
   useEffect(() => {
-    if (onBack) useIPadPanels.setState({ itemKey, label: paper.label });
-  }, [onBack, itemKey, paper.label]);
+    if (onBack) {
+      useIPadPanels.setState({ itemKey, label: paper.label });
+      return;
+    }
+    if (IS_IPAD || !onLibraryPage || !visible || !itemKey) return;
+    useIPadPanels.setState({ itemKey, label: paper.label });
+    return () => {
+      if (useIPadPanels.getState().itemKey === itemKey)
+        useIPadPanels.setState({ itemKey: undefined, label: undefined });
+    };
+  }, [onBack, onLibraryPage, visible, itemKey, paper.label]);
   useEffect(() => {
     if (!visible || !itemKey) return;
     useBookmarkStore.getState().opened(itemKey, paper.label);

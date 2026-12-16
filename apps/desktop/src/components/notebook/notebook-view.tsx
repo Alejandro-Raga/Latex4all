@@ -69,6 +69,7 @@ import {
   useThemePaper,
 } from "@/lib/notebook/render";
 import { pageKey, useNotebooks } from "@/lib/notebook/store";
+import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { activity } from "@/lib/debug/frame-watch";
 import { useNav } from "@/stores/nav-store";
@@ -170,6 +171,8 @@ export function NotebookView({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // Last clicked in (a computer's ⌘Z then undoes here).
+  const lastHere = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
   const handles = useRef(new Map<string, PageHandle>());
@@ -982,6 +985,56 @@ export function NotebookView({
       setZoom(to);
     };
 
+    // A computer: ⌘ or Ctrl with the wheel zooms, as does a trackpad's
+    // pinch (which arrives that way), scaled as it goes and laid out
+    // again a moment after it stops, as a pinch is.
+    let wheelEnd = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      if (line || !content) return;
+      if (!pinch) {
+        const box = content.getBoundingClientRect();
+        pinch = {
+          from: now.current.zoom,
+          at: { x: e.clientX, y: e.clientY },
+          k: 1,
+        };
+        content.style.transformOrigin = `${e.clientX - box.left}px ${e.clientY - box.top}px`;
+      }
+      const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const z = Math.min(
+        MAX_ZOOM,
+        Math.max(MIN_ZOOM, pinch.from * pinch.k * Math.exp(-step * 0.01)),
+      );
+      pinch.k = z / pinch.from;
+      content.style.transform = `scale(${pinch.k})`;
+      window.clearTimeout(wheelEnd);
+      wheelEnd = window.setTimeout(onGestureEnd, 160);
+    };
+    // ⌘Z and ⌘⇧Z (Ctrl on Windows) for the notebook last written in.
+    const onAnyDown = (e: PointerEvent) => {
+      lastHere.current =
+        e.target instanceof Node && scroller.contains(e.target);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!lastHere.current || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.isContentEditable)
+      )
+        return;
+      const k = e.key.toLowerCase();
+      const redo = (k === "z" && e.shiftKey) || (k === "y" && !e.metaKey);
+      if (k !== "z" && !redo) return;
+      e.preventDefault();
+      if (redo) useNotebooks.getState().redo(id);
+      else useNotebooks.getState().undo(id);
+    };
+
     // The Apple Pencil's double-tap: the eraser and back, or the pen before.
     const onPencil = (e: Event) => {
       const panels = useIPadPanels.getState();
@@ -1016,6 +1069,11 @@ export function NotebookView({
       passive: false,
     });
     scroller.addEventListener("gestureend", onGestureEnd);
+    if (!IS_IPAD) {
+      scroller.addEventListener("wheel", onWheel, { passive: false });
+      window.addEventListener("pointerdown", onAnyDown, true);
+      window.addEventListener("keydown", onKey);
+    }
     window.addEventListener("pencil-double-tap", onPencil);
     window.addEventListener("pencil-squeeze", onPencil);
     return () => {
@@ -1032,6 +1090,10 @@ export function NotebookView({
       scroller.removeEventListener("gesturestart", onGestureStart);
       scroller.removeEventListener("gesturechange", onGestureChange);
       scroller.removeEventListener("gestureend", onGestureEnd);
+      scroller.removeEventListener("wheel", onWheel);
+      window.removeEventListener("pointerdown", onAnyDown, true);
+      window.removeEventListener("keydown", onKey);
+      window.clearTimeout(wheelEnd);
       window.removeEventListener("pencil-double-tap", onPencil);
       window.removeEventListener("pencil-squeeze", onPencil);
     };

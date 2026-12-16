@@ -143,6 +143,16 @@ Click a paper that has a PDF to read it. Inside a project it opens in a tab next
 - A PDF in one of your projects, such as a draft you're revising, opens in the same reader. In the Library, click a project under **Projects** to list its PDFs, then click one to read it. To see the project's other files, click **Show all files**. You can highlight it, comment on it and add highlights to notes, as on a Zotero paper. The highlights are kept on this computer. A highlight added to a note links back to its page in the PDF. When you rebuild the PDF, each highlight moves with its text. If you rewrote that text, the highlight leaves the page and is listed under **From earlier versions** at the top of the reader. It comes back if the text returns.
 - To read offline, turn on **Keep PDFs for offline reading** in **Settings → Zotero**.
 
+## Notebooks
+
+Notebooks are pages you write and draw on by hand, with a mouse, a trackpad or a pen tablet. Notebooks written on the iPad show here too, and the other way round.
+
+- Click **Notebooks** in the menu on the left to see them all. Click **New notebook** to start one, or click a notebook to open it.
+- To write beside a paper, open it on the **Library & Vault** page and turn on **Notebook** in the bar at the top. Each paper gets its own notebook; pick another from the notebook's name.
+- Pick a pen, the highlighter, the eraser, the lasso or text in the bar above the pages, then a color and a size.
+- Press ⌘Z to undo and ⌘⇧Z to redo. Hold ⌘ and scroll, or pinch on the trackpad, to zoom.
+- Each page is also saved as a picture in your vault. A paper's notebook shows in that paper's note.
+
 ## Your vault
 
 The vault is a folder of notes in Markdown, the same format Obsidian uses. It can be a folder on your computer or on a WebDAV server. Connect it in **Settings → Vault**. You don't need Obsidian installed; if you do use it, it opens the same vault.

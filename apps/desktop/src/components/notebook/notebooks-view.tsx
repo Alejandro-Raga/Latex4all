@@ -1,5 +1,5 @@
 /**
- * Notebooks (iPad, in the menu on the left): every notebook on a shelf, and
+ * Notebooks (in the menu on the left): every notebook on a shelf, and
  * one open across the page, without a paper beside it. A paper's own
  * notebook opens its paper too, the notebook beside it.
  */
@@ -20,6 +20,7 @@ import {
   useThemePaper,
 } from "@/lib/notebook/render";
 import { pageKey, useNotebooks } from "@/lib/notebook/store";
+import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { useIPadPanels } from "@/stores/reader-full-store";
 import { NotebookBar } from "./notebook-pane";
@@ -150,8 +151,9 @@ function Shelf({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
         {!list.length && (
           <p className="mt-10 text-center text-muted-foreground">
-            No notebooks yet. Make one here, or open a paper and tap the
-            notebook button to write beside it.
+            {IS_IPAD
+              ? "No notebooks yet. Make one here, or open a paper and tap the notebook button to write beside it."
+              : "No notebooks yet. Make one here, or open a paper in the Library and turn on Notebook in the bar above it."}
           </p>
         )}
         {own.length > 0 && (

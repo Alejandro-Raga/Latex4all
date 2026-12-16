@@ -500,3 +500,34 @@ test("notebook: your own color stays in its swatch after a set one is picked", a
   );
   expect(choice.color.pen).toBe("#ff7a00");
 });
+
+test("notebook on a computer: the mouse writes, ⌘Z and ⌘⇧Z undo and redo, ⌘ with the wheel zooms", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1032, height: 1100 });
+  await page.goto("/e2e/harness.html?scenario=notebook");
+  const box = (await page.locator('[data-nb-page="p1"]').boundingBox())!;
+  await draw(page, [
+    { x: box.x + 60, y: box.y + 200 },
+    { x: box.x + 200, y: box.y + 230 },
+    { x: box.x + 300, y: box.y + 210 },
+  ]);
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+  await page.keyboard.press("Meta+z");
+  await expect.poll(async () => (await strokes(page)).length).toBe(0);
+  await page.keyboard.press("Meta+Shift+z");
+  await expect.poll(async () => (await strokes(page)).length).toBe(1);
+
+  await page.mouse.move(box.x + 150, box.y + 150);
+  await page.keyboard.down("Meta");
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -40);
+  await page.keyboard.up("Meta");
+  await expect
+    .poll(
+      async () =>
+        (await page.locator('[data-nb-page="p1"]').boundingBox())!.width,
+    )
+    .toBeGreaterThan(box.width * 1.2);
+  // The line is still there, at the new size.
+  expect(await strokes(page)).toHaveLength(1);
+});

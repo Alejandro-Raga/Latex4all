@@ -46,6 +46,7 @@ import {
   useThemePaper,
 } from "@/lib/notebook/render";
 import { useNotebooks } from "@/lib/notebook/store";
+import { IS_IPAD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { useIPadPanels } from "@/stores/reader-full-store";
 import { NotebookView, SCRATCH_KEY } from "./notebook-view";
@@ -300,7 +301,7 @@ export function NotebookBar({
       </button>
       {extra}
       <PaperPicker meta={meta} />
-      {onClose && <PlaceMenu />}
+      {onClose && IS_IPAD && <PlaceMenu />}
       {onClose && (
         <button
           type="button"

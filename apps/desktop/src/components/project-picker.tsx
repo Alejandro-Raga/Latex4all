@@ -123,7 +123,7 @@ import {
 import type { CreationMode } from "./project-wizard";
 
 // New-project wizard and its templates: loaded when asked for.
-// The iPad's Notebooks page, loaded when it's first opened.
+// The Notebooks page, loaded when it's first opened.
 const NotebooksView = lazy(
   () => import("@/components/notebook/notebooks-view"),
 );
@@ -822,6 +822,10 @@ export function ProjectPicker() {
             <LibraryView />
           ) : activeSection === "planner" ? (
             <PlannerView />
+          ) : activeSection === "notebooks" ? (
+            <Suspense fallback={null}>
+              <NotebooksView />
+            </Suspense>
           ) : activeSection === "help" ? (
             <div className="flex h-full min-h-0 flex-col">
               <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center border-border/70 border-b bg-background px-5 pt-[var(--titlebar-height)]">

@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useEffect, useState } from "react";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Panel, PanelGroup } from "react-resizable-panels";
 import {
@@ -6,6 +6,7 @@ import {
   ArrowUpDownIcon,
   Columns2Icon,
   LibraryIcon,
+  NotebookPenIcon,
   NotebookTextIcon,
   Rows2Icon,
 } from "lucide-react";
@@ -28,11 +29,15 @@ import { IS_IPAD } from "@/lib/platform";
 import { useLibraryPreview } from "@/components/zotero-pdf-dialog";
 import { confirmLeaveVaultEdit, useVaultStore } from "@/stores/vault-store";
 
+const NotebookPane = lazy(() => import("@/components/notebook/notebook-pane"));
+
 type Side = "reference" | "vault";
 
 interface Layout {
   reference: boolean;
   vault: boolean;
+  /** A notebook beside them (computers; the iPad has its side pane). */
+  notebook: boolean;
   /** The vault first (left or top), the Zotero library second. */
   swapped: boolean;
   /** One above the other instead of side by side. */
@@ -43,6 +48,7 @@ const LAYOUT_KEY = "library-view-layout";
 const DEFAULT_LAYOUT: Layout = {
   reference: true,
   vault: true,
+  notebook: false,
   swapped: false,
   stacked: false,
 };
@@ -145,6 +151,15 @@ export function LibraryView() {
   useEffect(() => {
     if (IS_IPAD && !readerFull) resetIPadPanels();
   }, [readerFull]);
+  // A computer: "Open paper" on a notebook asks for its notebook beside.
+  const notebookAsked = useIPadPanels((s) => !IS_IPAD && s.side === "notebook");
+  useEffect(() => {
+    if (!notebookAsked) return;
+    useIPadPanels.setState({ side: null });
+    if (!layout.notebook)
+      setLayout({ ...layout, notebook: true, reference: true });
+  }, [notebookAsked]);
+  const notebookShown = !IS_IPAD && layout.notebook;
   const twoPapers = useIPadPanels((s) => s.side === "paper" && !!s.second);
   const mainActive = useIPadPanels((s) => s.active === "main");
 
@@ -177,6 +192,30 @@ export function LibraryView() {
         </VaultStandalone.Provider>
       </PanelBoundary>
     </Panel>
+  );
+  const notebook = notebookShown && (
+    <Panel
+      key="notebook"
+      id="notebook"
+      order={3}
+      minSize={20}
+      defaultSize={30}
+      className="min-h-0 min-w-0"
+    >
+      <PanelBoundary name="Notebook">
+        <Suspense fallback={null}>
+          <NotebookPane
+            onClose={() => setLayout({ ...layout, notebook: false })}
+          />
+        </Suspense>
+      </PanelBoundary>
+    </Panel>
+  );
+  const notebookHandle = notebookShown && (layout.reference || vaultShown) && (
+    <ResizeHandle
+      key="notebook-handle"
+      direction={layout.stacked ? "horizontal" : "vertical"}
+    />
   );
   const stacked = layout.stacked;
   const handle = both && (
@@ -216,6 +255,14 @@ export function LibraryView() {
           icon={NotebookTextIcon}
           label="Vault"
         />
+        {!IS_IPAD && (
+          <PaneToggle
+            on={layout.notebook}
+            onClick={() => setLayout({ ...layout, notebook: !layout.notebook })}
+            icon={NotebookPenIcon}
+            label="Notebook"
+          />
+        )}
         {both && (
           <>
             <button
@@ -259,17 +306,21 @@ export function LibraryView() {
             key={layout.stacked ? "stacked" : "side"}
             direction={stacked ? "vertical" : "horizontal"}
             autoSaveId={
-              both && !readerFull
-                ? `library-view${layout.stacked ? "-stacked" : ""}${layout.swapped ? "-swapped" : ""}`
+              (both || notebookShown) && !readerFull
+                ? `library-view${layout.stacked ? "-stacked" : ""}${layout.swapped ? "-swapped" : ""}${notebookShown ? `-notebook${both ? "-3" : ""}` : ""}`
                 : undefined
             }
             className="min-h-0 flex-1"
             // The bar sits under the drag strip, so the panes' headers needn't.
             style={{ "--titlebar-height": "0px" } as CSSProperties}
           >
-            {layout.swapped
-              ? [vault, handle, reference]
-              : [reference, handle, vault]}
+            {[
+              ...(layout.swapped
+                ? [vault, handle, reference]
+                : [reference, handle, vault]),
+              notebookHandle,
+              notebook,
+            ]}
           </PanelGroup>
         </div>
         {IS_IPAD && <IPadSidePane edge={edges.side} />}

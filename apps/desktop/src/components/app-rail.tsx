@@ -193,15 +193,13 @@ export function AppRail() {
           wide={wide}
           onClick={() => goToPlace("library")}
         />
-        {IS_IPAD && (
-          <RailButton
-            icon={NotebookPenIcon}
-            label="Notebooks"
-            active={at("notebooks")}
-            wide={wide}
-            onClick={() => go("notebooks")}
-          />
-        )}
+        <RailButton
+          icon={NotebookPenIcon}
+          label="Notebooks"
+          active={at("notebooks")}
+          wide={wide}
+          onClick={() => go("notebooks")}
+        />
       </div>
       <div className="mt-auto flex flex-col gap-1 pb-2">
         <ThemeMenu onEditCustom={() => go("settings")}>
