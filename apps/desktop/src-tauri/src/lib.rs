@@ -813,6 +813,8 @@ pub fn run() {
             // "This computer as a server": every shared project kept in sync,
             // and the app kept running in the menu bar or tray.
             p2p::serve_all();
+            // The relay's address, in case it has moved.
+            tauri::async_runtime::spawn(collab::follow_relay());
             #[cfg(desktop)]
             desktop_setup(_app);
             Ok(())

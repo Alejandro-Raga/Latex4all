@@ -49,8 +49,106 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 
-/// Where projects are shared unless a link names another relay.
+/// Where projects are shared unless a link names another relay, as built
+/// into this version. The relay can move: see `default_relay`.
 pub const DEFAULT_RELAY: &str = "https://collab.alejandroraga.com";
+
+/// Every address the default relay has had. Projects shared through any of
+/// them go wherever the default relay is now, so a move needs no new links.
+/// Add the old address here when DEFAULT_RELAY changes.
+const FORMER_DEFAULTS: &[&str] = &[DEFAULT_RELAY];
+
+/// Where the default relay said it moved to (`/relay.json`), if it has.
+static MOVED_TO: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Where the default relay is now: where it said it moved to, else the
+/// address built in.
+pub fn default_relay() -> String {
+    moved_to().unwrap_or_else(|| DEFAULT_RELAY.to_string())
+}
+
+fn moved_to() -> Option<String> {
+    MOVED_TO.read().ok().and_then(|m| m.clone())
+}
+
+/// Whether a link's relay is the default one, under any address it has had.
+fn is_default_relay(relay: &str) -> bool {
+    default_under(relay, moved_to().as_deref())
+}
+
+fn default_under(relay: &str, moved: Option<&str>) -> bool {
+    FORMER_DEFAULTS.contains(&relay) || moved == Some(relay)
+}
+
+/// Where to reach a link's relay, given where the default one moved to.
+fn reach(relay: &str, moved: Option<&str>) -> String {
+    if default_under(relay, moved) {
+        moved.unwrap_or(DEFAULT_RELAY).to_string()
+    } else {
+        relay.to_string()
+    }
+}
+
+fn moved_file() -> Option<PathBuf> {
+    Some(
+        dirs::data_local_dir()?
+            .join("Latex4All")
+            .join("sync")
+            .join("relay.json"),
+    )
+}
+
+/// At start: the default relay's address as last heard, then asks it
+/// whether it has moved (it answers `{"relay": <new address or null>}`). A
+/// moved relay is followed for every project shared through it, and the
+/// new address kept for next time.
+pub async fn follow_relay() {
+    if let Some(saved) = moved_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("relay")?.as_str().map(str::to_string))
+        .and_then(|r| relay_base(&r).ok())
+    {
+        if let Ok(mut m) = MOVED_TO.write() {
+            *m = Some(saved);
+        }
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+    else {
+        return;
+    };
+    // A relay that moved twice is followed twice; no further.
+    for _ in 0..3 {
+        let now = default_relay();
+        let answer = match client.get(format!("{now}/relay.json")).send().await {
+            Ok(r) if r.status().is_success() => r
+                .text()
+                .await
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()),
+            _ => None,
+        };
+        let Some(next) = answer
+            .as_ref()
+            .and_then(|v| v.get("relay")?.as_str())
+            .and_then(|r| relay_base(r).ok())
+        else {
+            return;
+        };
+        if next == now {
+            return;
+        }
+        if let Ok(mut m) = MOVED_TO.write() {
+            *m = Some(next.clone());
+        }
+        if let Some(file) = moved_file() {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
+            let _ = std::fs::write(&file, json!({ "relay": next, "from": now }).to_string());
+        }
+    }
+}
 
 /// Keep in step with DEFAULT_LIMITS in apps/relay/relay.mjs.
 const MAX_UPDATE_BYTES: usize = 2 * 1024 * 1024;
@@ -128,7 +226,7 @@ impl Link {
         let short = short.trim_end_matches('/');
         let (payload, relay) = match short.split_once('@') {
             Some((p, r)) => (p, relay_base(r).ok()?),
-            None => (short, DEFAULT_RELAY.to_string()),
+            None => (short, default_relay()),
         };
         let bytes = URL_SAFE_NO_PAD.decode(payload).ok()?;
         let (project_id, key): (String, [u8; 32]) = match bytes.len() {
@@ -153,7 +251,7 @@ impl Link {
             bytes.extend_from_slice(&self.key);
             URL_SAFE_NO_PAD.encode(bytes)
         };
-        if self.relay == DEFAULT_RELAY {
+        if is_default_relay(&self.relay) {
             format!("{SHORT_PREFIX}{payload}")
         } else {
             let relay = self.relay.strip_prefix("https://").unwrap_or(&self.relay);
@@ -173,8 +271,14 @@ impl Link {
         })
     }
 
+    /// Where to reach the project's relay: the default one wherever it is
+    /// now, whatever address the link was made with.
+    fn base(&self) -> String {
+        reach(&self.relay, moved_to().as_deref())
+    }
+
     fn url(&self, path: &str) -> String {
-        format!("{}/p/{}{}", self.relay, self.project_id, path)
+        format!("{}/p/{}{}", self.base(), self.project_id, path)
     }
 
     fn sync_url(&self) -> String {
@@ -187,8 +291,16 @@ impl Link {
 }
 
 impl std::fmt::Display for Link {
+    /// The link as it was made (kept in projects and sent between devices,
+    /// so it doesn't change when the relay moves).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}#{}", self.url(""), URL_SAFE_NO_PAD.encode(self.key))
+        write!(
+            f,
+            "{}/p/{}#{}",
+            self.relay,
+            self.project_id,
+            URL_SAFE_NO_PAD.encode(self.key)
+        )
     }
 }
 
@@ -1236,7 +1348,7 @@ pub struct Health {
 #[tauri::command]
 pub async fn collab_health(link: String) -> Result<Health, String> {
     let link = Link::parse(&link)?;
-    let health_url = format!("{}/health", link.relay);
+    let health_url = format!("{}/health", link.base());
     let (relay, internet) = tokio::join!(
         probe(&health_url),
         probe("https://www.cloudflare.com/cdn-cgi/trace"),
@@ -1401,7 +1513,8 @@ fn decode(data: &str) -> Result<Vec<u8>, String> {
 /// is written locally until the webview links a folder to it.
 #[tauri::command]
 pub async fn collab_create(relay_url: Option<String>) -> Result<String, String> {
-    let link = Link::generate(relay_url.as_deref().unwrap_or(DEFAULT_RELAY))?;
+    let relay = relay_url.unwrap_or_else(default_relay);
+    let link = Link::generate(&relay)?;
     create_on_relay(&link).await?;
     Ok(link.to_string())
 }
@@ -1849,6 +1962,20 @@ mod tests {
         assert!(other.short().ends_with("@relay.example.org"));
         assert_eq!(Link::parse(&other.short()).unwrap(), other);
         assert!(Link::parse("latex4all://join/abc").is_err());
+    }
+
+    #[test]
+    fn a_moved_relay_is_reached_from_links_made_before_it_moved() {
+        let new = Some("https://relay.example.org");
+        // Made with the old address, or the new one: both reach the new one.
+        assert_eq!(reach(DEFAULT_RELAY, new), "https://relay.example.org");
+        assert_eq!(reach("https://relay.example.org", new), "https://relay.example.org");
+        // Not moved: as built in. Another group's relay: its own.
+        assert_eq!(reach(DEFAULT_RELAY, None), DEFAULT_RELAY);
+        assert_eq!(reach("https://ours.example.net", new), "https://ours.example.net");
+        // A link keeps the address it was made with.
+        let link = Link::generate(DEFAULT_RELAY).unwrap();
+        assert!(link.to_string().starts_with(&format!("{DEFAULT_RELAY}/p/")));
     }
 
     #[test]

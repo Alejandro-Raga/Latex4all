@@ -11,6 +11,11 @@
 //   PUT  /p/<id>/blobs/<blobId>   store a binary file (images, PDFs)
 //   GET  /p/<id>/blobs/<blobId>
 //   GET  /health
+//   GET  /relay.json              {"relay": <where apps should share from>,
+//                                 "protocol"}: the address set in MOVED_TO
+//                                 once this relay has moved (apps then use
+//                                 that one, for every project shared through
+//                                 here), else null
 //   POST /reports                 a bug report from the app: JSON {text,
 //                                 contact?, app?, log?, images?: [{type,
 //                                 data (base64)}]}; see reports.mjs
@@ -162,6 +167,7 @@ export function createRelay({
   now = Date.now,
   log = () => {},
   reportsPassword = "",
+  movedTo = "",
 }) {
   const config = { ...DEFAULT_LIMITS, ...limits };
   const storage = new Storage({ dir: dataDir, limits: config, now });
@@ -334,6 +340,18 @@ export function createRelay({
     const handle = async () => {
       if (req.method === "GET" && url.pathname === "/health") {
         return send(res, 200, `ok ${storage.projectIds().length}\n`);
+      }
+      if (req.method === "GET" && url.pathname === "/relay.json") {
+        const body = JSON.stringify({
+          relay: movedTo || null,
+          protocol: PROTOCOL,
+        });
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+          "Cache-Control": "max-age=3600",
+        });
+        return res.end(body);
       }
       if (req.method === "POST" && url.pathname === "/reports") {
         return createReport(req, res);
@@ -559,6 +577,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     limits: { minProtocol },
     log: (line) => console.log(`[relay] ${line}`),
     reportsPassword: process.env.REPORTS_PASSWORD ?? "",
+    // Once the relay lives at another address: where apps should go.
+    movedTo: process.env.MOVED_TO ?? "",
   });
   server.listen(port, host, () => {
     console.log(`[relay] listening on ${host}:${port}, data in ${dataDir}`);

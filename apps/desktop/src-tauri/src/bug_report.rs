@@ -4,14 +4,14 @@
 
 use std::time::Duration;
 
-use crate::collab::DEFAULT_RELAY;
+use crate::collab::default_relay;
 
 /// Sends a report; the relay's id for it on success.
 #[tauri::command]
 pub async fn send_bug_report(report: serde_json::Value) -> Result<String, String> {
     let body = serde_json::to_string(&report).map_err(|e| e.to_string())?;
     let response = reqwest::Client::new()
-        .post(format!("{}/reports", DEFAULT_RELAY))
+        .post(format!("{}/reports", default_relay()))
         .header("Content-Type", "application/json")
         .timeout(Duration::from_secs(90))
         .body(body)

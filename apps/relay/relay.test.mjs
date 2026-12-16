@@ -19,10 +19,15 @@ after(() => {
   }
 });
 
-async function startRelay({ limits = {}, dir } = {}) {
+async function startRelay({ limits = {}, dir, movedTo } = {}) {
   const clock = { now: Date.UTC(2026, 0, 1) };
   const dataDir = dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "relay-"));
-  const server = createRelay({ dataDir, limits, now: () => clock.now });
+  const server = createRelay({
+    dataDir,
+    limits,
+    movedTo,
+    now: () => clock.now,
+  });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   running.push({ server, dir: dataDir });
@@ -146,6 +151,17 @@ function attempt(url, headers = {}) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+test("says where it lives once it has moved", async () => {
+  const here = await startRelay();
+  assert.deepEqual(await (await fetch(`${here.http}/relay.json`)).json(), {
+    relay: null,
+    protocol: 2,
+  });
+  const moved = await startRelay({ movedTo: "https://relay.example.org" });
+  const answer = await (await fetch(`${moved.http}/relay.json`)).json();
+  assert.equal(answer.relay, "https://relay.example.org");
+});
 
 test("creating projects and checking access", async () => {
   const relay = await startRelay();
