@@ -26,6 +26,7 @@ import { clearEditorStateCache } from "@/components/workspace/editor/editor-stat
 import { useProjectStore } from "@/stores/project-store";
 import { loadDoc, saveDoc } from "@/lib/tauri/collab";
 import { toast } from "sonner";
+import { openElsewhere, setProjectHere } from "@/lib/window-projects";
 import { createLogger } from "@/lib/debug/logger";
 import { onFlush } from "@/lib/flush";
 import { mergeText } from "@/lib/text-merge";
@@ -558,6 +559,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       openInPlanner(rootPath);
       return;
     }
+    // Open in another window: that one comes forward, this one stays.
+    if (await openElsewhere(rootPath)) {
+      toast("This project is open in another window.");
+      return;
+    }
     log.info(`Opening project: ${rootPath}`);
     await invoke("allow_project_directory", { rootPath });
     const { files: fsFiles, folders: fsFolders } =
@@ -630,6 +636,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
     await get().saveAllFiles();
     clearPdfBytesCache();
+    setProjectHere(rootPath);
     set({
       projectRoot: rootPath,
       files: projectFiles,
@@ -688,6 +695,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   closeProject: () => {
     log.info("Closing project");
+    setProjectHere(null);
     if (autoSaveTimer) {
       clearTimeout(autoSaveTimer);
       autoSaveTimer = null;
