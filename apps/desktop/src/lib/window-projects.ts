@@ -65,6 +65,12 @@ if (channel) {
   window.addEventListener("pagehide", () => post({ type: "bye", from: ME }));
 }
 
+/** Whether other windows of the app are open (only then is there anyone
+ *  to ask). */
+export function hasOtherWindows(): boolean {
+  return others.size > 0;
+}
+
 /** The project open in this window (null: none). */
 export function setProjectHere(root: string | null) {
   here = root;

@@ -26,7 +26,11 @@ import { clearEditorStateCache } from "@/components/workspace/editor/editor-stat
 import { useProjectStore } from "@/stores/project-store";
 import { loadDoc, saveDoc } from "@/lib/tauri/collab";
 import { toast } from "sonner";
-import { openElsewhere, setProjectHere } from "@/lib/window-projects";
+import {
+  hasOtherWindows,
+  openElsewhere,
+  setProjectHere,
+} from "@/lib/window-projects";
 import { createLogger } from "@/lib/debug/logger";
 import { onFlush } from "@/lib/flush";
 import { mergeText } from "@/lib/text-merge";
@@ -532,6 +536,29 @@ async function relocateOpenProject(
   await get().openProject(newRoot);
 }
 
+/** Images read into memory when a project opens, at most (bytes). */
+const IMAGE_PRELOAD_BYTES = 16 * 1024 * 1024;
+
+/** `fn` over `items`, at most `limit` at a time; results in their order. */
+export async function mapLimited<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+  return out;
+}
+
 export const useDocumentStore = create<DocumentState>()((set, get) => ({
   projectRoot: null,
   files: [],
@@ -560,7 +587,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       return;
     }
     // Open in another window: that one comes forward, this one stays.
-    if (await openElsewhere(rootPath)) {
+    if (hasOtherWindows() && (await openElsewhere(rootPath))) {
       toast("This project is open in another window.");
       return;
     }
@@ -568,59 +595,66 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     await invoke("allow_project_directory", { rootPath });
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(rootPath);
-    const projectFiles: ProjectFile[] = [];
+    // Read several at once (a project with hundreds of files opened slowly,
+    // one read after another), in the folder's order.
+    let imageBudget = IMAGE_PRELOAD_BYTES;
+    const projectFiles: ProjectFile[] = await mapLimited(
+      fsFiles,
+      8,
+      async (f) => {
+        const pf: ProjectFile = {
+          id: f.relativePath,
+          name: f.relativePath.split(/[/\\]/).pop() || f.relativePath,
+          relativePath: f.relativePath,
+          absolutePath: f.absolutePath,
+          type: f.type,
+          isDirty: false,
+          fileSize: f.fileSize,
+        };
 
-    for (const f of fsFiles) {
-      const pf: ProjectFile = {
-        id: f.relativePath,
-        name: f.relativePath.split(/[/\\]/).pop() || f.relativePath,
-        relativePath: f.relativePath,
-        absolutePath: f.absolutePath,
-        type: f.type,
-        isDirty: false,
-        fileSize: f.fileSize,
-      };
+        // Load content for text-based files (skip large non-essential files)
+        if (
+          f.type === "tex" ||
+          f.type === "bib" ||
+          f.type === "style" ||
+          f.type === "other"
+        ) {
+          const isLargeNonEssential =
+            f.type === "other" && f.fileSize > LARGE_FILE_THRESHOLD;
+          if (!isLargeNonEssential) {
+            try {
+              pf.content = await readTexFileContent(f.absolutePath);
+              pf.diskContent = pf.content;
+            } catch (err) {
+              // Shown empty but never saved over (see `unreadable`).
+              log.error(`Couldn't read ${f.relativePath}`, {
+                error: String(err),
+              });
+              pf.content = "";
+              pf.unreadable = true;
+            }
+          }
+          // Large "other" files: content stays undefined, loaded on-demand via loadFileContent
+        }
 
-      // Load content for text-based files (skip large non-essential files)
-      if (
-        f.type === "tex" ||
-        f.type === "bib" ||
-        f.type === "style" ||
-        f.type === "other"
-      ) {
-        const isLargeNonEssential =
-          f.type === "other" && f.fileSize > LARGE_FILE_THRESHOLD;
-        if (!isLargeNonEssential) {
-          try {
-            pf.content = await readTexFileContent(f.absolutePath);
-            pf.diskContent = pf.content;
-          } catch (err) {
-            // Shown empty but never saved over (see `unreadable`).
-            log.error(`Couldn't read ${f.relativePath}`, {
-              error: String(err),
-            });
-            pf.content = "";
-            pf.unreadable = true;
+        // Images kept in memory, up to a total: past it (a project full of
+        // figures) they're shown from disk, and read when cropped.
+        if (f.type === "image") {
+          if (f.fileSize <= LARGE_FILE_THRESHOLD && f.fileSize <= imageBudget) {
+            imageBudget -= f.fileSize;
+            try {
+              pf.dataUrl = await readImageAsDataUrl(f.absolutePath);
+            } catch {
+              // Image loading failed, that's ok
+            }
           }
         }
-        // Large "other" files: content stays undefined, loaded on-demand via loadFileContent
-      }
 
-      // Load dataUrl for image files (skip very large images)
-      if (f.type === "image") {
-        if (f.fileSize <= LARGE_FILE_THRESHOLD) {
-          try {
-            pf.dataUrl = await readImageAsDataUrl(f.absolutePath);
-          } catch {
-            // Image loading failed, that's ok
-          }
-        }
-      }
+        // PDF files are loaded on-demand via readFile in InlinePdfContent
 
-      // PDF files are loaded on-demand via readFile in InlinePdfContent
-
-      projectFiles.push(pf);
-    }
+        return pf;
+      },
+    );
 
     // Find the main tex file
     const mainTex =

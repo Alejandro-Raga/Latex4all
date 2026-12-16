@@ -4,7 +4,7 @@ import { writeFile } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
-import { getAssetUrl } from "@/lib/tauri/fs";
+import { getAssetUrl, readImageAsDataUrl } from "@/lib/tauri/fs";
 import { Button } from "@/components/ui/button";
 
 const MIN_SCALE = 0.25;
@@ -278,12 +278,18 @@ export function ImagePreview({
 
   // Apply crop
   const handleApplyCrop = useCallback(async () => {
-    if (!cropRect || !file.dataUrl || isSaving) return;
+    if (!cropRect || isSaving) return;
     setIsSaving(true);
 
     try {
+      // Not read when the project opened (it has many images): read now.
+      let source = file.dataUrl;
+      if (!source) {
+        source = await readImageAsDataUrl(file.absolutePath);
+        useDocumentStore.getState().updateImageDataUrl(file.id, source);
+      }
       const img = new Image();
-      img.src = file.dataUrl;
+      img.src = source;
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
         img.onerror = () => reject(new Error("Failed to load image"));
