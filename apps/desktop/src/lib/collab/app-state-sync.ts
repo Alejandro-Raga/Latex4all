@@ -202,17 +202,14 @@ export function importStore(
     if (keys.length === 1) return String((value as { text: string }).text);
   }
   const keep = [...(PER_DEVICE[key] ?? []), ...(IPAD_OWN[key] ?? [])];
-  if (
-    keep.length &&
-    current &&
-    value &&
-    typeof value === "object" &&
-    "state" in value
-  ) {
+  if (current && value && typeof value === "object" && "state" in value) {
     try {
       const mine = JSON.parse(current)?.state ?? {};
       const state = { ...(value as { state: Record<string, unknown> }).state };
       for (const f of keep) if (f in mine) state[f] = mine[f];
+      // Settings the other device doesn't have (an older version of the
+      // app, made before they existed) stay as they are here, not reset.
+      for (const f of Object.keys(mine)) if (!(f in state)) state[f] = mine[f];
       if (key === "latex4all-projects") mergeProjects(state, mine);
       value = { ...(value as object), state };
     } catch {

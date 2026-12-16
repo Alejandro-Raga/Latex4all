@@ -37,6 +37,18 @@ describe("app state between linked devices", () => {
     );
   });
 
+  it("keeps settings an older version of the app doesn't know about", () => {
+    const newer = JSON.stringify({
+      state: { theme: "dark", pdfComfort: { warmth: 0.3 } },
+      version: 0,
+    });
+    const older = JSON.stringify({ state: { theme: "light" }, version: 0 });
+    const out = JSON.parse(
+      importStore("latex4all-settings", older, newer, mac) as string,
+    );
+    expect(out.state).toEqual({ theme: "light", pdfComfort: { warmth: 0.3 } });
+  });
+
   it("keeps per-device fields, puts project lists together, drops unknown projects", () => {
     const macStore = JSON.stringify({
       state: {
