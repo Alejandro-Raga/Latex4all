@@ -244,9 +244,11 @@ async function readSavedNotes(url: string) {
 async function writeSavedNotes(url: string) {
   const out: Record<string, { etag: string; text: string }> = {};
   for (const [path, { etag, text }] of serverCache) out[path] = { etag, text };
-  await writeTextWhole(await savedNotesFile(url), JSON.stringify(out)).catch(
-    () => {},
-  );
+  try {
+    await writeTextWhole(await savedNotesFile(url), JSON.stringify(out));
+  } catch {
+    // Not kept this time: read from the server again next start.
+  }
 }
 
 /** How many files to fetch from the server at once. */
