@@ -233,6 +233,7 @@ describe("updater store", () => {
 
       expect(mockInvoke).toHaveBeenCalledWith("updater_install", {
         channel: "release",
+        tag: null,
       });
     });
 
@@ -246,8 +247,20 @@ describe("updater store", () => {
 
       expect(mockInvoke).toHaveBeenCalledWith("updater_install", {
         channel: "release",
+        tag: null,
       });
       expect(useUpdaterStore.getState().status).toEqual({ state: "ready" });
+    });
+
+    it("installs an earlier release by its tag", async () => {
+      mockInvoke.mockResolvedValue(undefined);
+
+      await useUpdaterStore.getState().install("test", "v3.1.0");
+
+      expect(mockInvoke).toHaveBeenCalledWith("updater_install", {
+        channel: "test",
+        tag: "v3.1.0",
+      });
     });
 
     it("reports install failure rather than claiming the update succeeded", async () => {

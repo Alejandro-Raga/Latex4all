@@ -80,6 +80,76 @@ struct DownloadProgress {
     total: Option<u64>,
 }
 
+/// Every release keeps its own manifest, so any of them can be installed
+/// again (going back from a version that broke something).
+const RELEASES_API: &str =
+    "https://api.github.com/repos/Alejandro-Raga/Latex4all/releases?per_page=40";
+
+fn tag_endpoint(tag: &str) -> Result<String, String> {
+    let ok = tag
+        .strip_prefix('v')
+        .and_then(|v| Version::parse(v).ok())
+        .is_some_and(|v| v.pre.is_empty() && v.build.is_empty());
+    if !ok {
+        return Err(format!("{tag} isn't a release."));
+    }
+    Ok(format!(
+        "https://github.com/Alejandro-Raga/Latex4all/releases/download/{tag}/latest.json"
+    ))
+}
+
+#[derive(Debug, Serialize)]
+pub struct Release {
+    pub tag: String,
+    pub version: String,
+    pub date: Option<String>,
+}
+
+/// The releases that can be installed, newest first.
+#[tauri::command]
+pub async fn updater_releases() -> Result<Vec<Release>, String> {
+    #[derive(Deserialize)]
+    struct Gh {
+        tag_name: String,
+        draft: bool,
+        published_at: Option<String>,
+        assets: Vec<GhAsset>,
+    }
+    #[derive(Deserialize)]
+    struct GhAsset {
+        name: String,
+    }
+    let text = reqwest::Client::new()
+        .get(RELEASES_API)
+        .header("User-Agent", "Latex4All")
+        .header("Accept", "application/vnd.github+json")
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| "Couldn't reach GitHub. Check your connection.".to_string())?
+        .text()
+        .await
+        .map_err(|e| e.to_string())?;
+    let list: Vec<Gh> =
+        serde_json::from_str(&text).map_err(|_| "GitHub didn't answer as expected.".to_string())?;
+    let mut out: Vec<Release> = list
+        .into_iter()
+        .filter(|r| !r.draft && tag_endpoint(&r.tag_name).is_ok())
+        .filter(|r| r.assets.iter().any(|a| a.name == "latest.json"))
+        .map(|r| Release {
+            version: r.tag_name.trim_start_matches('v').to_string(),
+            tag: r.tag_name,
+            date: r.published_at,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        Version::parse(&b.version)
+            .ok()
+            .cmp(&Version::parse(&a.version).ok())
+    });
+    Ok(out)
+}
+
 /// Built per call rather than cached: the endpoint depends on the channel, and
 /// the user can switch channels without restarting.
 async fn check_with(
@@ -87,8 +157,15 @@ async fn check_with(
     channel: Channel,
     allow_downgrade: bool,
 ) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    let endpoint = channel
-        .endpoint()
+    check_at(app, channel.endpoint(), matches!(channel, Channel::Test) || allow_downgrade).await
+}
+
+async fn check_at(
+    app: &AppHandle,
+    endpoint: &str,
+    any_difference: bool,
+) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    let endpoint = endpoint
         .parse()
         .map_err(|e| format!("Invalid updater endpoint: {e}"))?;
 
@@ -107,7 +184,7 @@ async fn check_with(
     // asked to roll back. That asymmetry is the point: a downgrade must never
     // be able to install itself behind the user's back, but a user who wants
     // off the test channel must not be stranded on it either.
-    if matches!(channel, Channel::Test) || allow_downgrade {
+    if any_difference {
         builder = builder.version_comparator(|current, remote| remote.version != current);
     }
 
@@ -148,7 +225,11 @@ pub async fn updater_check(
 /// mean guarding it behind a mutex whose contents can silently go stale when
 /// the user switches channels. One extra manifest fetch is cheaper than that.
 #[tauri::command]
-pub async fn updater_install(app: AppHandle, channel: Channel) -> Result<(), String> {
+pub async fn updater_install(
+    app: AppHandle,
+    channel: Channel,
+    tag: Option<String>,
+) -> Result<(), String> {
     // Always permissive, unlike the check. The check decides what to *offer*,
     // and is strict on the release channel so a downgrade is never proposed by
     // itself. By the time this runs the user has read what will be installed
@@ -156,7 +237,12 @@ pub async fn updater_install(app: AppHandle, channel: Channel) -> Result<(), Str
     // serving — not whether it outranks what is installed. Deciding that twice,
     // from two different places, is what made an accepted rollback fail at the
     // last step with "no update available".
-    let Some(update) = check_with(&app, channel, true).await? else {
+    // A release picked by its tag (Settings → Updates → Earlier versions).
+    let update = match &tag {
+        Some(tag) => check_at(&app, &tag_endpoint(tag)?, true).await?,
+        None => check_with(&app, channel, true).await?,
+    };
+    let Some(update) = update else {
         // Only reachable if the channel stopped serving anything between the
         // offer and the click. The dialog shows this verbatim.
         return Err("This channel has nothing to install right now.".to_string());
@@ -191,7 +277,16 @@ pub async fn updater_install(app: AppHandle, channel: Channel) -> Result<(), Str
 
 #[cfg(test)]
 mod tests {
-    use super::is_downgrade;
+    use super::{is_downgrade, tag_endpoint};
+
+    #[test]
+    fn only_release_tags_are_installed() {
+        assert!(tag_endpoint("v3.1.0").unwrap().ends_with("/download/v3.1.0/latest.json"));
+        assert!(tag_endpoint("testing-latest").is_err());
+        assert!(tag_endpoint("v3.1.0/../../x").is_err());
+        assert!(tag_endpoint("dictionary-data-v1").is_err());
+        assert!(tag_endpoint("v3.1.0-beta").is_err());
+    }
 
     #[test]
     fn older_remote_is_a_downgrade() {

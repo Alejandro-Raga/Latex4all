@@ -865,6 +865,8 @@ pub fn run() {
             #[cfg(desktop)]
             updater::updater_install,
             #[cfg(desktop)]
+            updater::updater_releases,
+            #[cfg(desktop)]
             latex::compile_latex,
             #[cfg(desktop)]
             latex::synctex_edit,
