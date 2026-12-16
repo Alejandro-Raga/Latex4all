@@ -107,6 +107,7 @@ import {
   lanesOf,
   layoutLane,
 } from "@/lib/plan/task-lanes";
+import { addDays } from "@/lib/plan/dates";
 import { PX_PER_DAY_FOR_DAYS, scaleFor } from "@/lib/plan/time-scale";
 import { cn } from "@/lib/utils";
 import { editPlan, removeFromPlan } from "./plan-actions";
@@ -120,8 +121,6 @@ const short = (iso: string) =>
     day: "numeric",
     month: "short",
   });
-const addDays = (iso: string, days: number) =>
-  today(new Date(time(iso) + days * MS_DAY));
 
 const ICONS: Record<MilestoneIcon, LucideIcon> = {
   diamond: DiamondIcon,

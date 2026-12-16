@@ -47,3 +47,11 @@ export function dayFromToday(days: number, now = new Date()): string {
   d.setDate(d.getDate() + days);
   return today(d);
 }
+
+/** `iso` moved by `days`, by the calendar (a day the clocks change on is
+ *  23 or 25 hours long, so adding 24-hour days can land on the wrong one). */
+export function addDays(iso: string, days: number): string {
+  const d = asDate(iso);
+  d.setDate(d.getDate() + days);
+  return today(d);
+}
