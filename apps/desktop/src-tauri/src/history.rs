@@ -180,9 +180,28 @@ fn set_aside(git_dir: &Path) -> Result<(), String> {
     fs::rename(git_dir, &aside).map_err(|e| format!("Couldn't set the broken history aside: {}", e))
 }
 
+/// A history repository, with paths longer than Windows' old 260-character
+/// limit allowed (libgit2 refuses them otherwise: deep project folders,
+/// long file names, OneDrive or Seafile paths).
+fn open_at(git_dir: &Path) -> Result<Repository, git2::Error> {
+    let repo = Repository::open(git_dir)?;
+    allow_long_paths(&repo);
+    Ok(repo)
+}
+
+fn allow_long_paths(repo: &Repository) {
+    if cfg!(windows) {
+        if let Ok(mut config) = repo.config() {
+            if config.get_bool("core.longpaths").ok() != Some(true) {
+                let _ = config.set_bool("core.longpaths", true);
+            }
+        }
+    }
+}
+
 fn open_repo(project_root: &str) -> Result<Repository, String> {
     let git_dir = history_path(project_root);
-    Repository::open(&git_dir).map_err(|e| format!("Failed to open history repo: {}", e))
+    open_at(&git_dir).map_err(|e| format!("Failed to open history repo: {}", e))
 }
 
 fn default_signature() -> Result<Signature<'static>, String> {
@@ -266,7 +285,7 @@ pub fn history_init(project_root: String) -> Result<(), String> {
 
     if git_dir.exists() {
         // Already initialized — verify and ensure excludes
-        match Repository::open(&git_dir) {
+        match open_at(&git_dir) {
             Ok(repo) if repo_points_here(&repo, &project_root) => {
                 ensure_excludes(&project_root, &repo);
                 drop_pointer(&project_root);
@@ -282,7 +301,7 @@ pub fn history_init(project_root: String) -> Result<(), String> {
 
     // The history an earlier version kept in the project, carried over.
     if adopt_legacy(&project_root, &git_dir) {
-        if let Ok(repo) = Repository::open(&git_dir) {
+        if let Ok(repo) = open_at(&git_dir) {
             ensure_excludes(&project_root, &repo);
         }
         drop_pointer(&project_root);
@@ -316,15 +335,17 @@ pub fn history_init(project_root: String) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         drop(config);
         drop(repo);
-        Repository::open(&git_dir).map_err(|e| format!("Failed to open history repo: {}", e))?
+        open_at(&git_dir).map_err(|e| format!("Failed to open history repo: {}", e))?
     } else {
         // Init a repo in the project with workdir pointing to project root
         let mut opts = RepositoryInitOptions::new();
         opts.bare(false);
         opts.workdir_path(Path::new(&project_root));
         opts.no_reinit(true);
-        Repository::init_opts(&git_dir, &opts)
-            .map_err(|e| format!("Failed to init history repo: {}", e))?
+        let repo = Repository::init_opts(&git_dir, &opts)
+            .map_err(|e| format!("Failed to init history repo: {}", e))?;
+        allow_long_paths(&repo);
+        repo
     };
 
     // Set up excludes file
@@ -843,7 +864,7 @@ mod tests {
         assert!(git_dir.exists(), "history.git should be created");
 
         // Should have an initial commit
-        let repo = Repository::open(&git_dir).unwrap();
+        let repo = open_at(&git_dir).unwrap();
         let head = repo.head().unwrap();
         let commit = head.peel_to_commit().unwrap();
         assert!(commit.message().unwrap().contains("[init]"));
