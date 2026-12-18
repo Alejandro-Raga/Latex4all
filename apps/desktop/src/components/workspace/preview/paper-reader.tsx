@@ -13,7 +13,12 @@ import { ReferenceBubble } from "./reference-bubble";
 import { definable, type Lookup, LookupCard } from "./lookup-card";
 import type { PdfOutlineEntry } from "@/lib/mupdf/mupdf-client";
 import { IS_IPAD } from "@/lib/platform";
-import { noteBookmark, notePage, noteReading } from "@/lib/plan/reading-sync";
+import {
+  bookmarkPaper,
+  notePage,
+  noteReading,
+  readingKey,
+} from "@/lib/plan/reading-sync";
 import { usePageCounts } from "@/lib/page-counts";
 import { CiteToRead } from "@/components/planner/cite-to-read";
 import { paperLines } from "@/lib/mupdf/paper-lines";
@@ -706,18 +711,51 @@ export function PaperReader({
     const timer = setTimeout(() => {
       useBookmarkStore.getState().setLast(placeKey, readingPage);
       // Opened where it was: not read further yet.
-      if (itemKey && readingPage !== firstPage.current) {
-        void notePage(itemKey, readingPage, pageCount);
+      const key = readingKey({
+        title: paper.label,
+        itemKey,
+        filePath: paper.filePath,
+      });
+      if (key && readingPage !== firstPage.current) {
+        void notePage(key, readingPage, pageCount);
       }
     }, 3000);
     return () => clearTimeout(timer);
-  }, [visible, itemKey, placeKey, readingPage, pageCount]);
+  }, [
+    visible,
+    itemKey,
+    placeKey,
+    readingPage,
+    pageCount,
+    paper.label,
+    paper.filePath,
+  ]);
   const toggleBookmark = () => {
     const page = readingPage ?? 1;
     const next = bookmark === page ? undefined : page;
     useBookmarkStore.getState().setBookmark(placeKey, next);
-    if (itemKey) void noteBookmark(itemKey, next, pageCount);
-    toast(next ? `Bookmarked page ${next}` : "Bookmark removed");
+    if (!next) {
+      toast("Bookmark removed");
+    }
+    // Bookmarked: being read, so under Now reading (put on the general
+    // list if it's on none).
+    void bookmarkPaper(
+      { title: paper.label, itemKey, filePath: paper.filePath },
+      next,
+      pageCount,
+    )
+      .then((added) => {
+        if (next) {
+          toast(
+            added
+              ? `Bookmarked page ${next} · added to Now reading`
+              : `Bookmarked page ${next}`,
+          );
+        }
+      })
+      .catch(() => {
+        if (next) toast(`Bookmarked page ${next}`);
+      });
   };
 
   // Highlights made here show at once; the open tab of this paper, if any,

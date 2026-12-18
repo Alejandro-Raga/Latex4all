@@ -20,7 +20,13 @@ import {
   type ReadingStatus,
   readingItems,
 } from "@/lib/plan/reading";
+import {
+  kindOf,
+  READING_KINDS,
+  type ReadingKind,
+} from "@/lib/plan/reading-kinds";
 import { cn } from "@/lib/utils";
+import { useZoteroLibrary } from "@/lib/zotero-library";
 import { useBookmarkStore } from "@/stores/bookmark-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { contextOf } from "./plan-views";
@@ -63,6 +69,59 @@ export const useQueue = create<{
     name: "reading-queue",
   }),
 );
+
+/** The kind of reading shown (papers, books…), or all of it. */
+export const useReadingKind = create<{
+  kind: ReadingKind | null;
+  set: (k: ReadingKind | null) => void;
+}>()(
+  persist((set) => ({ kind: null, set: (kind) => set({ kind }) }), {
+    name: "reading-kind",
+  }),
+);
+
+/** All, then each kind there is, with how many: a tap shows only that kind. */
+function Kinds({
+  counts,
+  total,
+}: {
+  counts: Map<ReadingKind, number>;
+  total: number;
+}) {
+  const kind = useReadingKind((s) => s.kind);
+  const set = useReadingKind((s) => s.set);
+  const chip = (id: ReadingKind | null, label: string, n: number) => (
+    <button
+      key={id ?? "all"}
+      type="button"
+      onClick={() => set(id)}
+      className={cn(
+        "flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors",
+        kind === id
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-border hover:bg-muted",
+      )}
+    >
+      {label}
+      <span
+        className={cn(
+          "tabular-nums",
+          kind === id ? "opacity-80" : "text-muted-foreground",
+        )}
+      >
+        {n}
+      </span>
+    </button>
+  );
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {chip(null, "All", total)}
+      {READING_KINDS.filter((k) => counts.has(k.id)).map((k) =>
+        chip(k.id, k.label, counts.get(k.id) ?? 0),
+      )}
+    </div>
+  );
+}
 
 /** Monday of this week, YYYY-MM-DD. */
 function weekStart(now = new Date()) {
@@ -223,7 +282,9 @@ export function ReadingHome({ lists }: { lists: PlanList[] }) {
   const texts = usePlanTexts(all.map((l) => l.key));
   const goal = useSettingsStore((s) => s.readingGoal);
   const order = useQueue((s) => s.order);
-  const rows: Row[] = all.flatMap((list) => {
+  const mirror = useZoteroLibrary((s) => s.mirror);
+  const chosenKind = useReadingKind((s) => s.kind);
+  const everything: Row[] = all.flatMap((list) => {
     const text = texts[list.key];
     if (!text) return [];
     const plan: Plan = parsePlan(text);
@@ -235,6 +296,19 @@ export function ReadingHome({ lists }: { lists: PlanList[] }) {
       id: idOf(list, item),
     }));
   });
+  // Papers, books…: each reading's kind, and the ones shown.
+  const kinds = new Map<ReadingKind, number>();
+  const kindOfRow = new Map<Row, ReadingKind>();
+  for (const r of everything) {
+    const k = kindOf(r.item, mirror);
+    kindOfRow.set(r, k);
+    kinds.set(k, (kinds.get(k) ?? 0) + 1);
+  }
+  // A kind chosen that's gone (its last one removed): all again.
+  const kind = chosenKind && kinds.has(chosenKind) ? chosenKind : null;
+  const rows = kind
+    ? everything.filter((r) => kindOfRow.get(r) === kind)
+    : everything;
 
   const reading = rows.filter((r) => r.item.status === "reading");
   const dueToday = rows.filter(
@@ -278,8 +352,9 @@ export function ReadingHome({ lists }: { lists: PlanList[] }) {
     .sort((a, b) =>
       (b.item.task.doneOn ?? "").localeCompare(a.item.task.doneOn ?? ""),
     );
-  const finishedThisWeek = finished.filter(
-    (r) => (r.item.task.doneOn ?? "") >= week,
+  // The week's goal counts everything finished, whatever's filtered.
+  const finishedThisWeek = everything.filter(
+    (r) => r.item.status === "read" && (r.item.task.doneOn ?? "") >= week,
   ).length;
   const recent = finished.filter(
     (r) => daysUntil(r.item.task.doneOn as string) >= -14,
@@ -306,7 +381,7 @@ export function ReadingHome({ lists }: { lists: PlanList[] }) {
   };
 
   const listed = new Set(
-    rows.flatMap((r) => (r.item.itemKey ? [r.item.itemKey] : [])),
+    everything.flatMap((r) => (r.item.itemKey ? [r.item.itemKey] : [])),
   );
   return (
     <div className="px-8 py-5">
@@ -314,6 +389,7 @@ export function ReadingHome({ lists }: { lists: PlanList[] }) {
         <AddPaper list={READING_LIST} className="flex-1" />
         <ZoteroPicker list={READING_LIST} listed={listed} />
       </div>
+      {kinds.size > 1 && <Kinds counts={kinds} total={everything.length} />}
       {goal > 0 && <Goal finished={finishedThisWeek} goal={goal} />}
       {(reading.length > 0 || dragging) && (
         <Section

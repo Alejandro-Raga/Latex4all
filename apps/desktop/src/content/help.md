@@ -272,7 +272,8 @@ The first time you open Latex4All each day, a short note tells you what is due o
 
 Open **Reading** in the Planner's sidebar to keep up your reading.
 
-- **Now reading** lists the papers you've started. Click **Resume** to open one at your bookmark.
+- **Now reading** lists the papers you've started. Click **Resume** to open one at your bookmark. Bookmarking a page in the reader adds the paper here, even if it's on no list yet.
+- The buttons at the top show only one kind of reading, such as **Papers**, **Books** or **Theses**. The kind comes from the item's type in Zotero.
 - **Today** shows papers with a "Read by" date that has come.
 - **Up next** is everything still to read, from every list. Drag papers to put them in the order you'll read them.
 - Drag a paper to another group to change its status: **On hold** for one you've set aside, **To re-read** for one to go back to, **Finished lately** once read.

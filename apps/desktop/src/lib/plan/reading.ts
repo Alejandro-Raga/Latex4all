@@ -415,6 +415,13 @@ export const nextStatus = (status: ReadingStatus): ReadingStatus =>
   status === "to-read" ? "reading" : status === "reading" ? "read" : "to-read";
 
 /** Applies a change to every entry of a paper. */
+/**
+ * Whether an entry is the paper a key names: its Zotero item, or, for one
+ * not in Zotero, its link (a PDF or book on this computer: file://…).
+ */
+export const isPaper = (item: ReadingItem, key: string) =>
+  item.itemKey ? item.itemKey === key : !!item.url && item.url === key;
+
 function eachOf(
   plan: Plan,
   itemKey: string,
@@ -422,7 +429,7 @@ function eachOf(
 ): Plan {
   let next = plan;
   for (const item of readingItems(plan)) {
-    if (item.itemKey !== itemKey) continue;
+    if (!isPaper(item, itemKey)) continue;
     const patch = change(item);
     if (patch) next = rewrite(next, item, patch);
   }
@@ -492,8 +499,12 @@ export const markBookmark = (
       : {
           bookmark,
           pages: pages ?? item.pages,
+          // Bookmarked: being read (a finished one stays finished).
           status:
-            bookmark && (item.status === "to-read" || item.status === "reread")
+            bookmark &&
+            (item.status === "to-read" ||
+              item.status === "reread" ||
+              item.status === "paused")
               ? "reading"
               : item.status,
         },
@@ -533,7 +544,7 @@ export const markStatus = (
 ) => {
   let next = plan;
   for (const item of readingItems(plan)) {
-    if (item.itemKey !== itemKey || item.status === status) continue;
+    if (!isPaper(item, itemKey) || item.status === status) continue;
     next = rewrite(next, item, { status }, today);
   }
   return next;
