@@ -1373,6 +1373,26 @@ function PageView({
         handle.drawn = now;
       });
     }
+    // First drawn (the notebook opened, scrolled near): the page on the
+    // screen now, the rest a page a frame, those on the screen first.
+    // Drawing every page near at once held opening up to almost a second.
+    // A page drawn already that changed (a stroke) is drawn at once.
+    if (!prev?.drawn) {
+      const box = canvas.getBoundingClientRect();
+      const view = scroller.current?.getBoundingClientRect();
+      const inView = view
+        ? box.bottom > view.top && box.top < view.bottom
+        : box.bottom > 0 && box.top < window.innerHeight;
+      if (!(inView && drawNowAllowed())) {
+        return redrawSoon(inView ? 0 : 1, () => {
+          const now = useNotebooks.getState().pages[pageKey(nb, page)] ?? p;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+          drawPage(ctx, now, bs, meta.tone, handle.hidden);
+          handle.drawn = now;
+        });
+      }
+    }
     draw();
   }, [near, content, bs, meta.tone, hidden, page, handles, look]);
   useEffect(() => () => void handles.delete(page), [handles, page]);
