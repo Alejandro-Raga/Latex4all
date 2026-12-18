@@ -2102,6 +2102,9 @@ export function PaperReader({
       <PdfViewer
         pageLayout={IS_IPAD ? readerLayout : "scroll"}
         onPageLayoutChange={IS_IPAD ? setReaderLayout : undefined}
+        progress={IS_IPAD && !chromeHidden}
+        // Turning a page puts the controls away, as e-readers do.
+        onPageTurn={() => useReaderChrome.setState({ hidden: true })}
         onTextSelect={setSelection}
         drawing={drawingOn ? drawingFor(choice) : null}
         onInk={onInk}

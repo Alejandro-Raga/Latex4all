@@ -416,6 +416,8 @@ export const MupdfPage = memo(function MupdfPage({
     >
       <canvas
         ref={canvasRef}
+        // The page's picture: what a page turn draws (paged-stage.tsx).
+        data-page-picture=""
         style={{ width: cssW, height: cssH, display: "block" }}
       />
       {IS_IPAD && (

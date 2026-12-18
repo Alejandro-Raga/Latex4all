@@ -41,6 +41,7 @@ import {
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
 import { MupdfPage, usePinchSharpen } from "./mupdf-page";
 import { PagedStage } from "./paged-stage";
+import { ReadingProgress } from "./reading-progress";
 import { activity } from "@/lib/debug/frame-watch";
 import { createLogger } from "@/lib/debug/logger";
 import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
@@ -377,6 +378,11 @@ interface PdfViewerProps {
    *  side). The choice is offered in Page colors when it can be changed. */
   pageLayout?: "scroll" | "pages";
   onPageLayoutChange?: (layout: "scroll" | "pages") => void;
+  /** Where you are in it (chapter, page of how many, a bar to move
+   *  through it), shown with the reader's controls. */
+  progress?: boolean;
+  /** A page turned by hand (pages layout). */
+  onPageTurn?: () => void;
 }
 
 export function PdfViewer({
@@ -410,6 +416,8 @@ export function PdfViewer({
   onCurrentPageChange,
   pageLayout = "scroll",
   onPageLayoutChange,
+  progress,
+  onPageTurn,
   scrollToPageRef,
   focusAnnotationRef,
   searchOpenRef,
@@ -460,6 +468,9 @@ export function PdfViewer({
   const turnRef = useRef<((dir: 1 | -1) => void) | null>(null);
   /** The page at the top while scrolling: where pages start when switched to. */
   const scrolledPageRef = useRef(1);
+  /** The page scrolled to, for the progress bar (paged: bookPage). */
+  const [scrolledPage, setScrolledPage] = useState(1);
+  const [outlineEntries, setOutlineEntries] = useState<PdfOutlineEntry[]>([]);
   /** docIdRef as state, so placing highlights follows a newly opened PDF. */
   const [loadedDocId, setLoadedDocId] = useState(0);
   const marks = usePdfMarks({
@@ -1043,9 +1054,14 @@ export function PdfViewer({
     getMupdfClient()
       .getOutline(loadedDocId)
       .then((entries) => {
-        if (live) onOutlineRef.current?.(entries);
+        if (!live) return;
+        setOutlineEntries(entries);
+        onOutlineRef.current?.(entries);
       })
-      .catch(() => onOutlineRef.current?.([]));
+      .catch(() => {
+        setOutlineEntries([]);
+        onOutlineRef.current?.([]);
+      });
     return () => {
       live = false;
     };
@@ -1542,6 +1558,7 @@ export function PdfViewer({
         const cb = currentPageChangeRef.current;
         const page = getVisiblePage();
         scrolledPageRef.current = page;
+        setScrolledPage(page);
         if (cb) cb(page);
       });
     };
@@ -3024,7 +3041,7 @@ export function PdfViewer({
               onTurn={setBookPage}
               pageSize={(i) => pageSizes[i] ?? pageSizes[0]}
               turnRef={turnRef}
-              penDraws={!!drawing}
+              onTurnStart={onPageTurn}
               renderPage={(i, pageScale) => (
                 <MupdfPage
                   docId={docIdRef.current}
@@ -3069,6 +3086,17 @@ export function PdfViewer({
           />
         )}
       </div>
+      {progress && (
+        <ReadingProgress
+          page={paged ? bookPage : scrolledPage}
+          count={pageSizes.length}
+          outline={outlineEntries}
+          onGo={(page) => {
+            const container = containerRef.current;
+            if (container) scrollToPage(container, page);
+          }}
+        />
+      )}
       {linkTrail.length > 0 && (
         <Button
           variant="secondary"
