@@ -74,6 +74,11 @@ if (IS_IPAD) {
   useNav.subscribe((st, prev) => {
     if (st.section !== prev.section) activity(`open ${st.section}`, 1500);
   });
+  // The PDF engine made ready a few seconds in, off the main thread (its
+  // worker compiles it), so the first paper opened doesn't wait for it.
+  window.setTimeout(() => {
+    void import("./lib/mupdf/mupdf-client").then((m) => m.getMupdfClient());
+  }, 4000);
   document.documentElement.style.setProperty("--titlebar-height", "0px");
   document.documentElement.style.setProperty("--traffic-light-width", "0px");
 } else if (navigator.userAgent.includes("Windows")) {
