@@ -1248,6 +1248,9 @@ export function PaperReader({
     return () => clearTimeout(timer);
   }, [loaded, focus]);
   const zoteroConnected = useZoteroStore((s) => s.isAuthenticated);
+  // On the iPad: pages scrolled down, or turned like a book's.
+  const readerLayout = useSettingsStore((s) => s.readerLayout);
+  const setReaderLayout = useSettingsStore((s) => s.setReaderLayout);
   // A PDF of your own: only once its highlights are read (unreadable, a new
   // one couldn't be saved without losing the others).
   const canHighlight = Boolean(
@@ -2097,6 +2100,8 @@ export function PaperReader({
         />
       )}
       <PdfViewer
+        pageLayout={IS_IPAD ? readerLayout : "scroll"}
+        onPageLayoutChange={IS_IPAD ? setReaderLayout : undefined}
         onTextSelect={setSelection}
         drawing={drawingOn ? drawingFor(choice) : null}
         onInk={onInk}

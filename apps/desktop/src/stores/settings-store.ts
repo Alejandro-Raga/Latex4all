@@ -159,6 +159,9 @@ interface SettingsState {
   setPdfThemeReference: (theme: PdfTheme) => void;
   pdfThemeInline: PdfTheme;
   setPdfThemeInline: (theme: PdfTheme) => void;
+  /** The iPad reader: pages scrolled down, or turned like a book's. */
+  readerLayout: "scroll" | "pages";
+  setReaderLayout: (layout: "scroll" | "pages") => void;
   /** null until the first-run picker has been answered. */
   updateChannel: UpdateChannel | null;
   setUpdateChannel: (channel: UpdateChannel) => void;
@@ -286,6 +289,8 @@ export const useSettingsStore = create<SettingsState>()(
       setPdfThemeReference: (theme) => set({ pdfThemeReference: theme }),
       pdfThemeInline: "light",
       setPdfThemeInline: (theme) => set({ pdfThemeInline: theme }),
+      readerLayout: "scroll",
+      setReaderLayout: (layout) => set({ readerLayout: layout }),
       updateChannel: null,
       setUpdateChannel: (channel) => set({ updateChannel: channel }),
       autoCheckForUpdates: true,

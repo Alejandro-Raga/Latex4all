@@ -40,6 +40,7 @@ import {
 } from "@/lib/mupdf/pdf-doc-cache";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
 import { MupdfPage, usePinchSharpen } from "./mupdf-page";
+import { PagedStage } from "./paged-stage";
 import { activity } from "@/lib/debug/frame-watch";
 import { createLogger } from "@/lib/debug/logger";
 import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
@@ -372,6 +373,10 @@ interface PdfViewerProps {
   captureMode?: boolean;
   onCapture?: (result: CaptureResult) => void;
   onCancelCapture?: () => void;
+  /** Scrolled down, or turned like a book's pages (one upright, two on its
+   *  side). The choice is offered in Page colors when it can be changed. */
+  pageLayout?: "scroll" | "pages";
+  onPageLayoutChange?: (layout: "scroll" | "pages") => void;
 }
 
 export function PdfViewer({
@@ -403,6 +408,8 @@ export function PdfViewer({
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
+  pageLayout = "scroll",
+  onPageLayoutChange,
   scrollToPageRef,
   focusAnnotationRef,
   searchOpenRef,
@@ -443,6 +450,16 @@ export function PdfViewer({
       })());
   const [loading, setLoading] = useState(true);
   const docIdRef = useRef(0);
+  // Pages turned like a book's: the page shown, instead of a scroll.
+  const paged = pageLayout === "pages";
+  const pagedRef = useRef(paged);
+  pagedRef.current = paged;
+  const [bookPage, setBookPage] = useState(1);
+  const bookPageRef = useRef(1);
+  bookPageRef.current = bookPage;
+  const turnRef = useRef<((dir: 1 | -1) => void) | null>(null);
+  /** The page at the top while scrolling: where pages start when switched to. */
+  const scrolledPageRef = useRef(1);
   /** docIdRef as state, so placing highlights follows a newly opened PDF. */
   const [loadedDocId, setLoadedDocId] = useState(0);
   const marks = usePdfMarks({
@@ -956,6 +973,7 @@ export function PdfViewer({
   }, []);
 
   function getVisiblePage(): number {
+    if (pagedRef.current) return bookPageRef.current;
     const container = containerRef.current;
     if (!container) return 1;
     const pages = container.querySelectorAll(".mupdf-page");
@@ -992,6 +1010,12 @@ export function PdfViewer({
     y: number,
     margin = 16,
   ) {
+    if (pagedRef.current) {
+      setBookPage(
+        Math.max(1, Math.min(page, pageSizesRef.current.length || page)),
+      );
+      return;
+    }
     const el = container.querySelector(
       `[data-page-number="${page}"]`,
     ) as HTMLElement | null;
@@ -1092,6 +1116,12 @@ export function PdfViewer({
 
   /** Scroll the container so the given page is at the top (with 16px offset). */
   function scrollToPage(container: HTMLElement, page: number): boolean {
+    if (pagedRef.current) {
+      setBookPage(
+        Math.max(1, Math.min(page, pageSizesRef.current.length || page)),
+      );
+      return true;
+    }
     const pageEl = container.querySelector(
       `[data-page-number="${page}"]`,
     ) as HTMLElement | null;
@@ -1120,7 +1150,6 @@ export function PdfViewer({
 
     const pdfData =
       data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
-
     // Validate PDF header — must start with %PDF-
     if (
       pdfData.length < 5 ||
@@ -1169,7 +1198,9 @@ export function PdfViewer({
     const scrollToPageEl = (targetPage: number, maxAttempts = 30) => {
       const attempt = (remaining: number) => {
         const container = containerRef.current;
-        if (!container || remaining <= 0) {
+        if (!container || remaining <= 0 || pagedRef.current) {
+          if (container && pagedRef.current)
+            scrollToPage(container, targetPage);
           if (contentRef.current) contentRef.current.style.minHeight = "";
           return;
         }
@@ -1507,8 +1538,11 @@ export function PdfViewer({
     const handleScroll = () => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
+        if (pagedRef.current) return;
         const cb = currentPageChangeRef.current;
-        if (cb) cb(getVisiblePage());
+        const page = getVisiblePage();
+        scrolledPageRef.current = page;
+        if (cb) cb(page);
       });
     };
 
@@ -1520,6 +1554,45 @@ export function PdfViewer({
       cancelAnimationFrame(rafId);
     };
   }, [pageSizes, isActive]);
+
+  // Turning pages: the page shown is the current one. Switched to, they
+  // start where the scroll was; switched back, the scroll goes there.
+  useEffect(() => {
+    if (paged) {
+      setBookPage(scrolledPageRef.current);
+      return;
+    }
+    const page = bookPageRef.current;
+    if (page <= 1) return;
+    let tries = 0;
+    const attempt = () => {
+      const container = containerRef.current;
+      if (container && scrollToPage(container, page)) return;
+      if (++tries < 30) requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
+  }, [paged]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!paged || !isActive) return;
+    currentPageChangeRef.current?.(bookPage);
+  }, [paged, bookPage, isActive]);
+  // Keys turn the pages: → ↓ Space and Page Down on, ← ↑ Page Up back.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !paged) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, [contenteditable='true']")) return;
+      const next = ["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key);
+      const back = ["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key);
+      if (!next && !back) return;
+      e.preventDefault();
+      turnRef.current?.(next ? 1 : -1);
+    };
+    container.addEventListener("keydown", onKey);
+    return () => container.removeEventListener("keydown", onKey);
+  }, [paged]);
 
   // Right-click on a highlight: which one, for its menu (filing it under an
   // idea, say). Elsewhere the page's own menu stands.
@@ -1591,7 +1664,11 @@ export function PdfViewer({
       const pageEl = container.querySelector(
         `[data-page-number="${ann.pageIndex + 1}"]`,
       ) as HTMLElement | null;
-      if (!pageEl) return false;
+      if (!pageEl) {
+        // Turned to its page; found there on the next try.
+        if (pagedRef.current) setBookPage(ann.pageIndex + 1);
+        return false;
+      }
       const xs = ann.rects.flatMap((r) => [r[0], r[2]]);
       const ys = ann.rects.flatMap((r) => [r[1], r[3]]);
       const top = size.height - Math.max(...ys);
@@ -2859,7 +2936,8 @@ export function PdfViewer({
         tabIndex={-1}
         {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
         className={cn(
-          "min-h-0 flex-1 overflow-auto outline-none",
+          "min-h-0 flex-1 outline-none",
+          paged ? "overflow-hidden" : "overflow-auto",
           // The dark looks invert everything here, which turns the pages'
           // shadow into a glow: a faint edge instead.
           look.dark &&
@@ -2890,7 +2968,12 @@ export function PdfViewer({
       >
         <div
           ref={contentRef}
-          className="pdf-pages relative flex min-w-fit flex-col items-center gap-4 p-4"
+          className={cn(
+            "pdf-pages relative",
+            paged
+              ? "h-full w-full"
+              : "flex min-w-fit flex-col items-center gap-4 p-4",
+          )}
           onClick={handleTextLayerClick}
         >
           {selectionBoxes.length > 0 && (
@@ -2934,23 +3017,50 @@ export function PdfViewer({
               Loading PDF...
             </div>
           )}
-          {pageSizes.map((size, i) => (
-            <MupdfPage
-              key={i}
-              docId={docIdRef.current}
-              pageIndex={i}
-              scale={scale}
-              pageWidth={size.width}
-              pageHeight={size.height}
-              isVisible={visiblePages.has(i + 1)}
-              annotations={annotationsByPage.get(i)}
-              notes={marksByPage.get(i)}
-              searchMarks={searchByPage.get(i)}
-              overlayFilter={look.overlayFilter}
-              recolor={look.recolor ? appColors : undefined}
-              dark={darkPage}
+          {paged && pageSizes.length > 0 && (
+            <PagedStage
+              count={pageSizes.length}
+              page={Math.min(bookPage, pageSizes.length)}
+              onTurn={setBookPage}
+              pageSize={(i) => pageSizes[i] ?? pageSizes[0]}
+              turnRef={turnRef}
+              penDraws={!!drawing}
+              renderPage={(i, pageScale) => (
+                <MupdfPage
+                  docId={docIdRef.current}
+                  pageIndex={i}
+                  scale={pageScale}
+                  pageWidth={pageSizes[i].width}
+                  pageHeight={pageSizes[i].height}
+                  isVisible
+                  annotations={annotationsByPage.get(i)}
+                  notes={marksByPage.get(i)}
+                  searchMarks={searchByPage.get(i)}
+                  overlayFilter={look.overlayFilter}
+                  recolor={look.recolor ? appColors : undefined}
+                  dark={darkPage}
+                />
+              )}
             />
-          ))}
+          )}
+          {!paged &&
+            pageSizes.map((size, i) => (
+              <MupdfPage
+                key={i}
+                docId={docIdRef.current}
+                pageIndex={i}
+                scale={scale}
+                pageWidth={size.width}
+                pageHeight={size.height}
+                isVisible={visiblePages.has(i + 1)}
+                annotations={annotationsByPage.get(i)}
+                notes={marksByPage.get(i)}
+                searchMarks={searchByPage.get(i)}
+                overlayFilter={look.overlayFilter}
+                recolor={look.recolor ? appColors : undefined}
+                dark={darkPage}
+              />
+            ))}
         </div>
         {selRect && (
           <div
@@ -3058,6 +3168,32 @@ export function PdfViewer({
               </button>
             )}
           </div>
+          {onPageLayoutChange && (
+            // Scrolled, or turned like a book's pages.
+            <div className="mt-1 flex gap-1 border-border border-t px-1 pt-2 pb-1">
+              {(
+                [
+                  ["scroll", "Scroll"],
+                  ["pages", "Pages"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onPageLayoutChange(id)}
+                  className={cn(
+                    "flex-1 rounded-md px-2 text-sm",
+                    IS_IPAD ? "min-h-11" : "py-1.5",
+                    pageLayout === id
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-muted",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </PopoverContent>
       </Popover>
     </div>
