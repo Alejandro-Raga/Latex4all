@@ -10,6 +10,7 @@
  * pages' elements; the fold is drawn on one canvas from the pages' own
  * pictures, frame by frame.
  */
+import { activity } from "@/lib/debug/frame-watch";
 import {
   type ReactNode,
   useEffect,
@@ -388,6 +389,7 @@ export function PagedStage({
           y: from.y + (to.y - from.y) * e - lift,
         };
         drawFold(dir, t0.corner, t0.at);
+        activity("page turn", 150);
         if (t < 1) frame.current = requestAnimationFrame(step);
         else finish();
       };
@@ -401,6 +403,7 @@ export function PagedStage({
       const t = time ? Math.min(1, (now - start) / time) : 1;
       t0.p = from + (to - from) * ease(t);
       slide(dir, t0.p);
+      activity("page slide", 150);
       if (t < 1) frame.current = requestAnimationFrame(step);
       else finish();
     };
@@ -487,11 +490,13 @@ export function PagedStage({
       const give = open ? 1 : 0.08;
       t.at = { x: t.corner.x + dx * give, y: t.corner.y + dy * give * 0.6 };
       drawFold(d.dir, t.corner, t.at);
+      activity("page turn", 150);
       return;
     }
     const p = Math.max(0, (-dx * d.dir) / box.width);
     t.p = open ? Math.min(1, p) : Math.min(0.04, p / 8);
     slide(d.dir, t.p);
+    activity("page slide", 150);
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;

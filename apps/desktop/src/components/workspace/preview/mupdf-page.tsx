@@ -8,6 +8,7 @@ import { mergeLineRects } from "@/lib/pdf-line-rects";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { toast } from "sonner";
 import { createLogger } from "@/lib/debug/logger";
+import { noteDuration } from "@/lib/debug/frame-watch";
 import { APP_VISIBILITY_RESTORED } from "@/lib/debug/log-store";
 import type { StructuredTextData, LinkData } from "@/lib/mupdf/types";
 import type { PdfAnnotationRect } from "./pdf-viewer";
@@ -136,9 +137,15 @@ export const MupdfPage = memo(function MupdfPage({
     const dpi = renderScale * 72 * dpr;
 
     // Made into a picture in the worker: this thread only paints it.
+    const began = performance.now();
     client
       .drawPageArea(docId, pageIndex, dpi, null, twoColors(recolor))
       .then((bitmap) => {
+        noteDuration(
+          "page draw (MuPDF, waiting included)",
+          performance.now() - began,
+          (bitmap.width * bitmap.height) / 1e6,
+        );
         const canvas = canvasRef.current;
         if (gen !== renderGenRef.current || !canvas) {
           bitmap.close();

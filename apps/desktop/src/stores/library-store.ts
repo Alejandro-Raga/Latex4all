@@ -64,6 +64,7 @@ import { projectKey, usePlanStore } from "@/lib/plan/plan-store";
 import { isPlaceholderName } from "@/lib/collab/project-doc";
 import { readProjectMeta, writeProjectType } from "@/lib/project-meta";
 import { createLogger } from "@/lib/debug/logger";
+import { lastActivityAt, noteDuration } from "@/lib/debug/frame-watch";
 import { type AppKnown, syncAppData } from "@/lib/collab/app-data-sync";
 import {
   local,
@@ -79,10 +80,17 @@ const CHANNEL = "library";
 export type ProjectSyncState = "syncing" | "synced" | "offline" | "error";
 
 function setState(root: string, state: ProjectSyncState) {
+  // Unchanged: nothing (each change re-renders the Library, which the
+  // iPad keeps open).
+  if (useLibraryStore.getState().states[root] === state) return;
   useLibraryStore.setState((st) => ({
     states: { ...st.states, [root]: state },
   }));
 }
+
+/** The same as before, by value: kept, so the screen isn't re-rendered. */
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 export interface LinkedDevice {
   id: string;
@@ -471,6 +479,9 @@ async function nameFetched(
   }
 }
 
+/** The last pass synced, fetched and shared nothing: the next can wait. */
+let lastPassQuiet = false;
+
 /** App data as it was when last in step (see app-data-sync). */
 let appKnown: AppKnown = {};
 /** Each project's type as last in step with the library, by project id. */
@@ -496,14 +507,23 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     const shared = useProjectStore.getState().sharedProjects;
     const all = [...projectsMap(session.doc).entries()];
     const ids = all.filter(([, e]) => !e.removed).map(([id]) => id);
-    set({
+    const next = {
       devices,
       projects: ids.length,
       here: ids.filter((id) => shared[id]).length,
       list: all
         .map(([id, e]) => ({ id, name: e.name, removed: !!e.removed }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    });
+    };
+    const now = get();
+    if (
+      same(
+        [now.devices, now.projects, now.here, now.list],
+        [next.devices, next.projects, next.here, next.list],
+      )
+    )
+      return;
+    set(next);
   }
 
   /** This device's projects into the list; the list's onto this device. */
@@ -535,373 +555,412 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     const s = session;
     if (!s || s.status !== "synced") return;
     const doc = s.doc;
-    const me = deviceId();
-    const devices = devicesMap(doc);
-    const mine = devices.get(me);
-    // Its name put right too (an iPad once listed itself as a Mac).
-    if (
-      !mine ||
-      mine.name !== deviceName() ||
-      Date.now() - mine.at > 60 * 60 * 1000
-    ) {
-      devices.set(me, { id: me, name: deviceName(), at: Date.now() });
-    }
-    const projects = projectsMap(doc);
-    // What went wrong this pass, with its code (docs/sync.md).
-    const problems: string[] = [];
-
-    // This device's projects, shared (if they aren't) and listed.
-    const recent = useProjectStore.getState().recentProjects;
-    for (const project of recent) {
-      if (session !== s) return;
-      let info = await readLink(project.path).catch(() => null);
-      if (!info && useDocumentStore.getState().projectRoot === project.path) {
-        // The open one: shared as from the Share button, to sync right away.
-        set({ busy: `Sharing ${project.name}…` });
-        await useCollabStore
-          .getState()
-          .share()
-          .catch(() => {});
-        // For the library, not for people.
-        unmarkSharedWithPeople(project.path);
-        info = await readLink(project.path).catch(() => null);
+    // Each folder's link read once a pass (it was read up to five times,
+    // each a call into the app's native side, for every project).
+    const links = new Map<string, ReturnType<typeof readLink>>();
+    const linkOf = (path: string) => {
+      let got = links.get(path);
+      if (!got) {
+        got = readLink(path);
+        links.set(path, got);
       }
-      if (!info) {
-        set({ busy: `Sharing ${project.name}…` });
-        info = await shareInBackground(project.path).catch((err) => {
-          log.warn("Couldn't share for linked devices", {
-            path: project.path,
+      return got;
+    };
+    // A sync record written only when something changed in the pass.
+    let updates = 0;
+    const counting = () => {
+      updates++;
+    };
+    doc.on("update", counting);
+    lastPassQuiet = false;
+    try {
+      await passBody();
+    } finally {
+      doc.off("update", counting);
+    }
+    async function passBody() {
+      if (!s) return;
+      const me = deviceId();
+      const devices = devicesMap(doc);
+      const mine = devices.get(me);
+      // Its name put right too (an iPad once listed itself as a Mac).
+      if (
+        !mine ||
+        mine.name !== deviceName() ||
+        Date.now() - mine.at > 60 * 60 * 1000
+      ) {
+        devices.set(me, { id: me, name: deviceName(), at: Date.now() });
+      }
+      const projects = projectsMap(doc);
+      // What went wrong this pass, with its code (docs/sync.md).
+      const problems: string[] = [];
+
+      // This device's projects, shared (if they aren't) and listed.
+      const recent = useProjectStore.getState().recentProjects;
+      for (const project of recent) {
+        if (session !== s) return;
+        let info = await linkOf(project.path).catch(() => null);
+        if (!info && useDocumentStore.getState().projectRoot === project.path) {
+          // The open one: shared as from the Share button, to sync right away.
+          set({ busy: `Sharing ${project.name}…` });
+          await useCollabStore
+            .getState()
+            .share()
+            .catch(() => {});
+          // For the library, not for people.
+          unmarkSharedWithPeople(project.path);
+          links.delete(project.path);
+          info = await linkOf(project.path).catch(() => null);
+        }
+        if (!info) {
+          set({ busy: `Sharing ${project.name}…` });
+          info = await shareInBackground(project.path).catch((err) => {
+            log.warn("Couldn't share for linked devices", {
+              path: project.path,
+              error: String(err),
+            });
+            problems.push(`Couldn't add ${project.name} (L03)`);
+            return null;
+          });
+          // Its link is new: read afresh by the rest of the pass.
+          links.delete(project.path);
+        }
+        if (info) markLibrary(project.path);
+        if (info && !projects.has(info.projectId)) {
+          projects.set(info.projectId, {
+            link: info.link,
+            name: project.name,
+            by: me,
+            at: Date.now(),
+            people: sharedWithPeople().has(project.path),
+          });
+        }
+      }
+
+      // Where each project's folder is, as this device has it.
+      const homeMap = await pathMap({});
+      // A cloud folder counts only if it was chosen as storage (Settings →
+      // Sharing); other cloud copies of a project are left alone, and the
+      // device gets the app's own copy.
+      const chosen = await getSyncSettings().catch(() => null);
+      const cloudRoot =
+        chosen?.storage === "folder" && chosen.folder
+          ? chosen.folder.replace(/[\\/]+$/, "")
+          : null;
+      const inCloud = (path: string | null) =>
+        Boolean(
+          cloudRoot &&
+            path &&
+            path.replace(/\\/g, "/").startsWith(cloudRoot.replace(/\\/g, "/")),
+        );
+      for (const [id, entry] of projects) {
+        const root = useProjectStore.getState().sharedProjects[id];
+        if (!root || entry.removed) continue;
+        const info = await linkOf(root).catch(() => null);
+        if (info?.projectId !== id) continue;
+        // Its place as the device that added it has it: each device writing
+        // its own made them overwrite each other, and two projects could seem
+        // to share a place.
+        if (entry.by !== me && entry.where) continue;
+        const where = portable(root, homeMap);
+        if (where.startsWith("@home") && entry.where !== where) {
+          projects.set(id, { ...(projects.get(id) ?? entry), where });
+        }
+      }
+      // Two entries for one folder (each device shared its cloud copy before
+      // they were linked): the first stays, the other is retired.
+      const byWhere = new Map<string, string>();
+      for (const [id, entry] of [...projects.entries()].sort(
+        (a, b) => a[1].at - b[1].at,
+      )) {
+        if (entry.removed || !entry.where) continue;
+        const first = byWhere.get(entry.where);
+        if (first && first !== id) {
+          projects.set(id, {
+            ...(projects.get(id) ?? entry),
+            removed: true,
+            duplicateOf: first,
+          });
+        } else byWhere.set(entry.where, id);
+      }
+
+      // A project already here because a cloud app syncs its folder: that
+      // folder is used, rather than a copy fetched beside it.
+      for (const [id, entry] of projects) {
+        if (session !== s || entry.removed || !entry.where) continue;
+        const there = local(entry.where, homeMap);
+        if (!inCloud(there)) continue;
+        if (!there || !(await exists(there).catch(() => false))) continue;
+        const current = useProjectStore.getState().sharedProjects[id];
+        if (current === there) continue;
+        if (useDocumentStore.getState().projectRoot === there) continue;
+        const link = await linkOf(there).catch(() => null);
+        // A folder that's another project keeps its identity: never relinked.
+        if (link && link.projectId !== id) continue;
+        if (!link) {
+          await writeLink(there, entry.link);
+          links.delete(there);
+        }
+        const projectsStore = useProjectStore.getState();
+        projectsStore.rememberSharedProject(id, there);
+        projectsStore.addRecentProject(there);
+        markLibrary(there);
+        if (current && current !== there) {
+          // The copy fetched earlier: off the home screen, left on disk.
+          projectsStore.removeRecentProject(current);
+          leftovers.add(current);
+          try {
+            localStorage.setItem(LEFTOVERS, JSON.stringify([...leftovers]));
+          } catch {
+            // Shown until the app closes.
+          }
+          useLibraryStore.setState({ leftovers: [...leftovers] });
+        }
+      }
+
+      // The list's projects this device lacks, fetched into its folder.
+      const store = useProjectStore.getState();
+      const parent = store.lastProjectFolder ?? (await defaultProjectFolder());
+      // Every project here by its id, wherever it is now (a moved or renamed
+      // folder isn't fetched again as a copy).
+      const hereIds = new Set<string>();
+      for (const p of useProjectStore.getState().recentProjects) {
+        const info = await linkOf(p.path).catch(() => null);
+        if (info) {
+          hereIds.add(info.projectId);
+          const current =
+            useProjectStore.getState().sharedProjects[info.projectId];
+          if (current === p.path) continue;
+          // Already at a folder that still is this project: kept (with copies
+          // of one project in several folders, the one in use doesn't change).
+          const still = current
+            ? await linkOf(current).catch(() => null)
+            : null;
+          if (still?.projectId === info.projectId) continue;
+          useProjectStore
+            .getState()
+            .rememberSharedProject(info.projectId, p.path);
+        }
+      }
+      for (const [id, entry] of projects) {
+        if (entry.removed || hereIds.has(id) || entry.skipOn?.[me]) continue;
+        if (session !== s) return;
+        const there = store.sharedProjects[id];
+        if (there) {
+          const link = await linkOf(there).catch(() => null);
+          if (link?.projectId === id) continue;
+        }
+        set({ busy: `Getting ${entry.name}…` });
+        try {
+          const path = await fetchInBackground(entry.link, parent, entry.name);
+          useProjectStore.getState().addRecentProject(path);
+          markLibrary(path);
+          if (entry.people) markSharedWithPeople(path);
+        } catch (err) {
+          log.warn("Couldn't fetch a linked project", {
+            name: entry.name,
             error: String(err),
           });
-          problems.push(`Couldn't add ${project.name} (L03)`);
-          return null;
-        });
-      }
-      if (info) markLibrary(project.path);
-      if (info && !projects.has(info.projectId)) {
-        projects.set(info.projectId, {
-          link: info.link,
-          name: project.name,
-          by: me,
-          at: Date.now(),
-          people: sharedWithPeople().has(project.path),
-        });
-      }
-    }
-
-    // Where each project's folder is, as this device has it.
-    const homeMap = await pathMap({});
-    // A cloud folder counts only if it was chosen as storage (Settings →
-    // Sharing); other cloud copies of a project are left alone, and the
-    // device gets the app's own copy.
-    const chosen = await getSyncSettings().catch(() => null);
-    const cloudRoot =
-      chosen?.storage === "folder" && chosen.folder
-        ? chosen.folder.replace(/[\\/]+$/, "")
-        : null;
-    const inCloud = (path: string | null) =>
-      Boolean(
-        cloudRoot &&
-          path &&
-          path.replace(/\\/g, "/").startsWith(cloudRoot.replace(/\\/g, "/")),
-      );
-    for (const [id, entry] of projects) {
-      const root = useProjectStore.getState().sharedProjects[id];
-      if (!root || entry.removed) continue;
-      const info = await readLink(root).catch(() => null);
-      if (info?.projectId !== id) continue;
-      // Its place as the device that added it has it: each device writing
-      // its own made them overwrite each other, and two projects could seem
-      // to share a place.
-      if (entry.by !== me && entry.where) continue;
-      const where = portable(root, homeMap);
-      if (where.startsWith("@home") && entry.where !== where) {
-        projects.set(id, { ...(projects.get(id) ?? entry), where });
-      }
-    }
-    // Two entries for one folder (each device shared its cloud copy before
-    // they were linked): the first stays, the other is retired.
-    const byWhere = new Map<string, string>();
-    for (const [id, entry] of [...projects.entries()].sort(
-      (a, b) => a[1].at - b[1].at,
-    )) {
-      if (entry.removed || !entry.where) continue;
-      const first = byWhere.get(entry.where);
-      if (first && first !== id) {
-        projects.set(id, {
-          ...(projects.get(id) ?? entry),
-          removed: true,
-          duplicateOf: first,
-        });
-      } else byWhere.set(entry.where, id);
-    }
-
-    // A project already here because a cloud app syncs its folder: that
-    // folder is used, rather than a copy fetched beside it.
-    for (const [id, entry] of projects) {
-      if (session !== s || entry.removed || !entry.where) continue;
-      const there = local(entry.where, homeMap);
-      if (!inCloud(there)) continue;
-      if (!there || !(await exists(there).catch(() => false))) continue;
-      const current = useProjectStore.getState().sharedProjects[id];
-      if (current === there) continue;
-      if (useDocumentStore.getState().projectRoot === there) continue;
-      const link = await readLink(there).catch(() => null);
-      // A folder that's another project keeps its identity: never relinked.
-      if (link && link.projectId !== id) continue;
-      if (!link) await writeLink(there, entry.link);
-      const projectsStore = useProjectStore.getState();
-      projectsStore.rememberSharedProject(id, there);
-      projectsStore.addRecentProject(there);
-      markLibrary(there);
-      if (current && current !== there) {
-        // The copy fetched earlier: off the home screen, left on disk.
-        projectsStore.removeRecentProject(current);
-        leftovers.add(current);
-        try {
-          localStorage.setItem(LEFTOVERS, JSON.stringify([...leftovers]));
-        } catch {
-          // Shown until the app closes.
-        }
-        useLibraryStore.setState({ leftovers: [...leftovers] });
-      }
-    }
-
-    // The list's projects this device lacks, fetched into its folder.
-    const store = useProjectStore.getState();
-    const parent = store.lastProjectFolder ?? (await defaultProjectFolder());
-    // Every project here by its id, wherever it is now (a moved or renamed
-    // folder isn't fetched again as a copy).
-    const hereIds = new Set<string>();
-    for (const p of useProjectStore.getState().recentProjects) {
-      const info = await readLink(p.path).catch(() => null);
-      if (info) {
-        hereIds.add(info.projectId);
-        const current =
-          useProjectStore.getState().sharedProjects[info.projectId];
-        if (current === p.path) continue;
-        // Already at a folder that still is this project: kept (with copies
-        // of one project in several folders, the one in use doesn't change).
-        const still = current
-          ? await readLink(current).catch(() => null)
-          : null;
-        if (still?.projectId === info.projectId) continue;
-        useProjectStore
-          .getState()
-          .rememberSharedProject(info.projectId, p.path);
-      }
-    }
-    for (const [id, entry] of projects) {
-      if (entry.removed || hereIds.has(id) || entry.skipOn?.[me]) continue;
-      if (session !== s) return;
-      const there = store.sharedProjects[id];
-      if (there) {
-        const link = await readLink(there).catch(() => null);
-        if (link?.projectId === id) continue;
-      }
-      set({ busy: `Getting ${entry.name}…` });
-      try {
-        const path = await fetchInBackground(entry.link, parent, entry.name);
-        useProjectStore.getState().addRecentProject(path);
-        markLibrary(path);
-        if (entry.people) markSharedWithPeople(path);
-      } catch (err) {
-        log.warn("Couldn't fetch a linked project", {
-          name: entry.name,
-          error: String(err),
-        });
-        problems.push(`Couldn't get ${entry.name} (L02)`);
-      }
-    }
-    // Every project's files, brought up to date in the background (one at
-    // a time; each at most every ten minutes; the open one syncs live).
-    const due: Array<{ root: string; entry: Entry; changedHere: boolean }> = [];
-    for (const [id, entry] of projects) {
-      if (session !== s || entry.removed) continue;
-      const info = await parseLink(entry.link).catch(() => null);
-      const root =
-        info && useProjectStore.getState().sharedProjects[info.projectId];
-      if (!root) continue;
-      // Still this project's folder (it may since have been shared as
-      // another, or be gone): otherwise not synced, never written into.
-      const linked = await readLink(root).catch(() => null);
-      if (linked?.projectId !== info.projectId) continue;
-      markLibrary(root);
-      // In a folder a cloud app syncs to every linked device (the same
-      // place under the home folder on each): that app carries its files,
-      // and a second sync writing them too makes conflicted copies. If any
-      // device has it elsewhere, it's synced here as usual.
-      const atWhere = Boolean(
-        entry.where && local(entry.where, homeMap) === root && inCloud(root),
-      );
-      if (Boolean(entry.cloud?.[me]) !== atWhere) {
-        const fresh = projects.get(id) ?? entry;
-        projects.set(id, {
-          ...fresh,
-          cloud: { ...(fresh.cloud ?? {}), [me]: atWhere },
-        });
-      }
-      const everyone = [...devicesMap(doc).keys()];
-      const allInCloud =
-        atWhere &&
-        everyone.length > 1 &&
-        everyone.every((d) => d === me || entry.cloud?.[d]);
-      if (allInCloud) {
-        setState(root, "synced");
-        continue;
-      }
-      // A copy fetched here takes the project's name (a cheap check).
-      const base = root.split(/[\\/]/).pop() ?? "";
-      if (entry.by !== me && entry.name && base !== entry.name) {
-        await nameFetched(root, entry.name, true).catch(() => {});
-        if (useProjectStore.getState().sharedProjects[id] !== root) continue;
-      }
-      const last = lastBackground.get(root) ?? 0;
-      if (Date.now() - last < 10 * 60 * 1000) continue;
-      // Only if something changed: here (the folder), on another device
-      // (its note in the library), or, shared with people, an hour on.
-      let record = syncedRecords()[root];
-      const head = headsMap(doc).get(id);
-      const now = await folderState(root).catch(() => null);
-      const fp = now?.fp ?? "";
-      // Never recorded (first start of a version that records): unchanged
-      // if no file is newer than this computer's last synced copy.
-      if (!record && now && !forceAll) {
-        const saved = await savedAt(root);
-        if (saved && now.newest > 0 && now.newest <= saved) {
-          record = { fp, at: saved };
-          recordSynced(root, fp, saved);
+          problems.push(`Couldn't get ${entry.name} (L02)`);
         }
       }
-      const changedHere = forceAll || !record || !fp || record.fp !== fp;
-      const changedThere = Boolean(
-        head &&
-          head.by !== me &&
-          (record?.head !== undefined
-            ? headKey(head) !== record.head
-            : // Recorded by an earlier version: by time, this once.
-              head.at > (record?.at ?? 0)),
-      );
-      const peopleDue =
-        Boolean(entry.people) &&
-        Date.now() - (record?.at ?? 0) > 60 * 60 * 1000;
-      if (!changedHere && !changedThere && !peopleDue) {
-        setState(root, "synced");
-        continue;
-      }
-      due.push({ root, entry, changedHere });
-    }
-    for (const [i, { root, entry, changedHere }] of due.entries()) {
-      if (session !== s) break;
-      lastBackground.set(root, Date.now());
-      set({
-        busy: `Syncing ${entry.name}…`,
-        progress: { done: i, total: due.length, name: entry.name },
-      });
-      setState(root, "syncing");
-      try {
-        await syncInBackground(root, entry.link, entry.name);
-        setState(root, "synced");
-        // Changes from here went out: the other devices are told.
+      // Every project's files, brought up to date in the background (one at
+      // a time; each at most every ten minutes; the open one syncs live).
+      const due: Array<{ root: string; entry: Entry; changedHere: boolean }> =
+        [];
+      for (const [id, entry] of projects) {
+        if (session !== s || entry.removed) continue;
         const info = await parseLink(entry.link).catch(() => null);
-        if (changedHere && info && syncedRecords()[root]) {
-          headsMap(doc).set(info.projectId, { at: Date.now(), by: me });
-        }
-        recordSynced(
-          root,
-          await folderFingerprint(root).catch(() => ""),
-          Date.now(),
-          headKey(info ? headsMap(doc).get(info.projectId) : undefined),
-        );
-        // Renamed after its record, which follows it to the new name.
-        await nameFetched(root, entry.name, entry.by !== me);
-        const moved =
+        const root =
           info && useProjectStore.getState().sharedProjects[info.projectId];
-        if (moved && moved !== root) {
-          const all = syncedRecords();
-          if (all[root]) {
-            recordSynced(moved, all[root].fp, all[root].at, all[root].head);
+        if (!root) continue;
+        // Still this project's folder (it may since have been shared as
+        // another, or be gone): otherwise not synced, never written into.
+        const linked = await linkOf(root).catch(() => null);
+        if (linked?.projectId !== info.projectId) continue;
+        markLibrary(root);
+        // In a folder a cloud app syncs to every linked device (the same
+        // place under the home folder on each): that app carries its files,
+        // and a second sync writing them too makes conflicted copies. If any
+        // device has it elsewhere, it's synced here as usual.
+        const atWhere = Boolean(
+          entry.where && local(entry.where, homeMap) === root && inCloud(root),
+        );
+        if (Boolean(entry.cloud?.[me]) !== atWhere) {
+          const fresh = projects.get(id) ?? entry;
+          projects.set(id, {
+            ...fresh,
+            cloud: { ...(fresh.cloud ?? {}), [me]: atWhere },
+          });
+        }
+        const everyone = [...devicesMap(doc).keys()];
+        const allInCloud =
+          atWhere &&
+          everyone.length > 1 &&
+          everyone.every((d) => d === me || entry.cloud?.[d]);
+        if (allInCloud) {
+          setState(root, "synced");
+          continue;
+        }
+        // A copy fetched here takes the project's name (a cheap check).
+        const base = root.split(/[\\/]/).pop() ?? "";
+        if (entry.by !== me && entry.name && base !== entry.name) {
+          await nameFetched(root, entry.name, true).catch(() => {});
+          if (useProjectStore.getState().sharedProjects[id] !== root) continue;
+        }
+        const last = lastBackground.get(root) ?? 0;
+        if (Date.now() - last < 10 * 60 * 1000) continue;
+        // Only if something changed: here (the folder), on another device
+        // (its note in the library), or, shared with people, an hour on.
+        let record = syncedRecords()[root];
+        const head = headsMap(doc).get(id);
+        const now = await folderState(root).catch(() => null);
+        const fp = now?.fp ?? "";
+        // Never recorded (first start of a version that records): unchanged
+        // if no file is newer than this computer's last synced copy.
+        if (!record && now && !forceAll) {
+          const saved = await savedAt(root);
+          if (saved && now.newest > 0 && now.newest <= saved) {
+            record = { fp, at: saved };
+            recordSynced(root, fp, saved);
           }
         }
-      } catch (err) {
-        lastBackground.set(root, 0);
-        setState(root, String(err).includes("offline") ? "offline" : "error");
-        log.warn("Background sync failed", {
-          name: entry.name,
-          error: String(err),
-        });
-        if (String(err).includes("offline")) break;
-        // (A copy that disagreed was once set aside and fetched again: that
-        // left "(set aside)" folders, and the fresh copy came from the same
-        // shared copy. Nothing is written when they disagree; the owner's
-        // computer puts the shared copy right.)
-        problems.push(
-          String(err).includes("X01")
-            ? `Didn't sync ${entry.name}. Its shared copy holds another project's changes (X01)`
-            : `Couldn't sync ${entry.name} (L02)`,
+        const changedHere = forceAll || !record || !fp || record.fp !== fp;
+        const changedThere = Boolean(
+          head &&
+            head.by !== me &&
+            (record?.head !== undefined
+              ? headKey(head) !== record.head
+              : // Recorded by an earlier version: by time, this once.
+                head.at > (record?.at ?? 0)),
         );
-      }
-    }
-    set({ progress: null });
-
-    // Each project's type: changed here goes to the library, changed on
-    // another device comes here.
-    for (const [id, entry] of projects) {
-      if (session !== s || entry.removed) continue;
-      const root = useProjectStore.getState().sharedProjects[id];
-      if (!root) continue;
-      const mine = await readProjectMeta(root).catch(() => null);
-      if (!mine) continue;
-      const here =
-        typeof mine.type === "string" && mine.type ? mine.type : null;
-      const known = id in typesKnown ? typesKnown[id] : undefined;
-      const theirs = entry.type ?? null;
-      if (here !== (known ?? null) && (known !== undefined || here !== null)) {
-        // Changed here (or first seen with one): into the library.
-        if (theirs !== here) {
-          projects.set(id, { ...(projects.get(id) ?? entry), type: here });
+        const peopleDue =
+          Boolean(entry.people) &&
+          Date.now() - (record?.at ?? 0) > 60 * 60 * 1000;
+        if (!changedHere && !changedThere && !peopleDue) {
+          setState(root, "synced");
+          continue;
         }
-        typesKnown[id] = here;
-      } else if (theirs !== (known ?? null)) {
-        // Changed on another device: onto this one.
-        await writeProjectType(root, theirs).catch(() => {});
-        useProjectStore.getState().cacheProjectType(root, theirs);
-        typesKnown[id] = theirs;
+        due.push({ root, entry, changedHere });
       }
-    }
+      for (const [i, { root, entry, changedHere }] of due.entries()) {
+        if (session !== s) break;
+        lastBackground.set(root, Date.now());
+        set({
+          busy: `Syncing ${entry.name}…`,
+          progress: { done: i, total: due.length, name: entry.name },
+        });
+        setState(root, "syncing");
+        try {
+          await syncInBackground(root, entry.link, entry.name);
+          setState(root, "synced");
+          // Changes from here went out: the other devices are told.
+          const info = await parseLink(entry.link).catch(() => null);
+          if (changedHere && info && syncedRecords()[root]) {
+            headsMap(doc).set(info.projectId, { at: Date.now(), by: me });
+          }
+          recordSynced(
+            root,
+            await folderFingerprint(root).catch(() => ""),
+            Date.now(),
+            headKey(info ? headsMap(doc).get(info.projectId) : undefined),
+          );
+          // Renamed after its record, which follows it to the new name.
+          await nameFetched(root, entry.name, entry.by !== me);
+          const moved =
+            info && useProjectStore.getState().sharedProjects[info.projectId];
+          if (moved && moved !== root) {
+            const all = syncedRecords();
+            if (all[root]) {
+              recordSynced(moved, all[root].fp, all[root].at, all[root].head);
+            }
+          }
+        } catch (err) {
+          lastBackground.set(root, 0);
+          setState(root, String(err).includes("offline") ? "offline" : "error");
+          log.warn("Background sync failed", {
+            name: entry.name,
+            error: String(err),
+          });
+          if (String(err).includes("offline")) break;
+          // (A copy that disagreed was once set aside and fetched again: that
+          // left "(set aside)" folders, and the fresh copy came from the same
+          // shared copy. Nothing is written when they disagree; the owner's
+          // computer puts the shared copy right.)
+          problems.push(
+            String(err).includes("X01")
+              ? `Didn't sync ${entry.name}. Its shared copy holds another project's changes (X01)`
+              : `Couldn't sync ${entry.name} (L02)`,
+          );
+        }
+      }
+      set({ progress: null });
+      lastPassQuiet = due.length === 0 && problems.length === 0;
 
-    // The app's own data (Planner lists, highlights) too.
-    if (session === s) {
-      appKnown = await syncAppData(doc, appKnown);
-      // And everything else it keeps: a replica (app-state-sync).
-      const roots: Record<string, string> = {};
-      const shared = useProjectStore.getState().sharedProjects;
-      for (const id of projects.keys()) if (shared[id]) roots[id] = shared[id];
-      const result = syncAppState(doc, stateKnown, await pathMap(roots));
-      stateKnown = result.known;
-      if (result.changed.length) await reloadStores(result.changed);
-      s.scheduleSave();
+      // Each project's type: changed here goes to the library, changed on
+      // another device comes here.
+      for (const [id, entry] of projects) {
+        if (session !== s || entry.removed) continue;
+        const root = useProjectStore.getState().sharedProjects[id];
+        if (!root) continue;
+        const mine = await readProjectMeta(root).catch(() => null);
+        if (!mine) continue;
+        const here =
+          typeof mine.type === "string" && mine.type ? mine.type : null;
+        const known = id in typesKnown ? typesKnown[id] : undefined;
+        const theirs = entry.type ?? null;
+        if (
+          here !== (known ?? null) &&
+          (known !== undefined || here !== null)
+        ) {
+          // Changed here (or first seen with one): into the library.
+          if (theirs !== here) {
+            projects.set(id, { ...(projects.get(id) ?? entry), type: here });
+          }
+          typesKnown[id] = here;
+        } else if (theirs !== (known ?? null)) {
+          // Changed on another device: onto this one.
+          await writeProjectType(root, theirs).catch(() => {});
+          useProjectStore.getState().cacheProjectType(root, theirs);
+          typesKnown[id] = theirs;
+        }
+      }
+
+      // The app's own data (Planner lists, highlights) too.
+      if (session === s) {
+        appKnown = await syncAppData(doc, appKnown);
+        // And everything else it keeps: a replica (app-state-sync).
+        const roots: Record<string, string> = {};
+        const shared = useProjectStore.getState().sharedProjects;
+        for (const id of projects.keys())
+          if (shared[id]) roots[id] = shared[id];
+        const result = syncAppState(doc, stateKnown, await pathMap(roots));
+        stateKnown = result.known;
+        if (result.changed.length) await reloadStores(result.changed);
+        if (updates > 0 || result.changed.length) s.scheduleSave();
+      }
+      // One project in several folders (copies made outside the app, link and
+      // all): listed so the person can keep one.
+      const byId = new Map<string, string[]>();
+      for (const p of useProjectStore.getState().recentProjects) {
+        const info = await linkOf(p.path).catch(() => null);
+        if (!info) continue;
+        byId.set(info.projectId, [...(byId.get(info.projectId) ?? []), p.path]);
+      }
+      const copies: Array<{ name: string; paths: string[] }> = [];
+      for (const [id, paths] of byId) {
+        if (paths.length < 2) continue;
+        const main = useProjectStore.getState().sharedProjects[id];
+        copies.push({
+          name: projects.get(id)?.name ?? paths[0].split(/[\\/]/).pop() ?? "",
+          paths: [...paths].sort((a) => (a === main ? -1 : 1)),
+        });
+      }
+      if (!same(get().copies, copies)) set({ copies });
+      const error = problems.length ? problems.join(" · ") : null;
+      if (get().error !== error) set({ error });
+      refresh();
     }
-    // One project in several folders (copies made outside the app, link and
-    // all): listed so the person can keep one.
-    const byId = new Map<string, string[]>();
-    for (const p of useProjectStore.getState().recentProjects) {
-      const info = await readLink(p.path).catch(() => null);
-      if (!info) continue;
-      byId.set(info.projectId, [...(byId.get(info.projectId) ?? []), p.path]);
-    }
-    const copies: Array<{ name: string; paths: string[] }> = [];
-    for (const [id, paths] of byId) {
-      if (paths.length < 2) continue;
-      const main = useProjectStore.getState().sharedProjects[id];
-      copies.push({
-        name: projects.get(id)?.name ?? paths[0].split(/[\\/]/).pop() ?? "",
-        paths: [...paths].sort((a) => (a === main ? -1 : 1)),
-      });
-    }
-    set({ copies });
-    set({ error: problems.length ? problems.join(" · ") : null });
-    refresh();
   }
 
   async function start(link: string) {
@@ -989,8 +1048,28 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     });
     // Projects added on this device: listed too.
     // App data changed on this device: looked at now and then.
-    const every = setInterval(() => void reconcile(), 30_000);
-    cleanup.push(() => clearInterval(every));
+    // Every 30 s while there's work; quiet passes stretch it to 2 min.
+    // Never during a scroll, a pinch, a page turn or a stroke: a moment
+    // after it instead (a pass blocked the screen for a tenth of a second).
+    let delay = 30_000;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const schedule = (ms: number) => {
+      if (stopped) return;
+      next = setTimeout(async () => {
+        if (Date.now() - lastActivityAt() < 3000) return schedule(3000);
+        const began = performance.now();
+        await reconcile();
+        noteDuration("linked-devices sync pass", performance.now() - began);
+        delay = lastPassQuiet ? Math.min(delay * 2, 120_000) : 30_000;
+        schedule(delay);
+      }, ms);
+    };
+    schedule(delay);
+    cleanup.push(() => {
+      stopped = true;
+      if (next) clearTimeout(next);
+    });
     cleanup.push(
       useProjectStore.subscribe((state, prev) => {
         if (state.recentProjects.length > prev.recentProjects.length) {
