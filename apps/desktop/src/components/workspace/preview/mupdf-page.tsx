@@ -158,9 +158,38 @@ export const MupdfPage = memo(function MupdfPage({
 
     // Made into a picture in the worker: this thread only paints it.
     const began = performance.now();
+    // Never drawn yet: a quick, rough picture first (a tenth of the pixels,
+    // ahead of everything else waiting), sharpened when the full one comes.
+    let sharp = false;
+    if (baseDensityRef.current === 0) {
+      client
+        .drawPageArea(
+          docId,
+          pageIndex,
+          dpi * 0.35,
+          null,
+          twoColors(recolor),
+          true,
+        )
+        .then((bitmap) => {
+          paintSoon(() => {
+            const canvas = canvasRef.current;
+            if (sharp || gen !== renderGenRef.current || !canvas) {
+              bitmap.close();
+              return;
+            }
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+            bitmap.close();
+          });
+        })
+        .catch(() => {});
+    }
     client
       .drawPageArea(docId, pageIndex, dpi, null, twoColors(recolor))
       .then((bitmap) => {
+        sharp = true;
         noteDuration(
           "page draw (MuPDF, waiting included)",
           performance.now() - began,

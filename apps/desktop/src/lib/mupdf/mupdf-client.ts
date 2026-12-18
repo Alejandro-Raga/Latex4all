@@ -35,6 +35,8 @@ export interface MupdfClient {
     dpi: number,
     area: [number, number, number, number] | null,
     recolor?: { paper: number[]; ink: number[] },
+    /** A quick first picture: drawn before anything else waiting. */
+    quick?: boolean,
   ): Promise<ImageBitmap>;
   getPageText(docId: number, pageIndex: number): Promise<StructuredTextData>;
   getPageLinks(docId: number, pageIndex: number): Promise<LinkData[]>;
@@ -112,43 +114,90 @@ function createClient(): MupdfClient {
 
   const CALL_TIMEOUT_MS = 30_000;
 
+  /**
+   * One call at a time goes to the worker (it does one thing at a time
+   * anyway), the most urgent first: a page's quick first picture (0), then
+   * pictures and everything else (1), then text layers and links (2). Sent
+   * as they came, a page's text held up the next page's picture.
+   */
+  const queue: Array<{ level: number; seq: number; send: () => void }> = [];
+  let busy = false;
+  let seq = 0;
+  const pump = () => {
+    if (busy || !queue.length) return;
+    queue.sort((a, b) => a.level - b.level || a.seq - b.seq);
+    busy = true;
+    queue.shift()?.send();
+  };
+  const LATER = new Set(["getPageText", "getPageLinks", "getPageChars"]);
+
   function call(method: string, ...args: unknown[]): Promise<any> {
-    return ready.then(() => {
-      return new Promise((resolve, reject) => {
-        const id = nextId++;
+    return callAt(LATER.has(method) ? 2 : 1, method, ...args);
+  }
 
-        const timer = setTimeout(() => {
-          if (pending.has(id)) {
-            pending.delete(id);
-            reject(
-              new Error(
-                `MuPDF worker timeout: ${method} took longer than ${CALL_TIMEOUT_MS}ms`,
-              ),
-            );
-          }
-        }, CALL_TIMEOUT_MS);
+  function callAt(
+    level: number,
+    method: string,
+    ...args: unknown[]
+  ): Promise<any> {
+    return ready.then(
+      () =>
+        new Promise((resolve, reject) => {
+          queue.push({
+            level,
+            seq: seq++,
+            send: () => post(method, args, resolve, reject),
+          });
+          pump();
+        }),
+    );
+  }
 
-        pending.set(id, {
-          resolve: (value: any) => {
-            clearTimeout(timer);
-            resolve(value);
-          },
-          reject: (error: Error) => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        });
+  function post(
+    method: string,
+    args: unknown[],
+    resolve: (value: any) => void,
+    reject: (error: Error) => void,
+  ) {
+    const id = nextId++;
+    const finish = () => {
+      busy = false;
+      pump();
+    };
 
-        const transferables: Transferable[] = [];
-        for (const arg of args) {
-          if (arg instanceof ArrayBuffer) {
-            transferables.push(arg);
-          }
-        }
+    const timer = setTimeout(() => {
+      if (pending.has(id)) {
+        pending.delete(id);
+        finish();
+        reject(
+          new Error(
+            `MuPDF worker timeout: ${method} took longer than ${CALL_TIMEOUT_MS}ms`,
+          ),
+        );
+      }
+    }, CALL_TIMEOUT_MS);
 
-        worker.postMessage([method, id, args], { transfer: transferables });
-      });
+    pending.set(id, {
+      resolve: (value: any) => {
+        clearTimeout(timer);
+        finish();
+        resolve(value);
+      },
+      reject: (error: Error) => {
+        clearTimeout(timer);
+        finish();
+        reject(error);
+      },
     });
+
+    const transferables: Transferable[] = [];
+    for (const arg of args) {
+      if (arg instanceof ArrayBuffer) {
+        transferables.push(arg);
+      }
+    }
+
+    worker.postMessage([method, id, args], { transfer: transferables });
   }
 
   return {
@@ -164,8 +213,16 @@ function createClient(): MupdfClient {
     getOutline: (docId) => call("getOutline", docId),
     drawPageBitmap: (docId, pageIndex, dpi, recolor) =>
       call("drawPageBitmap", docId, pageIndex, dpi, recolor),
-    drawPageArea: (docId, pageIndex, dpi, area, recolor) =>
-      call("drawPageArea", docId, pageIndex, dpi, area, recolor),
+    drawPageArea: (docId, pageIndex, dpi, area, recolor, quick) =>
+      callAt(
+        quick ? 0 : 1,
+        "drawPageArea",
+        docId,
+        pageIndex,
+        dpi,
+        area,
+        recolor,
+      ),
     getPageText: (docId, pageIndex) => call("getPageText", docId, pageIndex),
     getPageLinks: (docId, pageIndex) => call("getPageLinks", docId, pageIndex),
     getPageChars: (docId, pageIndex) => call("getPageChars", docId, pageIndex),
