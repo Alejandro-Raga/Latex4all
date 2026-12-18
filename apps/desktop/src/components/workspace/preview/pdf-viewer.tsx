@@ -1896,7 +1896,7 @@ export function PdfViewer({
     // at the new size when they let go: drawing every page at every step
     // made pinching lag.
     let stretch = 1;
-    let sharpenedAt = 0;
+    let sharpenTimer: ReturnType<typeof setTimeout> | null = null;
     const handleTouchStart = (event: TouchEvent) => {
       const pinch = readTouchPinch(event.touches);
       if (!pinch) return;
@@ -1929,19 +1929,22 @@ export function PdfViewer({
         activity("paper pinch");
         const content = contentRef.current;
         if (content) content.style.transform = `scale(${stretch})`;
-        // Zooming in: the pages in view drawn sharper as it goes (a few
-        // times a pinch, not at every move).
-        const t = performance.now();
-        const { boost } = usePinchSharpen.getState();
-        // (Only the part in view is drawn: small, quick, so often.)
-        if (
-          stretch > 1.05 &&
-          t - sharpenedAt > 90 &&
-          (stretch / boost > 1.12 || stretch / boost < 0.89)
-        ) {
-          sharpenedAt = t;
-          usePinchSharpen.setState({ boost: stretch });
-        }
+        // Zooming in: the pages in view drawn sharper when the fingers
+        // hold still a moment. Sharpened as they moved (every 90 ms), every
+        // page in view was drawn again and again, and a frame in eight of
+        // the pinch came late.
+        if (sharpenTimer) clearTimeout(sharpenTimer);
+        sharpenTimer = setTimeout(() => {
+          sharpenTimer = null;
+          if (!touchPinchRef.current) return;
+          const { boost } = usePinchSharpen.getState();
+          if (
+            stretch > 1.05 &&
+            (stretch / boost > 1.12 || stretch / boost < 0.89)
+          ) {
+            usePinchSharpen.setState({ boost: stretch });
+          }
+        }, 160);
         return;
       }
       const factor =
@@ -1953,6 +1956,10 @@ export function PdfViewer({
       const start = touchPinchRef.current;
       if (!containerRef.current || !start) return;
       touchPinchRef.current = null;
+      if (sharpenTimer) {
+        clearTimeout(sharpenTimer);
+        sharpenTimer = null;
+      }
       if (IS_IPAD) {
         const content = contentRef.current;
         const kept = content?.style.transform ?? "";

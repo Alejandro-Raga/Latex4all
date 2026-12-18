@@ -76,6 +76,26 @@ function isCanvasBlank(canvas: HTMLCanvasElement): boolean {
   return true;
 }
 
+/**
+ * Page pictures painted a few at a time: as many in a frame as fit in a
+ * few milliseconds (always at least one), the rest in the frames after.
+ */
+const paints: Array<() => void> = [];
+let painting = 0;
+const PAINT_BUDGET_MS = 6;
+function paintSoon(paint: () => void) {
+  paints.push(paint);
+  if (!painting) painting = requestAnimationFrame(paintSome);
+}
+function paintSome() {
+  painting = 0;
+  const from = performance.now();
+  do {
+    paints.shift()?.();
+  } while (paints.length && performance.now() - from < PAINT_BUDGET_MS);
+  if (paints.length) painting = requestAnimationFrame(paintSome);
+}
+
 export const MupdfPage = memo(function MupdfPage({
   docId,
   pageIndex,
@@ -146,17 +166,22 @@ export const MupdfPage = memo(function MupdfPage({
           performance.now() - began,
           (bitmap.width * bitmap.height) / 1e6,
         );
-        const canvas = canvasRef.current;
-        if (gen !== renderGenRef.current || !canvas) {
+        // Painted in turn with the other pages: after a zoom every page in
+        // view came back at once, and painting them all in one frame was
+        // the stutter at the end of a pinch.
+        paintSoon(() => {
+          const canvas = canvasRef.current;
+          if (gen !== renderGenRef.current || !canvas) {
+            bitmap.close();
+            return;
+          }
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
           bitmap.close();
-          return;
-        }
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        baseDensityRef.current = dpr;
-        renderDetailRef.current();
+          baseDensityRef.current = dpr;
+          renderDetailRef.current();
+        });
       })
       .catch((err) => {
         if (gen !== renderGenRef.current) return;
