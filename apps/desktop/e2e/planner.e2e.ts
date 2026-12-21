@@ -129,6 +129,42 @@ test("a project's plan as a list and a board; a new plan where there's none", as
   expect(errors).toEqual([]);
 });
 
+test("headings show with no tasks under them; tasks added under one; a conference over several days", async ({
+  page,
+  errors,
+}) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await open(page, "scenario=planner");
+  const main = page.getByRole("main");
+  // Thesis has no plan: a heading starts one, and stays with nothing under it.
+  await page.getByRole("button", { name: /^Thesis/ }).click();
+  await main.getByRole("radio", { name: "List" }).click();
+  await main.getByRole("button", { name: "Add heading" }).click();
+  await main.getByLabel("New heading").fill("Conferences");
+  await main.getByLabel("New heading").press("Enter");
+  await expect
+    .poll(() => disk(page, "/papers/Thesis/Plan.md"))
+    .toContain("## Conferences");
+  await expect(main.getByText("Conferences", { exact: true })).toBeVisible();
+
+  // Added under it, its days typed as said.
+  await main.getByRole("button", { name: "Add task" }).click();
+  await main.getByLabel("Add a task").last().fill("ICIS 13-16 dec");
+  await main.getByLabel("Add a task").last().press("Enter");
+  await expect
+    .poll(() => disk(page, "/papers/Thesis/Plan.md"))
+    .toMatch(/## Conferences\n\n- \[ \] ICIS 🛫 \d{4}-12-13 📅 \d{4}-12-16\n/);
+  await expect(main.getByText("ICIS", { exact: true })).toBeVisible();
+  await main.getByText("ICIS", { exact: true }).click();
+  await expect(page.getByLabel("Start date")).toBeVisible();
+  if (process.env.SHOTS) {
+    await page.screenshot({
+      path: `${process.env.SHOTS}/planner-conference.png`,
+    });
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the writing view has the project's plan in its own panel", async ({
   page,
 }) => {

@@ -446,6 +446,23 @@ describe("repeating tasks", () => {
   });
 });
 
+describe("tasks lasting several days", () => {
+  it("keep their start, and their length when they repeat", () => {
+    const line =
+      "- [ ] Annual conference 🔁 every year 🛫 2026-06-01 📅 2026-06-04";
+    const plan = parsePlan(`# P\n\n${line}\n`);
+    expect(serializePlan(plan)).toBe(`# P\n\n${line}\n`);
+    const done = toggleTask(
+      plan,
+      { section: 0, item: 2 },
+      new Date("2026-06-04T12:00:00"),
+    );
+    expect(serializePlan(done).split("\n")[2]).toBe(
+      "- [ ] Annual conference 🔁 every year 🛫 2027-06-01 📅 2027-06-04",
+    );
+  });
+});
+
 describe("section pins", () => {
   it("sit under the heading, apart from its tasks", async () => {
     const { sectionPins, setSectionPins } = await import("./plan-file");

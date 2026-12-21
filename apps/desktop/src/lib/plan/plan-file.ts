@@ -557,6 +557,10 @@ export function toggleTask(plan: Plan, ref: TaskRef, now = new Date()): Plan {
     extended: undefined,
     outcome: undefined,
     due,
+    // Several days long: the same length next time.
+    ...(task.start && task.due
+      ? { start: shiftedDay(task.start, dayCount(task.due, due)) }
+      : {}),
     subtasks: task.subtasks.map((s) => ({
       ...detached(s),
       done: false,
@@ -569,6 +573,13 @@ export function toggleTask(plan: Plan, ref: TaskRef, now = new Date()): Plan {
   });
   return checked;
 }
+
+const utcDay = (iso: string) =>
+  Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+const dayCount = (from: string, to: string) =>
+  Math.round((utcDay(to) - utcDay(from)) / 86_400_000);
+const shiftedDay = (iso: string, days: number) =>
+  new Date(utcDay(iso) + days * 86_400_000).toISOString().slice(0, 10);
 
 export function toggleSubtask(
   plan: Plan,

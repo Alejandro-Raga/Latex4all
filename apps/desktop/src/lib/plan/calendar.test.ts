@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calendarEntries,
+  entryDays,
   monthDays,
   shiftMonth,
   toIcs,
@@ -141,5 +142,30 @@ describe("dropping a task on an hour", () => {
     expect(timeAt(9, "14:30")).toBe("09:00");
     expect(timeAt(9, "14:30-16:00")).toBe("09:00-10:30");
     expect(timeAt(23, "10:00-12:00")).toBe("23:00-23:59");
+  });
+});
+
+describe("tasks lasting several days", () => {
+  const plan = parsePlan(
+    "# P\n\n## To do\n\n- [ ] ICIS 🛫 2026-12-13 📅 2026-12-16\n",
+  );
+  const [entry] = calendarEntries([
+    { key: "p", name: "Paper", plan, project: true },
+  ]).filter((e) => e.kind === "task");
+
+  it("are on each of their days", () => {
+    expect(entry.start).toBe("2026-12-13");
+    expect(entryDays(entry)).toEqual([
+      "2026-12-13",
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+    ]);
+  });
+
+  it("are one event in other calendars, through their last day", () => {
+    const ics = toIcs([entry], new Date("2026-12-01T00:00:00Z"));
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261213");
+    expect(ics).toContain("DTEND;VALUE=DATE:20261217");
   });
 });

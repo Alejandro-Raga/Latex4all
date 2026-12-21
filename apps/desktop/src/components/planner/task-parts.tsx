@@ -34,7 +34,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { dayFromToday, dueLabel } from "@/lib/plan/dates";
+import { dayFromToday, dueLabel, spanLabel } from "@/lib/plan/dates";
 import {
   daysLate,
   notesLines,
@@ -53,6 +53,7 @@ import {
   extendedText,
   extendTo,
   extensionChoices,
+  startChange,
 } from "@/lib/plan/extend";
 import { parseQuickAdd, type QuickTask } from "@/lib/plan/quick-add";
 import { cn } from "@/lib/utils";
@@ -189,18 +190,21 @@ export function Tags({ title }: { title: string }) {
 
 export function DueBadge({
   due,
+  start,
   icon,
   plain,
   time,
 }: {
   due: string;
+  /** Its first day, when it lasts several (a conference): "13–16 Dec". */
+  start?: string;
   icon?: boolean;
   /** Not a deadline (a start date): no warning colors. */
   plain?: boolean;
   /** Its time on the day ("10:00" or "10:00-11:00"), shown after it. */
   time?: string;
 }) {
-  const { label, tone } = dueLabel(due);
+  const { label, tone } = start ? spanLabel(start, due) : dueLabel(due);
   return (
     <span
       className={cn(
@@ -560,7 +564,13 @@ export function TaskRow({
               <ClosedBadge task={task} />
             ) : (
               <span className="flex min-w-[4.75rem] shrink-0 justify-end">
-                {task.due && <DueBadge due={task.due} time={task.time} />}
+                {task.due && (
+                  <DueBadge
+                    due={task.due}
+                    start={task.start}
+                    time={task.time}
+                  />
+                )}
               </span>
             )}
           </>
@@ -573,7 +583,7 @@ export function TaskRow({
               />
             )}
             {task.due && !task.done && (
-              <DueBadge due={task.due} time={task.time} />
+              <DueBadge due={task.due} start={task.start} time={task.time} />
             )}
             <ClosedBadge task={task} />
           </>
@@ -778,9 +788,21 @@ export function TaskDetails({
           </span>
         )}
         <span className="mx-1 h-4 w-px bg-border" />
+        {/* Several days long (a conference): from this day to the date. */}
+        {(task.due || task.start) && (
+          <DueButton
+            label="Starts"
+            ariaLabel="Start date"
+            plain
+            due={task.start}
+            onChange={(start) => actions.change(startChange(task, start))}
+          />
+        )}
         <DueButton
           due={task.due}
-          onChange={(due) => actions.change(dueChange(due))}
+          label={task.start ? "Ends" : "Date"}
+          ariaLabel={task.start ? "End date" : undefined}
+          onChange={(due) => actions.change(dueChange(due, task.start))}
           // Finished: its date no longer a warning.
           plain={task.done}
           time={task.time}
@@ -914,7 +936,9 @@ export function TaskDetails({
                 <TitleText title={s.title} />
               </button>
               {s.subtasks.length > 0 && <Progress subtasks={s.subtasks} />}
-              {s.due && !s.done && <DueBadge due={s.due} time={s.time} />}
+              {s.due && !s.done && (
+                <DueBadge due={s.due} start={s.start} time={s.time} />
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -1002,8 +1026,11 @@ export function QuickAdd({
   defaults,
   autoFocus,
   className,
+  onDone,
 }: {
   onAdd: (task: QuickTask) => void | Promise<void>;
+  /** Left empty (Escape, or a click away): the box can go. */
+  onDone?: () => void;
   placeholder?: string;
   /** A due date for tasks that name none (Today's list: today). */
   defaults?: { due?: string };
@@ -1037,6 +1064,14 @@ export function QuickAdd({
           autoFocus={autoFocus}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && onDone) {
+              e.stopPropagation();
+              setText("");
+              onDone();
+            }
+          }}
+          onBlur={() => !text.trim() && onDone?.()}
           placeholder={placeholder}
           aria-label="Add a task"
           className="h-9 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -1046,7 +1081,7 @@ export function QuickAdd({
         <div className="flex items-center gap-2 px-2.5 pb-1.5 text-[11px] text-muted-foreground">
           {
             <>
-              {due && <DueBadge due={due} icon />}
+              {due && <DueBadge due={due} start={parsed.start} icon />}
               {parsed.priority > 0 && (
                 <span className="flex items-center gap-1">
                   <FlagIcon

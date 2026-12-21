@@ -23,6 +23,8 @@ import { parseRule, ruleText } from "./repeat";
 export interface QuickTask {
   title: string;
   due?: string;
+  /** Its first day, when it lasts several ("13-16 dec"): due is its last. */
+  start?: string;
   priority: Priority;
   repeat?: Repeat;
   /** "HH:MM" or "HH:MM-HH:MM". */
@@ -230,6 +232,90 @@ const PHRASES: [RegExp, (m: RegExpExecArray, now: Date) => Date | null][] = [
   ],
 ];
 
+/** A phrase that is a date and nothing else ("dec 13", "friday"), or null. */
+function singleDate(text: string, now: Date): Date | null {
+  for (const [pattern, toDate] of PHRASES) {
+    const m = new RegExp(`^${pattern.source}$`, "i").exec(text.trim());
+    const date = m ? toDate(m, now) : null;
+    if (date) return date;
+  }
+  return null;
+}
+
+const TO = "(?:\\s*[-–]\\s*|\\s+(?:to|al?|hasta(?:\\s+el)?)\\s+)";
+/** "13-16 dec", "del 13 al 16 de diciembre": days of one month. */
+const DAYS_MONTH = new RegExp(
+  `\\s(?:from\\s+|del?\\s+|desde\\s+(?:el\\s+)?)?(\\d{1,2})${TO}(\\d{1,2})\\s+(?:de\\s+)?([a-z]+)\\.?(?=\\s)`,
+  "gi",
+);
+/** "dec 13-16", "from dec 13 to 16": a month, then its days. */
+const MONTH_DAYS = new RegExp(
+  `\\s(?:from\\s+)?([a-z]+)\\.?\\s+(\\d{1,2})${TO}(\\d{1,2})(?=\\s)`,
+  "gi",
+);
+/** "from dec 30 to jan 2", "del 30 de noviembre al 2 de diciembre". */
+const FROM = /\s(?:from|desde(?:\s+el)?|del?)\s/gi;
+const TO_WORD = /^(?:to|until|till|hasta|al?|-|–)$/i;
+
+/**
+ * Days of a month, as a span: the next time they come, the end in the
+ * start's year; null if they aren't days of it.
+ */
+function monthSpan(
+  now: Date,
+  month: number | undefined,
+  first: number,
+  last: number,
+): [Date, Date] | null {
+  if (month === undefined || last <= first) return null;
+  const start = monthDay(now, month, first);
+  if (!start) return null;
+  const end = new Date(start.getFullYear(), month, last);
+  return end.getMonth() === month ? [start, end] : null;
+}
+
+/** A span of days in the words, taken out: its first and last day. */
+function takeSpan(
+  words: string,
+  now: Date,
+): { rest: string; start: string; due: string } | null {
+  // One space between words: phrases are measured in them.
+  const rest = words.replace(/\s+/g, " ");
+  const lower = rest.toLowerCase();
+  const cut = (at: number, length: number, span: [Date, Date]) => ({
+    rest: `${rest.slice(0, at)} ${rest.slice(at + length)}`,
+    start: today(span[0]),
+    due: today(span[1]),
+  });
+  for (const m of lower.matchAll(DAYS_MONTH)) {
+    const span = monthSpan(now, MONTHS[m[3]], +m[1], +m[2]);
+    if (span) return cut(m.index ?? 0, m[0].length, span);
+  }
+  for (const m of lower.matchAll(MONTH_DAYS)) {
+    const span = monthSpan(now, MONTHS[m[1]], +m[2], +m[3]);
+    if (span) return cut(m.index ?? 0, m[0].length, span);
+  }
+  // A date to a date: each up to four words, the shortest that read.
+  for (const m of lower.matchAll(FROM)) {
+    const at = m.index ?? 0;
+    const words = lower.slice(at + m[0].length).split(" ");
+    for (let a = 1; a <= 4 && a < words.length; a++) {
+      if (!TO_WORD.test(words[a])) continue;
+      const start = singleDate(words.slice(0, a).join(" "), now);
+      if (!start) continue;
+      for (let b = 1; b <= 4 && a + 1 + b <= words.length; b++) {
+        // The end's next time after the start: "monday to friday" that
+        // week, "dec 30 to jan 2" in the next year.
+        const end = singleDate(words.slice(a + 1, a + 1 + b).join(" "), start);
+        if (!end || end <= start) continue;
+        const phrase = `${m[0]}${words.slice(0, a + 1 + b).join(" ")}`;
+        return cut(at, phrase.length, [start, end]);
+      }
+    }
+  }
+  return null;
+}
+
 export function parseQuickAdd(text: string, now = new Date()): QuickTask {
   let rest = ` ${text.trim()} `;
   const timed = takeTime(rest);
@@ -276,10 +362,17 @@ export function parseQuickAdd(text: string, now = new Date()): QuickTask {
   }
 
   let due: string | undefined;
+  let start: string | undefined;
+  const span = takeSpan(rest, now);
+  if (span) {
+    rest = span.rest;
+    start = span.start;
+    due = span.due;
+  }
   const lower = rest.toLowerCase();
   search: for (const [pattern, toDate] of PHRASES) {
     const re = new RegExp(`\\s${LEAD}${pattern.source}(?=\\s)`, "gi");
-    for (const m of lower.matchAll(re)) {
+    for (const m of due ? [] : lower.matchAll(re)) {
       // The phrase's own groups, the lead-in skipped.
       const inner = new RegExp(`^${pattern.source}$`, "i").exec(
         m[0].trim().replace(new RegExp(`^${LEAD}`, "i"), ""),
@@ -298,6 +391,7 @@ export function parseQuickAdd(text: string, now = new Date()): QuickTask {
   return {
     title: rest.replace(/\s+/g, " ").trim(),
     due,
+    ...(start ? { start } : {}),
     priority,
     ...(repeat ? { repeat } : {}),
     ...(time ? { time } : {}),

@@ -17,8 +17,10 @@ import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
 import { useDraggable } from "@dnd-kit/core";
 import {
+  addDays,
   type CalendarEntry,
   calendarEntries,
+  entryDays,
   layOutDay,
   monthDays,
   shiftMonth,
@@ -27,9 +29,11 @@ import {
   weekDays,
 } from "@/lib/plan/calendar";
 import { daysUntil } from "@/lib/plan/dates";
+import { daysBetween, movedTo } from "@/lib/plan/extend";
 import {
   addTask,
   parsePlan,
+  type Task,
   type TaskRef,
   taskAt,
   timeParts,
@@ -57,6 +61,16 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
   }),
 );
 
+/**
+ * Where a task's date lands when it's dropped on `day`: there, or, for one
+ * lasting several days dragged by one of them, as far as that day moved.
+ */
+const landing = (
+  task: Task | undefined,
+  from: string | undefined,
+  day: string,
+) => (task?.due && from ? addDays(task.due, daysBetween(from, day)) : day);
+
 const listOf = (lists: PlanList[], key: string) =>
   lists.find((l) => l.key === key);
 
@@ -78,7 +92,7 @@ function Chip({
   const movable = entry.kind !== "deadline" && !!entry.ref && !!list;
   const drag: DragTask | undefined =
     movable && list && entry.ref
-      ? { list, ref: entry.ref, label: entry.title }
+      ? { list, ref: entry.ref, label: entry.title, day: entry.date }
       : undefined;
   const draggable = useDraggable({
     id: `cal:${entry.listKey}:${entry.kind}:${entry.ref?.section}:${entry.ref?.item}:${entry.date}`,
@@ -195,7 +209,10 @@ function Day({
     accepts: "tasks",
     onDrop: (d) => {
       const ref: TaskRef = d.ref;
-      void editPlan(d.list, (p) => updateTask(p, ref, { due: day }));
+      void editPlan(d.list, (p) => {
+        const task = taskAt(p, ref);
+        return updateTask(p, ref, movedTo(task, landing(task, d.day, day)));
+      });
     },
   });
   const isToday = daysUntil(day) === 0;
@@ -249,12 +266,13 @@ function HourCell({ day, hour }: { day: string; hour: number }) {
     accepts: "tasks",
     onDrop: (d) => {
       const ref: TaskRef = d.ref;
-      void editPlan(d.list, (p) =>
-        updateTask(p, ref, {
-          due: day,
-          time: timeAt(hour, taskAt(p, ref)?.time),
-        }),
-      );
+      void editPlan(d.list, (p) => {
+        const task = taskAt(p, ref);
+        return updateTask(p, ref, {
+          ...movedTo(task, landing(task, d.day, day)),
+          time: timeAt(hour, task?.time),
+        });
+      });
     },
   });
   return (
@@ -439,7 +457,12 @@ export function CalendarView({ lists }: { lists: PlanList[] }) {
   );
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
-    for (const e of entries) map.set(e.date, [...(map.get(e.date) ?? []), e]);
+    // Several days long: on each of its days.
+    for (const e of entries) {
+      for (const day of entryDays(e)) {
+        map.set(day, [...(map.get(day) ?? []), { ...e, date: day }]);
+      }
+    }
     for (const list of map.values()) {
       list.sort(
         (a, b) =>

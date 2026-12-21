@@ -10,6 +10,7 @@ import { exists, join } from "@/lib/tauri/fs";
 import { useDocumentStore } from "@/stores/document-store";
 import { useProjectStore } from "@/stores/project-store";
 import { dayFromToday } from "@/lib/plan/dates";
+import { movedTo } from "@/lib/plan/extend";
 import {
   addSection,
   addTask,
@@ -164,7 +165,11 @@ async function applyMove(
 export const dueOn = (drag: DragTask, days: number) =>
   editPlan(drag.list, (p) => {
     const { plan, ref } = lifted(p, drag);
-    return updateTask(plan, ref, { due: dayFromToday(days) });
+    return updateTask(
+      plan,
+      ref,
+      movedTo(taskAt(plan, ref), dayFromToday(days)),
+    );
   });
 
 /** Dropped on Completed: done. */

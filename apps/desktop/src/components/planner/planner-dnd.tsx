@@ -40,6 +40,8 @@ export interface DragTask {
   reading?: boolean;
   /** What the dragged card shows. */
   label: string;
+  /** The calendar day it was picked up from (one of several, for a span). */
+  day?: string;
 }
 
 export interface DropTarget {

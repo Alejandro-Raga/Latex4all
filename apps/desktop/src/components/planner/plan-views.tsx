@@ -40,9 +40,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { daysUntil, dayFromToday, dueLabel } from "@/lib/plan/dates";
+import {
+  daysUntil,
+  dayFromToday,
+  dueLabel,
+  listDay,
+  onDay,
+} from "@/lib/plan/dates";
 import {
   dueChange,
+  movedTo,
   extendedText,
   extendTo,
   extensionChoices,
@@ -290,7 +297,7 @@ function TaskMenu({
                 key={label}
                 onClick={() =>
                   edit((p) =>
-                    updateTask(p, taskRef, { due: dayFromToday(days) }),
+                    updateTask(p, taskRef, movedTo(task, dayFromToday(days))),
                   )
                 }
               >
@@ -746,6 +753,7 @@ function Heading({
   const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState(false);
   const [dating, setDating] = useState(false);
+  const [adding, setAdding] = useState(false);
   const drop = useDropArea(`head:${list.key}:${index}`, {
     accepts: "tasks",
     onDrop: (d) => dropOnSection(list, index, d),
@@ -825,11 +833,25 @@ function Heading({
         </div>
       )}
       {open && <div className="pt-1">{children}</div>}
-      {open && count === 0 && (
-        <p className="px-3 py-2 text-muted-foreground/70 text-xs">
-          Drop tasks here
-        </p>
-      )}
+      {open &&
+        (adding ? (
+          <QuickAdd
+            autoFocus
+            placeholder={`Add to ${sectionName(title)}`}
+            onAdd={(task) => addQuick(list, task, index)}
+            onDone={() => setAdding(false)}
+            className="mt-1"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground/70 text-xs hover:bg-muted hover:text-foreground"
+          >
+            <PlusIcon className="size-3.5" />
+            Add task
+          </button>
+        ))}
     </section>
   );
 }
@@ -981,7 +1003,7 @@ function ListView({
   return (
     <div className={cn(inline ? "p-2" : "px-8 py-5")}>
       <QuickAdd onAdd={(task) => addQuick(list, task)} />
-      {open.length === 0 && (
+      {open.length === 0 && sections.length === 0 && (
         <Empty
           icon={
             list.key === INBOX ? (
@@ -1000,23 +1022,23 @@ function ListView({
         />
       )}
       <div className="pt-2">{loose.map(item)}</div>
-      {open.length > 0 &&
-        sections.map((s) => {
-          const items = open.filter((t) => t.ref.section === s.index);
-          return (
-            <Heading
-              key={`${s.index}-${s.title}`}
-              list={list}
-              index={s.index}
-              title={s.title}
-              count={items.length}
-              pins={sectionPins(plan, s.index)}
-            >
-              {items.map(item)}
-            </Heading>
-          );
-        })}
-      {!isNew && <AddHeading list={list} />}
+      {/* Every heading, with tasks under it or none yet. */}
+      {sections.map((s) => {
+        const items = open.filter((t) => t.ref.section === s.index);
+        return (
+          <Heading
+            key={`${s.index}-${s.title}`}
+            list={list}
+            index={s.index}
+            title={s.title}
+            count={items.length}
+            pins={sectionPins(plan, s.index)}
+          >
+            {items.map(item)}
+          </Heading>
+        );
+      })}
+      <AddHeading list={list} />
       {done.length > 0 && (
         <Completed count={done.length}>{done.map(item)}</Completed>
       )}
@@ -1604,9 +1626,10 @@ export function SmartView({
     if (t.task.done) return false;
     if (filter === "all") return true;
     if (!t.task.due) return false;
-    const days = daysUntil(t.task.due);
+    // Several days long: from its first day (and on each, while it runs).
+    const days = daysUntil(t.task.start ?? t.task.due);
     if (filter === "today") return days <= 0;
-    if (filter === "tomorrow") return days === 1;
+    if (filter === "tomorrow") return onDay(t.task, 1);
     return days <= 6;
   });
 
@@ -1634,8 +1657,8 @@ export function SmartView({
       return t.task.doneOn ? dayTitle(t.task.doneOn) : "Earlier";
     }
     if (filter === "all") return contextOf(t.list).name;
-    const days = daysUntil(t.task.due ?? "");
-    return days < 0 ? "Overdue" : dayTitle(t.task.due ?? "");
+    const day = listDay(t.task) ?? "";
+    return daysUntil(day) < 0 ? "Overdue" : dayTitle(day);
   };
   // Papers to finish reading by a day in range.
   const papers = dated
@@ -1658,7 +1681,7 @@ export function SmartView({
   const sorted = [...shown].sort((a, b) =>
     filter === "completed"
       ? (b.task.doneOn ?? "").localeCompare(a.task.doneOn ?? "")
-      : (a.task.due ?? "9999").localeCompare(b.task.due ?? "9999") ||
+      : (listDay(a.task) ?? "9999").localeCompare(listDay(b.task) ?? "9999") ||
         // On a day: by the clock first (meetings), then the rest.
         (a.task.time ?? "99").localeCompare(b.task.time ?? "99") ||
         b.task.priority - a.task.priority,

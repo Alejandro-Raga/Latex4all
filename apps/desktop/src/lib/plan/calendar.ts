@@ -36,6 +36,25 @@ export interface CalendarEntry {
   ref?: TaskRef;
   /** A task's time on the day: "HH:MM" or "HH:MM-HH:MM". */
   time?: string;
+  /** Its first day, when it lasts several (a conference); `date` is its last. */
+  start?: string;
+}
+
+/** The longest span shown day by day (longer: its first and last days). */
+const MAX_SPAN_DAYS = 62;
+
+/**
+ * The days an entry shows on: its date, or each day from its start to its
+ * date (only the two ends when it lasts months).
+ */
+export function entryDays(entry: CalendarEntry): string[] {
+  if (!entry.start || entry.start >= entry.date) return [entry.date];
+  const days: string[] = [];
+  for (let d = entry.start; d <= entry.date; d = addDays(d, 1)) {
+    days.push(d);
+    if (days.length > MAX_SPAN_DAYS) return [entry.start, entry.date];
+  }
+  return days;
 }
 
 /** Everything dated in these plans. */
@@ -55,6 +74,9 @@ export function calendarEntries(
         listName: name,
         ref: t.ref,
         ...(t.task.time ? { time: t.task.time } : {}),
+        ...(t.task.start && t.task.start < t.task.due
+          ? { start: t.task.start }
+          : {}),
       });
     }
     for (const r of readingItems(plan)) {
@@ -288,9 +310,10 @@ export function toIcs(entries: CalendarEntry[], now = new Date()): string {
   ];
   for (const e of entries) {
     if (e.done) continue;
-    const start = e.date.replace(/-/g, "");
+    // Several days long: from its first day through its last.
+    const start = (e.start ?? e.date).replace(/-/g, "");
     const end = addDays(e.date, 1).replace(/-/g, "");
-    const at = timeParts(e.time);
+    const at = timeParts(e.start ? undefined : e.time);
     // A task with a time: an event at that time (an hour if it has no end),
     // in the computer's own time zone, and busy.
     const until = at.start && (at.end ?? hourAfter(at.start));

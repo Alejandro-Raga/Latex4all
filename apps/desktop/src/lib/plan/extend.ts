@@ -44,11 +44,51 @@ export function extendTo(task: Task, to: string): Partial<Task> {
   };
 }
 
-/** A date change from a date picker: a cleared date takes its time along. */
-export function dueChange(due?: string): Partial<Task> {
-  return due
-    ? { due }
-    : { due: undefined, time: undefined, extended: undefined };
+/**
+ * A date change from a date picker: a cleared date takes its time and start
+ * along; a start after the new date goes.
+ */
+export function dueChange(due?: string, start?: string): Partial<Task> {
+  if (!due) {
+    return {
+      due: undefined,
+      time: undefined,
+      extended: undefined,
+      start: undefined,
+    };
+  }
+  return start && start > due ? { due, start: undefined } : { due };
+}
+
+/**
+ * A start date picked, for something that lasts several days (a
+ * conference): an end before it, or none, moves to it.
+ */
+export function startChange(
+  task: Pick<Task, "due">,
+  start?: string,
+): Partial<Task> {
+  if (!start) return { start: undefined };
+  return !task.due || task.due < start ? { start, due: start } : { start };
+}
+
+/** Days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+  const utc = (iso: string) =>
+    Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/**
+ * Moved to end on `due`: one that lasts several days keeps its length, its
+ * start moving with it.
+ */
+export function movedTo(
+  task: Pick<Task, "due" | "start"> | undefined,
+  due: string,
+): Partial<Task> {
+  if (!task?.start || !task.due) return { due };
+  return { due, start: addDays(task.start, daysBetween(task.due, due)) };
 }
 
 /** "Extended twice, first due 22 Nov": how it was extended, for people. */

@@ -90,3 +90,81 @@ describe("repeat rules typed", () => {
     );
   });
 });
+
+describe("spans of days (a conference)", () => {
+  const now = new Date(2026, 10, 18); // Wed 18 Nov 2026
+  const span = (text: string) => {
+    const t = parseQuickAdd(text, now);
+    return [t.title, t.start, t.due];
+  };
+
+  it("reads days of one month", () => {
+    expect(span("ICIS 13-16 dec")).toEqual([
+      "ICIS",
+      "2026-12-13",
+      "2026-12-16",
+    ]);
+    expect(span("AOM del 13 al 16 de diciembre")).toEqual([
+      "AOM",
+      "2026-12-13",
+      "2026-12-16",
+    ]);
+    expect(span("SMS dec 13–16 !high")).toEqual([
+      "SMS",
+      "2026-12-13",
+      "2026-12-16",
+    ]);
+  });
+
+  it("reads a date to a date, across months and years", () => {
+    expect(span("Workshop from dec 30 to jan 2")).toEqual([
+      "Workshop",
+      "2026-12-30",
+      "2027-01-02",
+    ]);
+    expect(span("Congreso del 30 de noviembre al 2 de diciembre")).toEqual([
+      "Congreso",
+      "2026-11-30",
+      "2026-12-02",
+    ]);
+    expect(span("Retreat from monday to friday")).toEqual([
+      "Retreat",
+      "2026-11-23",
+      "2026-11-27",
+    ]);
+  });
+
+  it("leaves words that aren't days alone", () => {
+    expect(span("Informe de 3 a 5 páginas")).toEqual([
+      "Informe de 3 a 5 páginas",
+      undefined,
+      undefined,
+    ]);
+    expect(span("Read chapter 1-3 friday")[1]).toBeUndefined();
+    expect(parseQuickAdd("Meeting 10:00-11:00 friday", now).time).toBe(
+      "10:00-11:00",
+    );
+  });
+});
+
+describe("moving a task that lasts several days", () => {
+  it("keeps its length", async () => {
+    const { movedTo, startChange, dueChange } = await import("./extend");
+    const task = { start: "2026-12-13", due: "2026-12-16" };
+    expect(movedTo(task, "2026-12-20")).toEqual({
+      due: "2026-12-20",
+      start: "2026-12-17",
+    });
+    expect(movedTo({ due: "2026-12-16" }, "2026-12-20")).toEqual({
+      due: "2026-12-20",
+    });
+    expect(startChange({ due: "2026-12-10" }, "2026-12-13")).toEqual({
+      start: "2026-12-13",
+      due: "2026-12-13",
+    });
+    expect(dueChange("2026-12-10", "2026-12-13")).toEqual({
+      due: "2026-12-10",
+      start: undefined,
+    });
+  });
+});

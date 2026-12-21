@@ -55,3 +55,61 @@ export function addDays(iso: string, days: number): string {
   d.setDate(d.getDate() + days);
   return today(d);
 }
+
+/**
+ * Something that lasts several days (a conference), as its days read:
+ * "13–16 Dec", "30 Nov – 2 Dec"; with its tone (today while it runs).
+ */
+export function spanLabel(
+  start: string,
+  due: string,
+  now = new Date(),
+): { label: string; tone: DueTone } {
+  if (start >= due) return dueLabel(due, now);
+  const from = asDate(start);
+  const to = asDate(due);
+  const format = new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    ...(to.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+  // "13–16 Dec" in the reader's own order (not in TypeScript's types yet).
+  const range = (
+    format as Intl.DateTimeFormat & {
+      formatRange?: (a: Date, b: Date) => string;
+    }
+  ).formatRange;
+  const label = range
+    ? range.call(format, from, to)
+    : `${format.format(from)} – ${format.format(to)}`;
+  if (daysUntil(due, now) < 0) return { label, tone: "overdue" };
+  const ahead = daysUntil(start, now);
+  if (ahead <= 0) return { label, tone: "today" };
+  return { label, tone: ahead < 7 ? "soon" : "later" };
+}
+
+/**
+ * The day a task shows under in lists by day: its date; for one that
+ * lasts several days, its first day while ahead, today while it runs.
+ */
+export function listDay(
+  task: { start?: string; due?: string },
+  now = new Date(),
+): string | undefined {
+  if (!task.due) return undefined;
+  if (!task.start || task.start >= task.due) return task.due;
+  if (daysUntil(task.due, now) < 0) return task.due;
+  return daysUntil(task.start, now) > 0 ? task.start : today(now);
+}
+
+/** Whether a task is on `days` from today: its date, or within its days. */
+export function onDay(
+  task: { start?: string; due?: string },
+  days: number,
+  now = new Date(),
+): boolean {
+  if (!task.due) return false;
+  const end = daysUntil(task.due, now);
+  if (!task.start || task.start >= task.due) return end === days;
+  return daysUntil(task.start, now) <= days && end >= days;
+}
