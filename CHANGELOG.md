@@ -25,6 +25,9 @@ tag.
   theme's own band colors.
 - Ten new themes under **Thematic**: Blueprint, Chalkboard, Library,
   Darkroom, Newsprint, Riso, Bauhaus, Handheld LCD, Nautical and Desert.
+- iPad: menus follow Settings → Appearance → Menus (clear, frosted or
+  solid), and the retro and thematic themes show their colored bands at the
+  top of the menu on the left.
 - Planner: a heading stays in the list with no tasks under it, and has its
   own Add task box. A task can last several days, like a conference: give it
   a start date under **Starts**, or type "ICIS 13-16 dec" or "del 13 al 16

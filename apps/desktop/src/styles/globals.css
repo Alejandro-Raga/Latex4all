@@ -811,19 +811,14 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
   overflow: visible;
   pointer-events: none;
 }
-/* iPad: taps answer at once (no double-tap zoom to wait for), and menus are
-   opaque rather than blurred glass, which is slow to draw there. */
+/* iPad: taps answer at once (no double-tap zoom to wait for). Menus follow
+   Settings → Appearance → Menus as on the computer; other blurred surfaces
+   stay plain, being slow to draw there. */
 .ipad,
 .ipad body {
   touch-action: manipulation;
 }
-.ipad .glass,
-.ipad [data-sonner-toast][data-styled="true"].glass {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  background-color: var(--popover) !important;
-}
-.ipad [class*="backdrop-blur"] {
+.ipad [class*="backdrop-blur"]:not(.glass) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
