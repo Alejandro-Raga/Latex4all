@@ -34,11 +34,14 @@ export function ReadingProgress({
   count,
   outline,
   onGo,
+  hidden,
 }: {
   page: number;
   count: number;
   outline: PdfOutlineEntry[];
   onGo: (page: number) => void;
+  /** Out of the way (slid off) while reading on. */
+  hidden?: boolean;
 }) {
   // Touched or dragged along the line: where it would go, until let go.
   const [scrub, setScrub] = useState<number | null>(null);
@@ -63,18 +66,15 @@ export function ReadingProgress({
   };
   return (
     <div
+      data-hidden={hidden ? "" : undefined}
+      // The reader's bar along the bottom, as its top bar: docked to the
+      // edge (under the home indicator too), sliding away with it.
       className={cn(
-        "ipad-above-home pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-16 pt-10",
-        IS_IPAD ? "pb-3" : "pb-2",
+        "reader-footer absolute inset-x-0 bottom-0 z-10 flex justify-center border-t px-16",
+        IS_IPAD ? "pt-1.5" : "pt-1",
       )}
-      // On a footing of its own: the page fades out above it, as into a
-      // margin, so its words never sit on the page's.
-      style={{
-        background:
-          "linear-gradient(to top, var(--background) 0%, var(--background) 58%, color-mix(in oklab, var(--background) 70%, transparent) 78%, transparent 100%)",
-      }}
     >
-      <div className="pointer-events-auto w-full max-w-xl">
+      <div className="w-full max-w-xl">
         <div className="flex items-baseline gap-3 text-[11px] text-muted-foreground tabular-nums">
           <span className="min-w-0 flex-1 truncate">
             {scrub !== null ? `Page ${at} of ${count}` : (title ?? "")}

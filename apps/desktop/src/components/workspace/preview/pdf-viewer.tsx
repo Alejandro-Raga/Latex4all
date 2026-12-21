@@ -381,6 +381,8 @@ interface PdfViewerProps {
   /** Where you are in it (chapter, page of how many, a bar to move
    *  through it), shown with the reader's controls. */
   progress?: boolean;
+  /** The progress bar slid away (the reader's bars hidden). */
+  progressHidden?: boolean;
   /** A page turned by hand (pages layout). */
   onPageTurn?: () => void;
 }
@@ -417,6 +419,7 @@ export function PdfViewer({
   pageLayout = "scroll",
   onPageLayoutChange,
   progress,
+  progressHidden,
   onPageTurn,
   scrollToPageRef,
   focusAnnotationRef,
@@ -3105,6 +3108,7 @@ export function PdfViewer({
           page={paged ? bookPage : scrolledPage}
           count={pageSizes.length}
           outline={outlineEntries}
+          hidden={progressHidden}
           onGo={(page) => {
             jumpedAt.current = Date.now();
             const container = containerRef.current;

@@ -899,6 +899,26 @@ html[data-background="gradient"] .app-titlebar.bg-frame {
 .ipad .reader-chrome ~ * .pdf-pages {
   padding-top: 4.25rem;
 }
+/* …and its bar along the bottom (where you are in it), the same: docked
+   to the edge, the home indicator's strip included, sliding away with it.
+   The last page ends above it. */
+.reader-footer {
+  /* Solid: the page's words don't show through. */
+  background-color: var(--background);
+  border-color: var(--rule);
+  padding-bottom: calc(0.375rem + env(safe-area-inset-bottom));
+  transition:
+    transform 0.22s ease,
+    opacity 0.22s ease;
+}
+.reader-footer[data-hidden] {
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.ipad .reader-chrome ~ * .pdf-pages:not(.h-full) {
+  padding-bottom: 4.5rem;
+}
 /* What a search found in a PDF: every place a soft yellow, the one shown
    orange (over the page's colors, whatever its theme). */
 .pdf-search-layer {
