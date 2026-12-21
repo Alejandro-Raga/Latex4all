@@ -3,7 +3,8 @@
  * layout, as Apple Books does it): upright, one page that slides aside;
  * on its side, an open book whose page is lifted by its corner and folds
  * over to the other side, as paper does. A finger drags the page along; a
- * tap near either edge turns it.
+ * tap near either edge turns it. Two fingers zoom in, one then moves
+ * around; pinched back out, the pages fit again and turn.
  *
  * The pages either side are kept drawn (hidden) so a turn never waits for
  * MuPDF. While a page turns, nothing goes through React: the slide moves the
@@ -27,8 +28,9 @@ interface PagedStageProps {
   onTurn: (page: number) => void;
   /** A page's size, in points (0-based index). */
   pageSize: (index: number) => { width: number; height: number };
-  /** A page drawn at a scale (0-based index). */
-  renderPage: (index: number, scale: number) => ReactNode;
+  /** A page drawn at a scale (0-based index), shown `zoom` times larger
+   *  (zoomed in: drawn sharper where it's in view). */
+  renderPage: (index: number, scale: number, zoom?: number) => ReactNode;
   /** Turns are asked for from outside (keys): +1 the next, -1 the last. */
   turnRef?: React.RefObject<((dir: 1 | -1) => void) | null>;
   /** A turn begun by hand, by tap or by key (the reader hides its controls). */
@@ -52,6 +54,11 @@ const reducedMotion = () =>
 const spreadLeft = (page: number) => page - (page % 2);
 
 const ease = (t: number) => 1 - (1 - t) ** 3;
+
+/** How far in two fingers zoom the pages. */
+const MAX_ZOOM = 5;
+type Zoom = { k: number; x: number; y: number };
+const FIT: Zoom = { k: 1, x: 0, y: 0 };
 
 /** The part of a convex polygon where `side` ≥ 0. */
 function clip(poly: Pt[], side: (p: Pt) => number): Pt[] {
@@ -91,6 +98,11 @@ export function PagedStage({
    *  page lifted over it). */
   const spineRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
+  /** The pages zoomed: how much, and where (moved by its top left). */
+  const zoomRef = useRef<HTMLDivElement>(null);
+  const zoom = useRef<Zoom>(FIT);
+  /** The zoom the pages in view are drawn sharp for (set once fingers lift). */
+  const [sharp, setSharp] = useState(1);
   const [box, setBox] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
@@ -123,6 +135,39 @@ export function PagedStage({
   const h = ph * scale;
   const top = (box.height - h) / 2;
   const spine = box.width / 2;
+
+  // ── Zoom ──
+  const applyZoom = () => {
+    const { k, x, y } = zoom.current;
+    const el = zoomRef.current;
+    if (el)
+      el.style.transform =
+        k === 1 ? "" : `translate(${x}px, ${y}px) scale(${k})`;
+  };
+  /** Within reach: never smaller than fitted, nor moved off the stage. */
+  const within = (z: Zoom): Zoom => {
+    const k = Math.min(MAX_ZOOM, Math.max(1, z.k));
+    return {
+      k,
+      x: Math.min(0, Math.max(box.width * (1 - k), z.x)),
+      y: Math.min(0, Math.max(box.height * (1 - k), z.y)),
+    };
+  };
+  const unzoom = () => {
+    zoom.current = FIT;
+    applyZoom();
+    setSharp(1);
+  };
+  /** The pages in view drawn again for where they are now. */
+  const sharpen = () => {
+    setSharp(zoom.current.k);
+    // The detail of a page (mupdf-page.tsx) follows scrolls: moved here.
+    requestAnimationFrame(() => document.dispatchEvent(new Event("scroll")));
+  };
+  // Another page, or the stage resized: fitted again.
+  useEffect(() => {
+    if (zoom.current.k !== 1) unzoom();
+  }, [page, box.width, box.height]);
 
   // The pages kept: the ones shown first (drawn first), then either side.
   const kept = (
@@ -434,6 +479,7 @@ export function PagedStage({
   /** A turn by tap or key: the bottom corner lifted and carried over. */
   const turnPage = (dir: 1 | -1) => {
     if (turning.current || !canTurn(dir)) return;
+    if (zoom.current.k !== 1) unzoom();
     onTurnStart?.();
     if (spread) {
       startFold(dir, { x: dir === 1 ? spine + w : spine - w, y: top + h });
@@ -456,12 +502,62 @@ export function PagedStage({
     moved: boolean;
   } | null>(null);
   const swallowClick = useRef(false);
+  /** Fingers down, where they are now. */
+  const fingers = useRef(new Map<number, Pt>());
+  /** Two fingers zooming: how far apart and where they began, the zoom then. */
+  const pinch = useRef<{ d: number; m: Pt; z: Zoom } | null>(null);
+  /** One finger moving the pages about, zoomed in. */
+  const pan = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    z: Zoom;
+    moved: boolean;
+  } | null>(null);
+  const local = (x: number, y: number): Pt => {
+    const r = ref.current?.getBoundingClientRect();
+    return r ? { x: x - r.left, y: y - r.top } : { x, y };
+  };
+  const twoFingers = () => {
+    const [a, b] = [...fingers.current.values()];
+    return {
+      d: Math.hypot(b.x - a.x, b.y - a.y),
+      m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    };
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     // A finger turns pages; the Pencil writes and chooses text.
     if (e.pointerType === "pen") return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "touch") {
+      fingers.current.set(e.pointerId, local(e.clientX, e.clientY));
+      if (fingers.current.size === 2) {
+        // A second finger: a zoom, not a turn.
+        const d = drag.current;
+        drag.current = null;
+        pan.current = null;
+        if (d?.dir && turning.current) settle(false);
+        if (turning.current) return;
+        const { d: dist, m } = twoFingers();
+        pinch.current = { d: dist, m, z: zoom.current };
+        swallowClick.current = true;
+        return;
+      }
+      if (fingers.current.size > 2) return;
+    }
     if (turning.current) return;
+    // Zoomed in, one finger moves the pages about.
+    if (zoom.current.k > 1) {
+      pan.current = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        z: zoom.current,
+        moved: false,
+      };
+      return;
+    }
     drag.current = {
       id: e.pointerId,
       x: e.clientX,
@@ -472,6 +568,34 @@ export function PagedStage({
     };
   };
   const onPointerMove = (e: React.PointerEvent) => {
+    if (fingers.current.has(e.pointerId)) {
+      fingers.current.set(e.pointerId, local(e.clientX, e.clientY));
+    }
+    const pi = pinch.current;
+    if (pi) {
+      if (fingers.current.size < 2) return;
+      const { d: dist, m } = twoFingers();
+      if (pi.d <= 0) return;
+      // The point first between the fingers stays between them.
+      const k = Math.min(MAX_ZOOM, Math.max(1, (pi.z.k * dist) / pi.d));
+      const cx = (pi.m.x - pi.z.x) / pi.z.k;
+      const cy = (pi.m.y - pi.z.y) / pi.z.k;
+      zoom.current = within({ k, x: m.x - cx * k, y: m.y - cy * k });
+      applyZoom();
+      activity("paper pinch", 150);
+      return;
+    }
+    const pn = pan.current;
+    if (pn && pn.id === e.pointerId) {
+      const dx = e.clientX - pn.x;
+      const dy = e.clientY - pn.y;
+      if (!pn.moved && Math.hypot(dx, dy) < 6) return;
+      pn.moved = true;
+      zoom.current = within({ k: pn.z.k, x: pn.z.x + dx, y: pn.z.y + dy });
+      applyZoom();
+      activity("paper pan", 150);
+      return;
+    }
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const dx = e.clientX - d.x;
@@ -517,7 +641,30 @@ export function PagedStage({
     slide(d.dir, t.p);
     activity("page slide", 150);
   };
+  /** Fingers lifting from a zoom or a move: fitted again, or sharpened. */
+  const liftZoom = (e: React.PointerEvent): boolean => {
+    fingers.current.delete(e.pointerId);
+    if (pinch.current) {
+      if (fingers.current.size > 0) return true;
+      pinch.current = null;
+      // Barely zoomed: fitted, to turn pages again.
+      if (zoom.current.k < 1.08) unzoom();
+      else sharpen();
+      return true;
+    }
+    const pn = pan.current;
+    if (pn && pn.id === e.pointerId) {
+      pan.current = null;
+      if (pn.moved) {
+        swallowClick.current = true;
+        sharpen();
+      }
+      return true;
+    }
+    return false;
+  };
   const onPointerUp = (e: React.PointerEvent) => {
+    if (liftZoom(e)) return;
     const d = drag.current;
     drag.current = null;
     if (!d || d.id !== e.pointerId) return;
@@ -541,7 +688,8 @@ export function PagedStage({
       }
     }
   };
-  const onPointerCancel = () => {
+  const onPointerCancel = (e: React.PointerEvent) => {
+    if (liftZoom(e)) return;
     const d = drag.current;
     drag.current = null;
     if (d?.dir && turning.current) settle(false);
@@ -562,50 +710,56 @@ export function PagedStage({
         e.preventDefault();
       }}
     >
-      {box.width > 0 &&
-        kept.map((n) => (
-          <div
-            key={n}
-            ref={(el) => {
-              if (el) pageEls.current.set(n, el);
-              else pageEls.current.delete(n);
+      <div
+        ref={zoomRef}
+        className="absolute inset-0"
+        style={{ transformOrigin: "0 0" }}
+      >
+        {box.width > 0 &&
+          kept.map((n) => (
+            <div
+              key={n}
+              ref={(el) => {
+                if (el) pageEls.current.set(n, el);
+                else pageEls.current.delete(n);
+              }}
+              className="absolute top-0 left-0"
+              style={{ width: w, height: h, willChange: "transform" }}
+            >
+              {renderPage(n - 1, scale, shown.includes(n) ? sharp : 1)}
+            </div>
+          ))}
+        {spread && (
+          // The turning page, drawn from the pages' pictures, with the
+          // pages' colors (the viewer's filter) as on them.
+          <canvas
+            ref={canvasRef}
+            className="pointer-events-none absolute inset-0 z-[3]"
+            style={{
+              display: "none",
+              width: "100%",
+              height: "100%",
+              filter: "var(--page-filter, none)",
             }}
-            className="absolute top-0 left-0"
-            style={{ width: w, height: h, willChange: "transform" }}
-          >
-            {renderPage(n - 1, scale)}
-          </div>
-        ))}
-      {spread && (
-        // The turning page, drawn from the pages' pictures, with the
-        // pages' colors (the viewer's filter) as on them.
-        <canvas
-          ref={canvasRef}
-          className="pointer-events-none absolute inset-0 z-[3]"
-          style={{
-            display: "none",
-            width: "100%",
-            height: "100%",
-            filter: "var(--page-filter, none)",
-          }}
-        />
-      )}
-      {spread && box.width > 0 && (
-        // The fold down the middle of an open book.
-        <div
-          ref={spineRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute z-[4]"
-          style={{
-            left: spine - 14,
-            top,
-            width: 28,
-            height: h,
-            background:
-              "linear-gradient(to right, transparent, rgba(0,0,0,0.10) 45%, rgba(0,0,0,0.16) 50%, rgba(0,0,0,0.10) 55%, transparent)",
-          }}
-        />
-      )}
+          />
+        )}
+        {spread && box.width > 0 && (
+          // The fold down the middle of an open book.
+          <div
+            ref={spineRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute z-[4]"
+            style={{
+              left: spine - 14,
+              top,
+              width: 28,
+              height: h,
+              background:
+                "linear-gradient(to right, transparent, rgba(0,0,0,0.10) 45%, rgba(0,0,0,0.16) 50%, rgba(0,0,0,0.10) 55%, transparent)",
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

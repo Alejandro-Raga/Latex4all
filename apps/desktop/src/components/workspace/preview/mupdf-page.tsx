@@ -39,6 +39,9 @@ const IPAD_MAX_PAGE_PIXELS = 6_000_000;
 const IPAD_MAX_DETAIL_PIXELS = 12_000_000;
 
 interface MupdfPageProps {
+  /** Shown this much larger than `scale` (pages zoomed in the iPad's Pages
+   *  layout): the part in view drawn that much sharper. */
+  zoom?: number;
   docId: number;
   pageIndex: number;
   scale: number;
@@ -109,13 +112,15 @@ export const MupdfPage = memo(function MupdfPage({
   searchMarks,
   recolor,
   dark,
+  zoom,
 }: MupdfPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [textData, setTextData] = useState<StructuredTextData | null>(null);
   const [links, setLinks] = useState<LinkData[]>([]);
   const [renderScale, setRenderScale] = useState(scale);
   // Sharper while a pinch stretches it (only the pages in view).
-  const boost = usePinchSharpen((st) => (isVisible ? st.boost : 1));
+  const pinchBoost = usePinchSharpen((st) => (isVisible ? st.boost : 1));
+  const boost = zoom ?? pinchBoost;
   const renderGenRef = useRef(0);
   // The sharp drawing of the part in view (iPad), over the page's picture.
   const detailRef = useRef<HTMLCanvasElement>(null);

@@ -357,3 +357,79 @@ test("Background: the light around the pages, darker or lighter", async ({
   await page.getByRole("button", { name: "Reset" }).click();
   await expect.poll(around).toBe(before);
 });
+
+test("iPad: the progress line goes where it's touched, without dragging", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
+  const line = page.getByRole("slider", { name: "Page" });
+  await expect(line).toBeVisible({ timeout: 30_000 });
+  await expect(line).toHaveAttribute("aria-valuemax", "3");
+  const box = await line.boundingBox();
+  if (!box) throw new Error("no line");
+  if (process.env.SHOTS) {
+    await page.screenshot({ path: `${process.env.SHOTS}/reader-progress.png` });
+  }
+  // A tap at its end: the last page.
+  await page.mouse.click(box.x + box.width - 2, box.y + box.height / 2);
+  await expect(line).toHaveAttribute("aria-valuenow", "3");
+});
+
+test("iPad, pages turned: two fingers zoom in, one moves about, pinched out it fits", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 1024 });
+  await page.goto("/e2e/harness.html?scenario=reader&pdf=paper-ieee&ipad");
+  await page
+    .getByRole("button", { name: "Page colors" })
+    .click({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Pages", exact: true }).click();
+  await page.keyboard.press("Escape");
+  const stage = page.locator(".touch-none.overflow-hidden").first();
+  await expect(stage).toBeVisible();
+  const zoomOf = () =>
+    stage.evaluate(
+      (el) => (el.firstElementChild as HTMLElement).style.transform,
+    );
+  // Fingers as pointers: ids, positions, down / move / up.
+  const touch = (type: string, id: number, x: number, y: number) =>
+    stage.evaluate(
+      (el, [type, id, x, y]) =>
+        el.dispatchEvent(
+          new PointerEvent(type as string, {
+            pointerId: id as number,
+            pointerType: "touch",
+            clientX: x as number,
+            clientY: y as number,
+            bubbles: true,
+            isPrimary: id === 1,
+          }),
+        ),
+      [type, id, x, y],
+    );
+  await touch("pointerdown", 1, 600, 500);
+  await touch("pointerdown", 2, 700, 500);
+  for (let i = 1; i <= 10; i++) {
+    await touch("pointermove", 1, 600 - i * 15, 500);
+    await touch("pointermove", 2, 700 + i * 15, 500);
+  }
+  await touch("pointerup", 1, 450, 500);
+  await touch("pointerup", 2, 850, 500);
+  // 100 px apart to 400: four times as large.
+  await expect.poll(zoomOf).toContain("scale(4)");
+  // One finger moves it about.
+  const before = await zoomOf();
+  await touch("pointerdown", 1, 600, 500);
+  await touch("pointermove", 1, 640, 520);
+  await touch("pointerup", 1, 640, 520);
+  expect(await zoomOf()).not.toBe(before);
+  // Pinched back out: fitted.
+  await touch("pointerdown", 1, 400, 500);
+  await touch("pointerdown", 2, 800, 500);
+  await touch("pointermove", 1, 590, 500);
+  await touch("pointermove", 2, 610, 500);
+  await touch("pointerup", 1, 590, 500);
+  await touch("pointerup", 2, 610, 500);
+  await expect.poll(zoomOf).toBe("");
+});

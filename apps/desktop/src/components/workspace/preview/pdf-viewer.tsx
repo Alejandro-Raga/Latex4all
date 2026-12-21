@@ -559,6 +559,8 @@ export function PdfViewer({
   onEraseRef.current = onErase;
   const onEraseEndRef = useRef(onEraseEnd);
   onEraseEndRef.current = onEraseEnd;
+  /** When the progress line last jumped somewhere. */
+  const jumpedAt = useRef(0);
   const onScrollByRef = useRef(onScrollBy);
   onScrollByRef.current = onScrollBy;
   const onPageTapRef = useRef(onPageTap);
@@ -771,6 +773,8 @@ export function PdfViewer({
     const onScroll = () => {
       const dy = container.scrollTop - last;
       last = container.scrollTop;
+      // A jump from the progress line isn't reading on: the bars stay.
+      if (Date.now() - jumpedAt.current < 800) return;
       if (dy) onScrollByRef.current?.(dy);
     };
     container.addEventListener("scroll", onScroll, { passive: true });
@@ -1898,6 +1902,8 @@ export function PdfViewer({
     let stretch = 1;
     let sharpenTimer: ReturnType<typeof setTimeout> | null = null;
     const handleTouchStart = (event: TouchEvent) => {
+      // Turned pages zoom on their own (paged-stage.tsx).
+      if (pagedRef.current) return;
       const pinch = readTouchPinch(event.touches);
       if (!pinch) return;
       event.preventDefault();
@@ -3049,8 +3055,9 @@ export function PdfViewer({
               pageSize={(i) => pageSizes[i] ?? pageSizes[0]}
               turnRef={turnRef}
               onTurnStart={onPageTurn}
-              renderPage={(i, pageScale) => (
+              renderPage={(i, pageScale, zoom) => (
                 <MupdfPage
+                  zoom={zoom}
                   docId={docIdRef.current}
                   pageIndex={i}
                   scale={pageScale}
@@ -3099,6 +3106,7 @@ export function PdfViewer({
           count={pageSizes.length}
           outline={outlineEntries}
           onGo={(page) => {
+            jumpedAt.current = Date.now();
             const container = containerRef.current;
             if (container) scrollToPage(container, page);
           }}

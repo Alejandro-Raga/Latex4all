@@ -2228,18 +2228,6 @@ export function PaperReader({
         theme={theme}
         onThemeChange={setTheme}
       />
-      {/* Where you are in it (iPad), with the bars. */}
-      {IS_IPAD && pageCount ? (
-        <div
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute right-4 bottom-[calc(1rem+var(--ink-palette-room,0px)+env(safe-area-inset-bottom))] z-10 rounded-full border border-border bg-popover px-3 py-1 text-sm tabular-nums shadow transition-opacity duration-200",
-            chromeHidden && "opacity-0",
-          )}
-        >
-          {readingPage ?? 1} / {pageCount}
-        </div>
-      ) : null}
     </div>
   );
 }
