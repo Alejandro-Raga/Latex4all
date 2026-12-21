@@ -87,6 +87,9 @@ export function PagedStage({
 }: PagedStageProps) {
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** The shadow down the spine at rest (the turn draws its own, under the
+   *  page lifted over it). */
+  const spineRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
   const [box, setBox] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -159,6 +162,7 @@ export function PagedStage({
       el.style.visibility = r.visible ? "" : "hidden";
     }
     if (canvasRef.current) canvasRef.current.style.display = "none";
+    if (spineRef.current) spineRef.current.style.display = "";
   };
   useLayoutEffect(() => {
     if (!turning.current) placeAll();
@@ -227,6 +231,18 @@ export function PagedStage({
     };
     draw(stays, rectOf(forward));
     draw(under, sheet);
+    // The spine's shadow, on the pages lying flat: the page lifted over it
+    // hides it, as paper does.
+    const spineShade = () => {
+      const g = ctx.createLinearGradient(spine - 14, 0, spine + 14, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(0.45, "rgba(0,0,0,0.10)");
+      g.addColorStop(0.5, "rgba(0,0,0,0.16)");
+      g.addColorStop(0.55, "rgba(0,0,0,0.10)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(spine - 14, top, 28, h);
+    };
 
     // Paper doesn't stretch: the corner stays within reach of the spine.
     let p = { ...at };
@@ -247,6 +263,7 @@ export function PagedStage({
     const len = Math.hypot(dx, dy);
     if (len < 0.5) {
       draw(front, sheet);
+      spineShade();
       return;
     }
     const sheetPoly: Pt[] = [
@@ -302,6 +319,7 @@ export function PagedStage({
       ctx.fillRect(sheet.x, sheet.y, w, h);
       ctx.restore();
     }
+    spineShade();
     if (flap.length > 2) {
       // The lifted part shows its back: the next page as it will lie once
       // turned (mirrored over the spine), folded over.
@@ -349,6 +367,7 @@ export function PagedStage({
     turning.current = { dir, p: 0, corner, at: corner };
     drawFold(dir, corner, corner);
     if (canvasRef.current) canvasRef.current.style.display = "block";
+    if (spineRef.current) spineRef.current.style.display = "none";
     for (const n of [left, left + 1]) {
       const el = pageEls.current.get(n);
       if (el) el.style.visibility = "hidden";
@@ -574,6 +593,7 @@ export function PagedStage({
       {spread && box.width > 0 && (
         // The fold down the middle of an open book.
         <div
+          ref={spineRef}
           aria-hidden="true"
           className="pointer-events-none absolute z-[4]"
           style={{
