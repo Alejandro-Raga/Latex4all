@@ -311,8 +311,9 @@ function stripesRule(t: AppTheme): string {
   const bar = `html.${t.id} .app-titlebar { position: relative; overflow: hidden; background-color: ${base} !important; background-image: none !important; }`;
   const ribbon = `html.${t.id} .app-titlebar::after { content: ""; position: absolute; top: 0; bottom: 0; right: 64px; width: ${width}px; transform: skewX(-30deg); background: linear-gradient(90deg, ${bands}); pointer-events: none; }`;
   // The iPad has no bar across the top: the bands sit at the top of the
-  // menu on the left instead, a short slanted badge.
-  const badge = `html.ipad.${t.id} .app-rail { position: relative; } html.ipad.${t.id} .app-rail::before { content: ""; position: absolute; top: 0; left: 50%; width: ${n * 8}px; height: 7px; transform: translateX(-50%) skewX(-30deg); background: linear-gradient(90deg, ${bands}); pointer-events: none; }`;
+  // menu on the left instead: a slanted badge in a strip of its own above
+  // the menu's first row, never over it.
+  const badge = `html.ipad.${t.id} .app-rail { position: relative; padding-top: 18px; } html.ipad.${t.id} .app-rail::before { content: ""; position: absolute; top: 5px; left: 50%; width: min(${n * 13}px, calc(100% - 14px)); height: 11px; transform: translateX(-50%) skewX(-30deg); background: linear-gradient(90deg, ${bands}); pointer-events: none; }`;
   // A CRT's glow: the text a little soft with its own light.
   const glow = t.glow
     ? `html.${t.id} body { text-shadow: 0 0 3px color-mix(in oklab, ${t.colors.accent} 35%, transparent); }`
