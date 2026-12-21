@@ -314,6 +314,10 @@
   --bar-ink: black;
   --bar-tint: 40%;
 }
+/* Nord's ribbon sits close to its header rows' shade: lift them further. */
+html.nord[data-background="gradient"] {
+  --header-tint: 10%;
+}
 /* The bar across the top of the window: a shade apart from the pane
    headers under it, with a line between, so the two don't run together.
    The shade is an inset shadow, so it shows over the Gradient wash too. */
