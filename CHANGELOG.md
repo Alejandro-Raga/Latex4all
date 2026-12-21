@@ -21,6 +21,15 @@ tag.
 
 ## [Unreleased]
 
+- Planner: a heading stays in the list with no tasks under it, and has its
+  own Add task box. A task can last several days, like a conference: give it
+  a start date under **Starts**, or type "ICIS 13-16 dec" or "del 13 al 16
+  de diciembre". It shows on each of its days in the calendar and in Today
+  while it runs.
+- Reading: bookmarking a page puts the paper under Now reading. The Reading
+  page filters by kind: papers, books, theses and so on, from Zotero.
+- Pages in the reader show sooner: a quick picture first, then sharp.
+
 - Notebooks on the Mac and Windows: **Notebooks** in the menu on the left
   lists every notebook, including those written on the iPad. To write beside
   a paper, turn on **Notebook** in the bar above Library & Vault. Write with
