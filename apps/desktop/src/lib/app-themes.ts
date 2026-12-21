@@ -46,11 +46,13 @@ export interface AppTheme {
   stripes?: string[];
   /** The top bar's own color, where the default (a deep shade) won't do. */
   bar?: string;
+  /** The Gradient background's colors, where its stripes' won't do. */
+  wash?: string[];
   /** Text that glows faintly, as on a CRT. */
   glow?: boolean;
   /** Styled in globals.css rather than blended from `colors`. */
   handTuned?: boolean;
-  group: "Classic" | "Colorful" | "Retro";
+  group: "Classic" | "Colorful" | "Retro" | "Thematic";
 }
 
 export const CUSTOM_THEME = "custom";
@@ -138,6 +140,38 @@ const DEFS: Def[] = [
   ["amber", "Amber CRT", "Retro", ["#120b02", "#1c1306", "#ffbf3d", "#ffb000", "#0b0601"],
     ["#ffd77a", "#ffb000", "#e69a1a", "#ffe2a3", "#ffc94d", "#fff0c9", "#8a5d14", "#ffc23a"],
     { stripes: ["#ffcc4d", "#e09400", "#9a6200"], bar: "#2a1a05", glow: true }],
+
+  // Thematic: a place or a craft, in its own colors.
+  ["blueprint", "Blueprint", "Thematic", ["#0f2a4a", "#12345a", "#e8f1fb", "#7cc4ff", "#0b2140"],
+    ["#ffd166", "#9fd3ff", "#ffd166", "#b8f2e6", "#ffadad", "#fdffb6", "#7f9fc4", "#ffffff"],
+    { stripes: ["#e8f1fb", "#7cc4ff", "#3f7fbf"], bar: "#1d4a7a" }],
+  ["chalkboard", "Chalkboard", "Thematic", ["#24332b", "#2b3d33", "#eef0e6", "#f6e27f", "#1c2822"],
+    ["#f4a6b8", "#f6e27f", "#9fd8f0", "#c8f0a8", "#f4a6b8", "#ffc48a", "#8aa293", "#ffffff"],
+    { stripes: ["#f6e27f", "#f4a6b8", "#9fd8f0", "#eef0e6"], bar: "#5a4130" }],
+  ["library", "Library", "Thematic", ["#1f2620", "#273029", "#efe6d2", "#c9a14a", "#171d18"],
+    ["#d9826b", "#d9b35e", "#a8c49a", "#e3c99a", "#d98c74", "#c9a0dc", "#86937f", "#f0d58a"],
+    { stripes: ["#8a3324", "#c9a14a", "#3f6b48"], bar: "#3b2418" }],
+  ["darkroom", "Darkroom", "Thematic", ["#140606", "#1d0909", "#ffb3a7", "#ff4d3a", "#0d0303"],
+    ["#ff8a70", "#ff5a45", "#ff9e8a", "#ffd0c4", "#ff7a5c", "#ffe1d8", "#a8473c", "#ff6a50"],
+    { stripes: ["#ff4d3a", "#b3261e", "#6b1510"], bar: "#2a0b08", glow: true }],
+  ["newsprint", "Newsprint", "Thematic", ["#f2f0ea", "#e6e3da", "#1a1a1a", "#c8102e"],
+    ["#1f4e79", "#1f4e79", "#6b3fa0", "#2e6b3a", "#b3261e", "#8a5a00", "#8c877c", "#111111"],
+    { stripes: ["#1a1a1a", "#c8102e"], wash: ["#c9bfa4", "#8c877c", "#1f4e79"] }],
+  ["riso", "Riso", "Thematic", ["#f7f3ec", "#efe7da", "#232323", "#d6336c"],
+    ["#0078bf", "#c2185b", "#0067a3", "#00757c", "#7a4fb3", "#b4501a", "#9a9288", "#d6336c"],
+    { stripes: ["#ff48b0", "#00a95c", "#0078bf", "#ffe800"] }],
+  ["bauhaus", "Bauhaus", "Thematic", ["#f4efe4", "#e9e2d2", "#1b1b1b", "#d62828"],
+    ["#1d4e9e", "#1d4e9e", "#d62828", "#2a7a3a", "#7a3fa0", "#a65500", "#948c7c", "#1b1b1b"],
+    { stripes: ["#d62828", "#f2c12e", "#1d4e9e", "#1b1b1b"] }],
+  ["lcd", "Handheld LCD", "Thematic", ["#c4cfa1", "#b4c08e", "#1f2d1a", "#3e5a2b", "#a7b382"],
+    ["#4f2f6f", "#2f4a1c", "#3d5a26", "#24391a", "#5a2f4f", "#34521f", "#5f7045", "#1b2a14"],
+    { stripes: ["#8b2f6f", "#3a3f8f"] }],
+  ["nautical", "Nautical", "Thematic", ["#f5f1e6", "#e8e0cc", "#13233f", "#1d3e6e"],
+    ["#c0392b", "#1d3e6e", "#b03a2e", "#23716c", "#7d3c98", "#9a5f0a", "#8f8a7a", "#13233f"],
+    { stripes: ["#13233f", "#f5f1e6", "#c0392b"] }],
+  ["desert", "Desert", "Thematic", ["#f6ece0", "#ecdcc6", "#3a2418", "#c0582f"],
+    ["#2f7f86", "#a84422", "#2a6f76", "#5f6d22", "#9b3b6a", "#a15c0f", "#a58e78", "#7a2f14"],
+    { stripes: ["#e3a857", "#c0582f", "#2f7f86"] }],
 ];
 
 export const APP_THEMES: AppTheme[] = DEFS.map(
@@ -240,17 +274,26 @@ function stripesRule(t: AppTheme): string {
   const bands = t.stripes
     .map((c, i) => `${c} ${(i * 100) / n}% ${((i + 1) * 100) / n}%`)
     .join(", ");
-  // The Gradient background leaves a retro theme flat, as old machines
-  // were: its colored bands across the top carry the color. (A wash from
-  // its syntax colors turned Beige blue; from its bands, still muddy.)
-  // And its frame is its own surface a shade deeper, not tinted with its
-  // accent (Beige's blue made its frame blue, not beige).
+  // The Gradient background washes a striped theme in its own bands'
+  // colors, faintly, one after another across the window (a wash from its
+  // syntax colors turned Beige blue). Its frame is its own surface a shade
+  // deeper, not tinted with its accent (Beige's blue made its frame blue).
   const { surface, fg } = t.colors;
-  const wash = `html.${t.id} { --frame-wash: none; --t-frame: color-mix(in oklab, ${surface} ${t.dark ? 78 : 93}%, ${t.dark ? "#000" : fg}); }`;
-  // With no wash, the Gradient background's band shades (globals.css) don't
-  // apply either: the plain ones stand.
+  // Softer on dark themes, softest on a CRT: its one phosphor floods.
+  const strength = t.glow ? 9 : t.dark ? 15 : 16;
+  const colors = t.wash ?? t.stripes;
+  const last = Math.max(1, colors.length - 1);
+  const stops = colors
+    .map(
+      (c, i) =>
+        `color-mix(in oklab, ${c} ${strength}%, transparent) ${Math.round((i * 100) / last)}%`,
+    )
+    .join(", ");
+  const wash = `html.${t.id} { --frame-wash: linear-gradient(135deg, ${stops}); --t-frame: color-mix(in oklab, ${surface} ${t.dark ? 78 : 93}%, ${t.dark ? "#000" : fg}); }`;
+  // Under the wash, on dark themes the header rows lift and the bar above
+  // them darkens, so the bar, the headers and the ribbon stay apart.
   const shades = t.dark
-    ? "--deep: black; --header-tint: 5%; --bar-ink: var(--foreground); --bar-tint: 12%;"
+    ? "--deep: var(--foreground); --header-tint: 6%; --bar-ink: black; --bar-tint: 30%;"
     : "--header-tint: 5%; --bar-tint: 18%;";
   const flat = `html.${t.id}[data-background="gradient"] { ${shades} }`;
   // The bar across the top of the window: one solid color, a deep shade of

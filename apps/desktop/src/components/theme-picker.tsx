@@ -24,7 +24,12 @@ import {
   useSettingsStore,
 } from "@/stores/settings-store";
 
-const GROUPS: AppTheme["group"][] = ["Classic", "Colorful", "Retro"];
+const GROUPS: AppTheme["group"][] = [
+  "Classic",
+  "Colorful",
+  "Retro",
+  "Thematic",
+];
 
 /** A little picture of a theme: its sidebar, page, text and accent. */
 function Swatch({
@@ -250,7 +255,7 @@ export function ThemeGrid() {
                   <span className="truncate">{t.label}</span>
                 </button>
               ))}
-              {group === "Retro" && (
+              {group === GROUPS[GROUPS.length - 1] && (
                 <button
                   type="button"
                   onClick={() => setTheme(CUSTOM_THEME)}

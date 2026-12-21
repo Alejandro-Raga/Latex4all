@@ -21,6 +21,10 @@ tag.
 
 ## [Unreleased]
 
+- The Gradient background now works on the retro themes, washed in each
+  theme's own band colors.
+- Ten new themes under **Thematic**: Blueprint, Chalkboard, Library,
+  Darkroom, Newsprint, Riso, Bauhaus, Handheld LCD, Nautical and Desert.
 - Planner: a heading stays in the list with no tasks under it, and has its
   own Add task box. A task can last several days, like a conference: give it
   a start date under **Starts**, or type "ICIS 13-16 dec" or "del 13 al 16
