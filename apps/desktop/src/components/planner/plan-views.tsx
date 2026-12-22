@@ -81,6 +81,7 @@ import {
   withSectionDue,
   sectionPins,
   setSectionPins,
+  isEventOver,
 } from "@/lib/plan/plan-file";
 import {
   INBOX,
@@ -1296,7 +1297,14 @@ export function TaskCard({
                 {task.repeat && (
                   <RepeatIcon className="size-3 text-muted-foreground" />
                 )}
-                {task.due && <DueBadge due={task.due} time={task.time} icon />}
+                {task.due && (
+                  <DueBadge
+                    due={task.due}
+                    time={task.time}
+                    icon
+                    plain={!!task.conference}
+                  />
+                )}
                 <Tags title={task.title} />
               </div>
             )}
@@ -1636,6 +1644,7 @@ export function SmartView({
     if (t.task.done) return false;
     if (filter === "all") return true;
     if (!t.task.due) return false;
+    if (isEventOver(t.task)) return false;
     // Several days long: from its first day (and on each, while it runs).
     const days = daysUntil(t.task.start ?? t.task.due);
     if (filter === "today") return days <= 0;

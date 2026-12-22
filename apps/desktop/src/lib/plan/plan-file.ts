@@ -145,6 +145,14 @@ const OUTCOME = /\s*\[outcome::\s*(delegated|superseded|dropped)\s*\]/i;
  * How many days after its due date a task was closed (0: on time or early,
  * or no due date or close date to tell).
  */
+/**
+ * A conference whose last day is gone: an event that happened, not a task
+ * left undone — it never turns overdue.
+ */
+export function isEventOver(task: Task, now = new Date()): boolean {
+  return !!task.conference && !!task.due && task.due < today(now);
+}
+
 export function daysLate(task: Task): number {
   if (!task.done || !task.due || !task.doneOn) return 0;
   const day = (d: string) =>
@@ -598,6 +606,10 @@ export function toggleTask(plan: Plan, ref: TaskRef, now = new Date()): Plan {
       ...detached(s),
       done: false,
       doneOn: undefined,
+      // A conference next year: its deadlines a year on too.
+      ...(task.conference && s.due && task.due
+        ? { due: shiftedDay(s.due, dayCount(task.due, due)) }
+        : {}),
     })),
   };
   checked.sections[ref.section].items.splice(ref.item, 0, {

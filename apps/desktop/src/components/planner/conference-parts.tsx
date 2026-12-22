@@ -57,7 +57,7 @@ export function ConferenceToggle({
       className={cn(
         "flex size-7 items-center justify-center rounded-md hover:bg-muted",
         on
-          ? "bg-muted text-[var(--pl-violet)]"
+          ? "bg-muted text-[var(--pl-pink)]"
           : "text-muted-foreground hover:text-foreground",
       )}
     >
@@ -149,6 +149,8 @@ export function ConferenceDetails({
 
   const [deadline, setDeadline] = useState("");
   const [deadlineDue, setDeadlineDue] = useState<string | undefined>();
+  // Enter with no date yet: the calendar opens to pick it.
+  const [picking, setPicking] = useState(false);
   const [requirement, setRequirement] = useState("");
 
   const row = ({ s, i }: { s: Task; i: number }, dated: boolean) => (
@@ -232,7 +234,11 @@ export function ConferenceDetails({
           onSubmit={(e) => {
             e.preventDefault();
             const title = deadline.trim();
-            if (!title || !deadlineDue) return;
+            if (!title) return;
+            if (!deadlineDue) {
+              setPicking(true);
+              return;
+            }
             add(blank(title, deadlineDue));
             setDeadline("");
             setDeadlineDue(undefined);
@@ -251,6 +257,8 @@ export function ConferenceDetails({
             due={deadlineDue}
             label="Date"
             ariaLabel="Deadline date"
+            open={picking}
+            onOpenChange={setPicking}
             onChange={(due) => {
               setDeadlineDue(due);
               const title = deadline.trim();
@@ -296,14 +304,18 @@ export function ConferenceMark({ task }: { task: Task }) {
   if (!task.conference) return null;
   return (
     <span
-      className="flex min-w-0 items-center gap-1 text-[11px] text-[var(--pl-violet)]"
+      className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"
       title={
         task.conference.place
           ? `Conference in ${task.conference.place}`
           : "Conference"
       }
     >
-      <PresentationIcon className="size-3 shrink-0" />
+      <PresentationIcon
+        className="size-3 shrink-0 text-[var(--pl-pink)]"
+        aria-hidden
+      />
+      <span className="sr-only">Conference</span>
       {task.conference.place && (
         <span className="max-w-28 truncate">{task.conference.place}</span>
       )}

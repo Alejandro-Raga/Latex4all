@@ -575,6 +575,7 @@ export function TaskRow({
                     due={task.due}
                     start={task.start}
                     time={task.time}
+                    plain={!!task.conference}
                   />
                 )}
               </span>
@@ -589,7 +590,12 @@ export function TaskRow({
               />
             )}
             {task.due && !task.done && (
-              <DueBadge due={task.due} start={task.start} time={task.time} />
+              <DueBadge
+                due={task.due}
+                start={task.start}
+                time={task.time}
+                plain={!!task.conference}
+              />
             )}
             <ClosedBadge task={task} />
           </>
@@ -809,8 +815,8 @@ export function TaskDetails({
           label={task.start ? "Ends" : "Date"}
           ariaLabel={task.start ? "End date" : undefined}
           onChange={(due) => actions.change(dueChange(due, task.start))}
-          // Finished: its date no longer a warning.
-          plain={task.done}
+          // Finished, or a conference's days: its date no warning.
+          plain={task.done || !!task.conference}
           time={task.time}
           // A time needs a day: today, if it has none yet.
           onTimeChange={(time) =>

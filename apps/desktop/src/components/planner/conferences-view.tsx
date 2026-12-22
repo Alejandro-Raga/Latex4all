@@ -21,7 +21,9 @@ import {
   untilText,
 } from "@/lib/plan/conferences";
 import { dueLabel, spanLabel } from "@/lib/plan/dates";
-import { addTask, parsePlan, today } from "@/lib/plan/plan-file";
+import { addTask, parsePlan, today, updateTask } from "@/lib/plan/plan-file";
+import { parseQuickAdd } from "@/lib/plan/quick-add";
+import { workTasks } from "@/lib/plan/reading";
 import { INBOX, type PlanList, usePlanTexts } from "@/lib/plan/plan-store";
 import { cn } from "@/lib/utils";
 import { CalendarView } from "./calendar-view";
@@ -29,8 +31,11 @@ import { openWebsite } from "./conference-parts";
 import { editPlan } from "./plan-actions";
 import type { Selected } from "./plan-views";
 
-const VIOLET = "var(--pl-violet)";
+/** Conferences' own hue: apart from the Timeline's violet beside it. */
+const CONF = "var(--pl-pink)";
 const AMBER = "var(--pl-amber)";
+/** Warnings in words: dark enough to read on a card in every theme. */
+const WARN_TEXT = "text-amber-700 dark:text-amber-400";
 
 const dayNumber = (iso: string) =>
   Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) /
@@ -127,7 +132,20 @@ export function ConferencesView({
       ) : (
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
           {items.length === 0 ? (
-            <Empty />
+            <Empty
+              lists={lists}
+              onMark={(l) =>
+                void editPlan(l, (p) => {
+                  let next = p;
+                  for (const t of workTasks(p))
+                    if (!t.task.done && !t.task.conference)
+                      next = updateTask(next, t.ref, {
+                        conference: {},
+                      });
+                  return next;
+                })
+              }
+            />
           ) : (
             <>
               {upcoming.length > 0 && (
@@ -165,21 +183,49 @@ export function ConferencesView({
 
 const onlyConferences = (e: { conference?: string }) => !!e.conference;
 
-function Empty() {
+/** A list of one's own that, by its name, holds conferences. */
+const CONFERENCE_NAME =
+  /conferen|congres|congreso|symposi|simposio|jornadas|workshop/i;
+
+function Empty({
+  lists,
+  onMark,
+}: {
+  lists: PlanList[];
+  onMark: (list: PlanList) => void;
+}) {
+  const named = lists.filter((l) => l.personal && CONFERENCE_NAME.test(l.name));
   return (
     <div className="mx-auto max-w-md py-16 text-center text-muted-foreground text-sm">
-      <PresentationIcon className="mx-auto mb-3 size-8 opacity-50" />
+      <PresentationIcon
+        className="mx-auto mb-3 size-8 opacity-50"
+        aria-hidden
+      />
       <p className="font-medium text-foreground">No conferences yet</p>
       <p className="mt-1">
-        Add one above, or open any task and press{" "}
-        <PresentationIcon className="inline size-3.5" /> to make it a
-        conference. Then give it its dates, website, deadlines and requirements.
+        Add one above, like “ICIS 2027 12-15 dec”, or open any task and click
+        the conference button beside its flags. Then add its website, deadlines
+        and requirements.
       </p>
+      {named.map((l) => (
+        <button
+          key={l.key}
+          type="button"
+          onClick={() => onMark(l)}
+          className="mt-4 rounded-md border border-border px-3 py-1.5 text-foreground text-xs hover:bg-muted"
+        >
+          Make the tasks in {l.name} conferences
+        </button>
+      ))}
     </div>
   );
 }
 
-/** Adds a conference to a list: the one most of them are in, or the Inbox. */
+/**
+ * Adds a conference, its dates read as quick add reads them ("ICIS 12-15
+ * dec"), to the list most conferences are in, else one named for them,
+ * else the Inbox.
+ */
 function AddConference({
   lists,
   items,
@@ -188,23 +234,33 @@ function AddConference({
   items: ConferenceItem[];
 }) {
   const [title, setTitle] = useState("");
+  const choices = lists.filter((l) => l.key === INBOX || l.personal);
   const usual = (() => {
     const count = new Map<string, number>();
     for (const c of items)
       count.set(c.listKey, (count.get(c.listKey) ?? 0) + 1);
-    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return (
+      [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
+      choices.find((l) => CONFERENCE_NAME.test(l.name))?.key
+    );
   })();
   const [key, setKey] = useState<string | undefined>();
   const target = key ?? usual ?? INBOX;
-  const choices = lists.filter((l) => l.key === INBOX || l.personal);
+  const parsed = title.trim() ? parseQuickAdd(title) : null;
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const name = title.trim();
         const list = lists.find((l) => l.key === target);
-        if (!name || !list) return;
-        void editPlan(list, (p) => addTask(p, { title: name, conference: {} }));
+        if (!parsed?.title || !list) return;
+        void editPlan(list, (p) =>
+          addTask(p, {
+            title: parsed.title,
+            ...(parsed.due ? { due: parsed.due } : {}),
+            ...(parsed.start ? { start: parsed.start } : {}),
+            conference: {},
+          }),
+        );
         setTitle("");
       }}
       className="flex items-center gap-1.5"
@@ -212,14 +268,19 @@ function AddConference({
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Add a conference"
+        placeholder="Add a conference, like “ICIS 12-15 dec”"
         aria-label="Add a conference"
-        className="h-7 w-48 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
+        title={
+          parsed?.due
+            ? `${parsed.title}: ${parsed.start ? spanLabel(parsed.start, parsed.due).label : dueLabel(parsed.due).label}`
+            : undefined
+        }
+        className="h-7 w-64 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
       />
       <select
         value={target}
         onChange={(e) => setKey(e.target.value)}
-        aria-label="List"
+        aria-label="Add to list"
         className="h-7 max-w-36 rounded-md border border-input bg-background px-1.5 text-xs"
       >
         {choices.map((l) => (
@@ -270,32 +331,49 @@ function Line({
       <div className="flex">
         <div className="w-40 shrink-0" />
         <div className="relative h-5 flex-1 text-[10px] text-muted-foreground">
-          {ticks.map((t) => (
-            <span
-              key={t}
-              className="absolute top-0 -translate-x-0"
-              style={{ left: `${at(t)}%` }}
-            >
-              {monthName(t)}
-            </span>
-          ))}
+          {ticks.map((t, i) =>
+            months > 12 && i % 2 ? null : (
+              <span
+                key={t}
+                className="absolute top-0"
+                style={{ left: `${at(t)}%` }}
+              >
+                {monthName(t)}
+              </span>
+            ),
+          )}
         </div>
       </div>
       <div className="relative">
         {items.map(({ c, clash }) => (
-          <div
+          <button
+            type="button"
             key={`${c.listKey}:${c.ref.section}:${c.ref.item}`}
-            className="flex items-center"
+            onClick={() => onOpen(c)}
+            aria-label={[
+              c.task.title,
+              datesText(c),
+              c.deadlines.length
+                ? `${c.deadlines.length} ${c.deadlines.length === 1 ? "deadline" : "deadlines"}`
+                : "",
+              clash ? "overlaps another conference" : "",
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            className="group flex w-full items-center rounded-sm text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <button
-              type="button"
-              onClick={() => onOpen(c)}
-              className="w-40 shrink-0 truncate pr-2 text-left text-xs hover:underline"
-              title={c.task.title}
-            >
-              {c.task.title}
-            </button>
-            <div className="relative h-7 flex-1">
+            <span className="flex w-40 shrink-0 items-center gap-1 pr-2 text-xs">
+              <span className="truncate group-hover:underline">
+                {c.task.title}
+              </span>
+              {clash && (
+                <AlertTriangleIcon
+                  className={cn("size-3 shrink-0", WARN_TEXT)}
+                  aria-hidden
+                />
+              )}
+            </span>
+            <span className="relative h-7 flex-1" aria-hidden>
               {ticks.map((t) => (
                 <span
                   key={t}
@@ -310,7 +388,7 @@ function Line({
                   style={{
                     left: `${at(c.from)}%`,
                     width: `max(6px, ${at(c.to) - at(c.from)}%)`,
-                    background: clash ? AMBER : VIOLET,
+                    background: clash ? AMBER : CONF,
                   }}
                 />
               )}
@@ -326,15 +404,16 @@ function Line({
                     title={`${d.title}: ${dueLabel(d.due).label}${d.done ? " (done)" : ""}`}
                     style={{
                       left: `${at(d.due)}%`,
-                      borderColor: VIOLET,
-                      background: d.done ? VIOLET : "var(--card)",
+                      borderColor: CONF,
+                      background: d.done ? CONF : "var(--card)",
                     }}
                   />
                 ))}
-            </div>
-          </div>
+            </span>
+          </button>
         ))}
         <span
+          aria-hidden
           className="pointer-events-none absolute inset-y-0 w-0.5 bg-primary/70"
           style={{ left: `calc(10rem + (100% - 10rem) * ${at(now) / 100})` }}
           title="Today"
@@ -342,10 +421,7 @@ function Line({
       </div>
       <p className="mt-2 flex flex-wrap items-center gap-3 pl-40 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1">
-          <span
-            className="h-2.5 w-4 rounded-sm"
-            style={{ background: VIOLET }}
-          />
+          <span className="h-2.5 w-4 rounded-sm" style={{ background: CONF }} />
           Conference
         </span>
         <span className="flex items-center gap-1">
@@ -358,7 +434,7 @@ function Line({
         <span className="flex items-center gap-1">
           <span
             className="size-2.5 rotate-45 rounded-[2px] border-2"
-            style={{ borderColor: VIOLET }}
+            style={{ borderColor: CONF }}
           />
           Deadline
         </span>
@@ -386,24 +462,22 @@ function ConferenceCard({
   );
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
       className={cn(
-        "flex cursor-pointer flex-col gap-2 rounded-lg border bg-card p-3 text-left transition-colors hover:border-ring/60",
+        "relative flex flex-col gap-2 rounded-lg border bg-card p-3 text-left transition-colors focus-within:border-ring hover:border-ring/60",
         selected ? "border-ring" : "border-border",
       )}
-      style={{ borderLeft: `3px solid ${VIOLET}` }}
+      style={{ borderLeft: `3px solid ${CONF}` }}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-sm leading-snug">{c.task.title}</p>
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-pressed={selected}
+            className="text-left font-medium text-sm leading-snug outline-none after:absolute after:inset-0 after:rounded-lg"
+          >
+            {c.task.title}
+          </button>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
             <span>{datesText(c)}</span>
             {c.task.conference?.place && (
@@ -424,7 +498,7 @@ function ConferenceCard({
             }}
             title={c.task.conference.url}
             aria-label="Open the website"
-            className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-muted-foreground text-xs hover:bg-muted hover:text-foreground"
+            className="relative z-10 flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-muted-foreground text-xs hover:bg-muted hover:text-foreground"
           >
             Website
             <ExternalLinkIcon className="size-3" />
@@ -468,7 +542,7 @@ function ConferenceCard({
                 className="block h-full"
                 style={{
                   width: `${(c.met / c.required) * 100}%`,
-                  background: VIOLET,
+                  background: CONF,
                 }}
               />
             </span>
@@ -478,7 +552,7 @@ function ConferenceCard({
       </div>
 
       {list.length > 0 && (
-        <ul className="space-y-0.5 text-[11px]" style={{ color: AMBER }}>
+        <ul className={cn("space-y-0.5 text-[11px]", WARN_TEXT)}>
           {list.map((x) => (
             <li key={`${x.kind}:${x.with}`} className="flex items-start gap-1">
               <AlertTriangleIcon className="mt-px size-3 shrink-0" />

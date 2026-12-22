@@ -106,10 +106,11 @@ export function MatrixView({
           });
         walk(sub, at);
       });
-    const top = workTasks(plan).filter(
+    const all = workTasks(plan).filter(
       (t) => !t.task.done && !outOfMatrix(t.task),
     );
-    for (const t of top) walk(t.task, t.ref);
+    for (const t of all) walk(t.task, t.ref);
+    const top = all.filter((t) => !t.task.conference);
     return [
       ...top.map((t) => ({
         ...t,

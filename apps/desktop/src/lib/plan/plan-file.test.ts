@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isEventOver,
   addSection,
   deleteSection,
   nestTask,
@@ -544,5 +545,40 @@ describe("conference tasks", () => {
     );
     const plain = updateTask(plan, ref, { conference: undefined });
     expect(serializePlan(plain).split("\n")[2]).not.toContain("kind::");
+  });
+});
+
+describe("conference over time", () => {
+  it("is never late once its days are gone", () => {
+    const [ended] = parsePlan(
+      "- [ ] ICIS [kind:: conference] 🛫 2026-12-01 📅 2026-12-04",
+    ).sections[0].items as { kind: "task"; task: import("./plan-file").Task }[];
+    expect(isEventOver(ended.task, new Date(2026, 11, 22))).toBe(true);
+    expect(isEventOver(ended.task, new Date(2026, 11, 3))).toBe(false);
+    const plain = parsePlan("- [ ] Report 📅 2026-12-04").sections[0]
+      .items[0] as { kind: "task"; task: import("./plan-file").Task };
+    expect(isEventOver(plain.task, new Date(2026, 11, 22))).toBe(false);
+  });
+
+  it("comes back next year with its deadlines a year on", () => {
+    const plan = parsePlan(
+      [
+        "- [ ] ICIS [kind:: conference] 🔁 every year 🛫 2026-12-12 📅 2026-12-15",
+        "    - [x] Full paper 📅 2026-05-01",
+        "    - [x] 16 pages",
+      ].join("\n"),
+    );
+    const next = toggleTask(
+      plan,
+      { section: 0, item: 0 },
+      new Date(2026, 11, 16),
+    );
+    const again = taskAt(next, { section: 0, item: 0 });
+    expect(again?.done).toBe(false);
+    expect([again?.start, again?.due]).toEqual(["2027-12-12", "2027-12-15"]);
+    expect(again?.subtasks.map((s) => [s.title, s.due, s.done])).toEqual([
+      ["Full paper", "2027-05-01", false],
+      ["16 pages", undefined, false],
+    ]);
   });
 });

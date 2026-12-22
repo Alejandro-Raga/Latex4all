@@ -257,6 +257,9 @@ Switch between **List** and **Board** at the top. On the board, each section is 
 - **Conferences** under **Views** gathers every conference from all your lists. To make a task a conference, open it and click the conference button next to the priority flags, or type a name in **Add a conference** at the top of the view.
   - A conference has its days (**Starts** and **Ends**), a **Website**, a **Place**, **Deadlines** such as "Full paper" with a date each, and **Requirements** such as "8 pages, ACM template" to check off.
   - **Overview** shows the months ahead with a row for each conference: a bar for its days and a diamond for each deadline. A bar turns amber when its days overlap another conference's. Each card shows the next deadline, how many requirements are met, and any clash: the same days, or deadlines within a week of another conference's.
+  - Type its dates with the name, such as "ICIS 2027 12-15 dec". If you already keep conferences in a list of your own, an empty view offers to make that list's tasks conferences.
+  - A conference's own days never count as overdue: once they're over it leaves Today and moves to **Past**. Its deadlines do turn red when missed.
+  - Set it to repeat **every year** and checking it off brings it back a year later, with its deadlines a year later too and its requirements unchecked.
   - **Calendar** shows only conferences and their deadlines. Deadlines also appear in Today, Next 7 days and the main calendar, named with their conference, such as "ICIS: Full paper".
 - Right-click a project in the sidebar and choose **Open project** to start writing, or **Priority** to set its priority or mark it completed.
 - To turn a task into a project, right-click it and choose **Make it a project**. Its subtasks become the project's tasks, and its date and priority become the project's deadline and priority.

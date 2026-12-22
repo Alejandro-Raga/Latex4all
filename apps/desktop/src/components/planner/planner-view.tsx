@@ -44,6 +44,7 @@ import {
   type Priority,
   projectDone,
   setProjectDone,
+  isEventOver,
 } from "@/lib/plan/plan-file";
 import {
   INBOX,
@@ -288,7 +289,7 @@ const SMART: Record<SmartFilter, { color: string; icon: ReactNode }> = {
     icon: <ChartGanttIcon className="size-4" />,
   },
   conferences: {
-    color: "var(--pl-violet)",
+    color: "var(--pl-pink)",
     icon: <PresentationIcon className="size-4" />,
   },
   reading: {
@@ -427,9 +428,11 @@ export function PlannerView() {
       const text = texts[key];
       const plan = text ? parsePlan(text) : null;
       const open = plan ? workTasks(plan).filter((t) => !t.task.done) : [];
+      // A conference that's over doesn't count as late.
+      const live = open.filter((t) => !isEventOver(t.task));
       // Dates: the tasks' and their subtasks' own.
       const dated = [
-        ...open,
+        ...live,
         ...(plan ? datedSubtasks(plan).filter((t) => !t.task.done) : []),
       ]
         .filter((t) => t.task.due)
