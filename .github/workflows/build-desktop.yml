@@ -758,10 +758,12 @@ jobs:
     # match. A half-built release is worse than none.
     # A failed build publishes nothing: a manifest missing a platform makes
     # that platform's update check fail, where no new manifest leaves the
-    # previous build on offer.
+    # previous build on offer. A build GitHub gave up on (no runner free)
+    # ends "cancelled", not "failure": that publishes nothing either.
     if: >-
       !cancelled()
       && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
       && (
         startsWith(github.ref, 'refs/tags/v')
         || inputs.release_tag != ''
