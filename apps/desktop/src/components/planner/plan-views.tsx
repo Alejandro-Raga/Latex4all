@@ -1512,7 +1512,7 @@ export const SMART_LABEL: Record<SmartFilter, string> = {
   matrix: "Eisenhower matrix",
   overview: "Overview",
   timeline: "Timeline",
-  conferences: "Conferences",
+  conferences: "All conferences",
   reading: "Reading",
   all: "All tasks",
   completed: "Completed",
