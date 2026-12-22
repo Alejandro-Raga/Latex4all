@@ -46,7 +46,7 @@ import {
 } from "@/lib/plan/reading";
 import type { DragTask, Zone } from "./planner-dnd";
 
-async function textNow(key: PlanKey): Promise<string | null> {
+export async function textNow(key: PlanKey): Promise<string | null> {
   let text = planTextNow(key);
   if (text === undefined) {
     await usePlanStore.getState().load(key);

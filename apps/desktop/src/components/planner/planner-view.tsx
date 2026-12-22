@@ -3,6 +3,7 @@ import { IS_IPAD } from "@/lib/platform";
 import {
   ChartGanttIcon,
   PresentationIcon,
+  SparklesIcon,
   LayoutDashboardIcon,
   FlagIcon,
   Grid2x2Icon,
@@ -88,6 +89,7 @@ import { CalendarView } from "./calendar-view";
 import { MatrixView, quadrantOf } from "./matrix-view";
 import { OverviewView } from "./overview-view";
 import { ConferencesView } from "./conferences-view";
+import { AssistantPanel } from "./assistant-panel";
 import { ProjectsTimeline } from "./timeline-view";
 import { outOfMatrix } from "@/lib/plan/matrix-opt";
 import { ProjectPriorityMenu } from "./project-priority-menu";
@@ -397,6 +399,12 @@ export function PlannerView() {
   const _dailySummary = useSettingsStore((st) => st.dailySummary);
   const _setDailySummary = useSettingsStore((st) => st.setDailySummary);
   const [picked, setPicked] = useState<Selected | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(
+    () => localStorage.getItem("planner-assistant-open") === "1",
+  );
+  useEffect(() => {
+    localStorage.setItem("planner-assistant-open", assistantOpen ? "1" : "0");
+  }, [assistantOpen]);
 
   // Per plan: open tasks, due today or before, the soonest date.
   const stats = useMemo(() => {
@@ -909,6 +917,24 @@ export function PlannerView() {
                 )}
               </>
             )}
+            {/* The assistant runs Claude Code: on the computer, not the iPad. */}
+            {!IS_IPAD && (
+              <button
+                type="button"
+                onClick={() => setAssistantOpen(!assistantOpen)}
+                aria-pressed={assistantOpen}
+                title="Plan with AI"
+                className={cn(
+                  "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs",
+                  assistantOpen
+                    ? "bg-muted font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <SparklesIcon className="size-3.5" aria-hidden />
+                Plan with AI
+              </button>
+            )}
           </header>
           <div className="flex min-h-0 flex-1">
             <div
@@ -978,6 +1004,14 @@ export function PlannerView() {
                   selected={picked}
                   onClose={() => setPicked(null)}
                   onOpen={setPicked}
+                />
+              </aside>
+            )}
+            {assistantOpen && !IS_IPAD && (
+              <aside className="w-[380px] shrink-0 border-border border-l">
+                <AssistantPanel
+                  lists={lists}
+                  onClose={() => setAssistantOpen(false)}
                 />
               </aside>
             )}

@@ -265,6 +265,17 @@ Switch between **List** and **Board** at the top. On the board, each section is 
 - To turn a task into a project, right-click it and choose **Make it a project**. Its subtasks become the project's tasks, and its date and priority become the project's deadline and priority.
 - The arrows next to **Projects** sort them by recent use, type, priority, due date, number of tasks or name.
 
+### Plan with AI
+
+Click **Plan with AI** at the top right of the Planner to open an assistant beside your lists. It works on the computer, not the iPad, and uses the AI chosen in the editor's chat. ChatGPT and Gemini accounts aren't used here; Claude is used instead.
+
+- Ask in your own words: "Plan my week around what's due", "What's overdue? Reschedule it realistically", "Split *Write chapter 2* into steps until March", or "Add this conference: " followed by its website. Paste notes or an email and ask for the tasks in it.
+- It sees your lists and open tasks, and nothing else of yours. It can read web pages you give it.
+- When it suggests changes, they appear as a list with a box next to each. Untick any you don't want and click **Apply**, or **Dismiss** them all. Nothing changes before you click Apply.
+- After applying, **Undo** puts the lists back as they were, unless a list has changed since. That list is then left as it is.
+- If a task changed after the assistant read it, that change is skipped and the list says why.
+- The pen button starts a new chat.
+
 ### Views across all your lists
 
 - **Today**, **Tomorrow** and **Next 7 days** show what is due in every list.
