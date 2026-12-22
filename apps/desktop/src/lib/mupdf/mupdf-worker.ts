@@ -58,6 +58,8 @@ methods.closeDocument = (docId: number): void => {
  * Pages loaded lately, kept (a page drawn again — scrolled past, zoomed,
  * its part in view drawn sharper — isn't loaded again each time).
  */
+const DOCUMENT_CLOSED = "document closed";
+
 const pageCache = new Map<string, ReturnType<PDFDocument["loadPage"]>>();
 function pageOf(docId: number, pageIndex: number) {
   const key = `${docId}:${pageIndex}`;
@@ -65,7 +67,11 @@ function pageOf(docId: number, pageIndex: number) {
   if (page) {
     pageCache.delete(key);
   } else {
-    page = documentMap.get(docId)!.loadPage(pageIndex);
+    const doc = documentMap.get(docId);
+    // Closed while this draw waited its turn (a new build of the PDF, or
+    // another document opened): nothing to draw, and no fault.
+    if (!doc) throw new Error(DOCUMENT_CLOSED);
+    page = doc.loadPage(pageIndex);
   }
   pageCache.set(key, page);
   while (pageCache.size > 12) {

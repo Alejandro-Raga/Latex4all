@@ -4097,8 +4097,15 @@ pub async fn generate_claude_session_title(
         return Ok(None);
     };
 
-    let Some(title) = generate_model_session_title(&client, &credential, &excerpt).await? else {
-        return Ok(None);
+    // A title is a nicety: when the model named for it is gone or offline
+    // (a local model removed, say), the chat keeps its first line as title.
+    let title = match generate_model_session_title(&client, &credential, &excerpt).await {
+        Ok(Some(title)) => title,
+        Ok(None) => return Ok(None),
+        Err(err) => {
+            eprintln!("[session] no generated title: {}", err);
+            return Ok(None);
+        }
     };
 
     write_session_title_cache(&session_path, modified, &title)?;

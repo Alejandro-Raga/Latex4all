@@ -219,6 +219,7 @@ export const MupdfPage = memo(function MupdfPage({
       })
       .catch((err) => {
         if (gen !== renderGenRef.current) return;
+        if (String(err).includes("document closed")) return;
         log.error(`Render error page ${pageIndex}`, { error: String(err) });
       });
   }, [
