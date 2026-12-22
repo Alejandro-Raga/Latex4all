@@ -64,6 +64,12 @@ export interface Task {
    * `[outcome:: dropped]`; its box stays checked, so Obsidian sees it closed.
    */
   outcome?: Outcome;
+  /**
+   * A conference, not a plain task: its dates are the task's span, its
+   * deadlines its dated subtasks, its requirements the undated ones.
+   * Written `[kind:: conference] [url:: …] [place:: …]`.
+   */
+  conference?: Conference;
   subtasks: Task[];
   /** Indented lines under it that aren't subtasks, as written. */
   notes: string[];
@@ -122,6 +128,16 @@ export const OUTCOMES: { value: Outcome | undefined; label: string }[] = [
   { value: "superseded", label: "Superseded" },
   { value: "dropped", label: "Dropped" },
 ];
+
+/** A conference's own details (see Task.conference). */
+export interface Conference {
+  url?: string;
+  place?: string;
+}
+
+const KIND_CONFERENCE = /\s*\[kind::\s*conference\s*\]/i;
+const URL_FIELD = /\s*\[url::\s*([^\]\s][^\]]*?)\s*\]/i;
+const PLACE_FIELD = /\s*\[place::\s*([^\]]*?)\s*\]/i;
 
 const OUTCOME = /\s*\[outcome::\s*(delegated|superseded|dropped)\s*\]/i;
 
@@ -202,6 +218,13 @@ function parseTaskText(done: boolean, text: string): Task {
     }
   }
   const outcomeText = take(OUTCOME)?.toLowerCase() as Outcome | undefined;
+  let conference: Conference | undefined;
+  if (KIND_CONFERENCE.test(rest)) {
+    rest = rest.replace(KIND_CONFERENCE, "");
+    const url = take(URL_FIELD);
+    const place = take(PLACE_FIELD)?.trim();
+    conference = { ...(url ? { url } : {}), ...(place ? { place } : {}) };
+  }
   let extended: Extended | undefined;
   const ext = EXTENDED.exec(rest);
   if (ext && Number(ext[1]) > 0) {
@@ -229,6 +252,7 @@ function parseTaskText(done: boolean, text: string): Task {
     ...(time ? { time } : {}),
     ...(extended ? { extended } : {}),
     ...(outcomeText ? { outcome: outcomeText } : {}),
+    ...(conference ? { conference } : {}),
     subtasks: [],
     notes: [],
   };
@@ -340,6 +364,12 @@ function taskLine(task: Task, indent = ""): string {
       `[extended:: ${task.extended.times} from ${task.extended.from}]`,
     );
   if (task.done && task.outcome) parts.push(`[outcome:: ${task.outcome}]`);
+  if (task.conference) {
+    parts.push("[kind:: conference]");
+    if (task.conference.url) parts.push(`[url:: ${task.conference.url}]`);
+    if (task.conference.place)
+      parts.push(`[place:: ${task.conference.place.replace(/[[\]]/g, "")}]`);
+  }
   if (task.priority) parts.push(PRIORITY_MARK[task.priority]);
   if (task.repeat) parts.push(`🔁 ${task.repeat}`);
   if (task.start) parts.push(`🛫 ${task.start}`);
@@ -361,6 +391,9 @@ const canonical = (t: Task) =>
     t.time ?? "",
     t.extended ? `${t.extended.times} ${t.extended.from}` : "",
     t.done ? (t.outcome ?? "") : "",
+    t.conference
+      ? `${t.conference.url ?? ""} ${t.conference.place ?? ""}`
+      : "-",
   ]);
 
 export function serializePlan(plan: Plan): string {

@@ -12,6 +12,7 @@ import {
   sectionDue,
   sectionName,
   type TaskRef,
+  taskAt,
   today,
 } from "./plan-file";
 import {
@@ -38,6 +39,8 @@ export interface CalendarEntry {
   time?: string;
   /** Its first day, when it lasts several (a conference); `date` is its last. */
   start?: string;
+  /** A conference's own days or one of its deadlines: the conference. */
+  conference?: string;
 }
 
 /** The longest span shown day by day (longer: its first and last days). */
@@ -65,10 +68,23 @@ export function calendarEntries(
   for (const { key, name, plan, project } of plans) {
     for (const t of [...workTasks(plan), ...datedSubtasks(plan)]) {
       if (!t.task.due) continue;
+      // A conference's deadline says whose: "Full paper" alone says little.
+      const top = t.ref.path?.length
+        ? taskAt(plan, { section: t.ref.section, item: t.ref.item })
+        : undefined;
+      const conference = t.task.conference
+        ? t.task.title
+        : top?.conference
+          ? top.title
+          : undefined;
       out.push({
         kind: "task",
         date: t.task.due,
-        title: t.task.title,
+        title:
+          conference && top?.conference
+            ? `${conference}: ${t.task.title}`
+            : t.task.title,
+        ...(conference ? { conference } : {}),
         done: t.task.done,
         listKey: key,
         listName: name,

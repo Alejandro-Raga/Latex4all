@@ -1223,7 +1223,10 @@ export function TaskCard({
   );
   const actions = actionsFor(list, taskRef, plan);
   const meta =
-    task.due || task.subtasks.length > 0 || /(^|\s)#[^\s]/.test(task.title);
+    task.due ||
+    task.conference ||
+    task.subtasks.length > 0 ||
+    /(^|\s)#[^\s]/.test(task.title);
   return (
     <TaskMenu list={list} plan={plan} taskRef={taskRef} task={task}>
       <div>
@@ -1284,15 +1287,19 @@ export function TaskCard({
               )}
             </div>
           )}
-          {meta && (task.due || /(^|\s)#[^\s]/.test(task.title)) && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 pl-[26px]">
-              {task.repeat && (
-                <RepeatIcon className="size-3 text-muted-foreground" />
-              )}
-              {task.due && <DueBadge due={task.due} time={task.time} icon />}
-              <Tags title={task.title} />
-            </div>
-          )}
+          {meta &&
+            (task.due ||
+              task.conference ||
+              /(^|\s)#[^\s]/.test(task.title)) && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 pl-[26px]">
+                <ConferenceMark task={task} />
+                {task.repeat && (
+                  <RepeatIcon className="size-3 text-muted-foreground" />
+                )}
+                {task.due && <DueBadge due={task.due} time={task.time} icon />}
+                <Tags title={task.title} />
+              </div>
+            )}
         </Card>
       </div>
     </TaskMenu>
@@ -1470,6 +1477,7 @@ function Board({ list, plan, selected, onSelect }: ViewProps) {
 }
 
 export { ReadingView } from "./reading-views";
+import { ConferenceMark } from "./conference-parts";
 import { ReadingHome } from "./reading-home";
 import { ReadingRow } from "./reading-views";
 
@@ -1483,6 +1491,7 @@ export type SmartFilter =
   | "matrix"
   | "overview"
   | "timeline"
+  | "conferences"
   | "reading"
   | "all"
   | "completed";
@@ -1495,6 +1504,7 @@ export const SMART_LABEL: Record<SmartFilter, string> = {
   matrix: "Eisenhower matrix",
   overview: "Overview",
   timeline: "Timeline",
+  conferences: "Conferences",
   reading: "Reading",
   all: "All tasks",
   completed: "Completed",
@@ -1694,7 +1704,12 @@ export function SmartView({
   const empty: Record<
     Exclude<
       SmartFilter,
-      "reading" | "calendar" | "matrix" | "overview" | "timeline"
+      | "reading"
+      | "calendar"
+      | "matrix"
+      | "overview"
+      | "timeline"
+      | "conferences"
     >,
     string
   > = {

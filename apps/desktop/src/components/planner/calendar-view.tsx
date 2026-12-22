@@ -431,7 +431,14 @@ const DAY_ORDER: Record<CalendarEntry["kind"], number> = {
   reading: 3,
 };
 
-export function CalendarView({ lists }: { lists: PlanList[] }) {
+export function CalendarView({
+  lists,
+  only,
+}: {
+  lists: PlanList[];
+  /** Shows only these (a view of conferences, say). */
+  only?: (entry: CalendarEntry) => boolean;
+}) {
   const texts = usePlanTexts(lists.map((l) => l.key));
   const [span, setSpan] = useState<Span>("month");
   const [anchor, setAnchor] = useState(today());
@@ -452,8 +459,8 @@ export function CalendarView({ lists }: { lists: PlanList[] }) {
               ]
             : [];
         }),
-      ),
-    [lists, texts],
+      ).filter((e) => !only || only(e)),
+    [lists, texts, only],
   );
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();

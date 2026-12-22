@@ -30,6 +30,11 @@ import { useBack } from "@/stores/back-store";
 import { goToProject, inProject } from "@/stores/nav-store";
 import { backToPlanner } from "@/lib/plan/plan-store";
 import {
+  ConferenceDetails,
+  ConferenceMark,
+  ConferenceToggle,
+} from "./conference-parts";
+import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -542,6 +547,7 @@ export function TaskRow({
         </span>
       </span>
       <span className="flex shrink-0 items-center gap-2">
+        <ConferenceMark task={task} />
         <Tags title={task.title} />
         {(!subtasks || folded) && <Progress subtasks={task.subtasks} />}
         {context ? (
@@ -848,6 +854,7 @@ export function TaskDetails({
             <Grid2x2Icon className="size-4" />
           )}
         </button>
+        {!parent && <ConferenceToggle task={task} onChange={actions.change} />}
         <div className="ml-auto flex items-center">
           <PriorityButtons
             priority={task.priority}
@@ -911,79 +918,88 @@ export function TaskDetails({
           pins={pinsOf(task)}
           onChange={(pins) => actions.change({ notes: withPins(task, pins) })}
         />
-        <div className="space-y-0.5">
-          {task.subtasks.map((s, i) => (
-            <div
-              key={`${i}-${s.title}`}
-              className="group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-muted/60"
-            >
-              <Check
-                small
-                done={s.done}
-                priority={s.priority}
-                onToggle={() => actions.toggleSub(i)}
-              />
-              <button
-                type="button"
-                onClick={() => onOpenSub?.(i)}
-                disabled={!onOpenSub}
-                title={onOpenSub ? "Open it" : undefined}
-                className={cn(
-                  "min-w-0 flex-1 text-left text-sm",
-                  s.done && "text-muted-foreground line-through",
+        {task.conference ? (
+          <ConferenceDetails
+            task={task}
+            onChange={actions.change}
+            onToggleSub={actions.toggleSub}
+            onOpenSub={onOpenSub}
+          />
+        ) : (
+          <div className="space-y-0.5">
+            {task.subtasks.map((s, i) => (
+              <div
+                key={`${i}-${s.title}`}
+                className="group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-muted/60"
+              >
+                <Check
+                  small
+                  done={s.done}
+                  priority={s.priority}
+                  onToggle={() => actions.toggleSub(i)}
+                />
+                <button
+                  type="button"
+                  onClick={() => onOpenSub?.(i)}
+                  disabled={!onOpenSub}
+                  title={onOpenSub ? "Open it" : undefined}
+                  className={cn(
+                    "min-w-0 flex-1 text-left text-sm",
+                    s.done && "text-muted-foreground line-through",
+                  )}
+                >
+                  <TitleText title={s.title} />
+                </button>
+                {s.subtasks.length > 0 && <Progress subtasks={s.subtasks} />}
+                {s.due && !s.done && (
+                  <DueBadge due={s.due} start={s.start} time={s.time} />
                 )}
-              >
-                <TitleText title={s.title} />
-              </button>
-              {s.subtasks.length > 0 && <Progress subtasks={s.subtasks} />}
-              {s.due && !s.done && (
-                <DueBadge due={s.due} start={s.start} time={s.time} />
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  actions.change({
-                    subtasks: task.subtasks.filter((_, j) => j !== i),
-                  })
-                }
-                aria-label="Remove subtask"
-                className="text-muted-foreground/0 hover:text-foreground group-hover:text-muted-foreground"
-              >
-                <XIcon className="size-3.5" />
-              </button>
-            </div>
-          ))}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const text = newSub.trim();
-              if (!text) return;
-              actions.change({
-                subtasks: [
-                  ...task.subtasks,
-                  {
-                    done: false,
-                    title: text,
-                    priority: 0,
-                    subtasks: [],
-                    notes: [],
-                  },
-                ],
-              });
-              setNewSub("");
-            }}
-            className="flex items-center gap-2 px-1 py-1"
-          >
-            <PlusIcon className="size-3.5 text-muted-foreground" />
-            <input
-              value={newSub}
-              onChange={(e) => setNewSub(e.target.value)}
-              placeholder="Add subtask"
-              aria-label="Add subtask"
-              className="h-6 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            />
-          </form>
-        </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    actions.change({
+                      subtasks: task.subtasks.filter((_, j) => j !== i),
+                    })
+                  }
+                  aria-label="Remove subtask"
+                  className="text-muted-foreground/0 hover:text-foreground group-hover:text-muted-foreground"
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = newSub.trim();
+                if (!text) return;
+                actions.change({
+                  subtasks: [
+                    ...task.subtasks,
+                    {
+                      done: false,
+                      title: text,
+                      priority: 0,
+                      subtasks: [],
+                      notes: [],
+                    },
+                  ],
+                });
+                setNewSub("");
+              }}
+              className="flex items-center gap-2 px-1 py-1"
+            >
+              <PlusIcon className="size-3.5 text-muted-foreground" />
+              <input
+                value={newSub}
+                onChange={(e) => setNewSub(e.target.value)}
+                placeholder="Add subtask"
+                aria-label="Add subtask"
+                className="h-6 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              />
+            </form>
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2 border-border border-t px-3 py-2 text-xs">
         {footer}

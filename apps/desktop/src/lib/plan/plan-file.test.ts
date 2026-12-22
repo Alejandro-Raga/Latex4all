@@ -508,3 +508,41 @@ describe("a task's start date (🛫)", () => {
     );
   });
 });
+
+describe("conference tasks", () => {
+  const text = [
+    "## Conferences",
+    "",
+    "- [ ] ICIS 2027 [kind:: conference] [url:: https://icis2027.org/cfp#dates] [place:: Lisbon, Portugal] 🛫 2027-12-12 📅 2027-12-15",
+    "    - [ ] Full paper 📅 2027-05-01",
+    "    - [ ] 16 pages, AIS template",
+    "",
+  ].join("\n");
+
+  it("reads the conference's details apart from its title", () => {
+    const task = taskAt(parsePlan(text), { section: 1, item: 1 });
+    expect(task?.title).toBe("ICIS 2027");
+    expect(task?.conference).toEqual({
+      url: "https://icis2027.org/cfp#dates",
+      place: "Lisbon, Portugal",
+    });
+    expect(task?.start).toBe("2027-12-12");
+    expect(task?.due).toBe("2027-12-15");
+    expect(task?.subtasks.map((s) => s.due)).toEqual(["2027-05-01", undefined]);
+  });
+
+  it("writes them back, and a plain task stays plain", () => {
+    expect(serializePlan(parsePlan(text))).toBe(text);
+    const plan = parsePlan(text);
+    const ref = { section: 1, item: 1 };
+    const changed = updateTask(plan, ref, {
+      conference: { url: "https://x.org", place: "Rome" },
+    });
+    const line = serializePlan(changed).split("\n")[2];
+    expect(line).toContain(
+      "[kind:: conference] [url:: https://x.org] [place:: Rome]",
+    );
+    const plain = updateTask(plan, ref, { conference: undefined });
+    expect(serializePlan(plain).split("\n")[2]).not.toContain("kind::");
+  });
+});
