@@ -57,6 +57,9 @@ async function cleanupTemporaryFiles(paths: string[]) {
   );
 }
 
+/** The Planner's assistant's runs: its own listeners have them. */
+const isPlannerTab = (tabId: string) => tabId.startsWith("planner-assistant-");
+
 /** Backend event payload shapes (include tab_id for routing) */
 interface ClaudeOutputPayload {
   tab_id: string;
@@ -826,7 +829,8 @@ export function useClaudeEvents() {
       const unlistenOutput = await listen<ClaudeOutputPayload>(
         "claude-output",
         (event) => {
-          if (!cancelled) handleStreamMessage(event.payload);
+          if (!cancelled && !isPlannerTab(event.payload.tab_id))
+            handleStreamMessage(event.payload);
         },
       );
       if (cancelled) {
@@ -838,7 +842,8 @@ export function useClaudeEvents() {
       const unlistenComplete = await listen<ClaudeCompletePayload>(
         "claude-complete",
         (event) => {
-          if (!cancelled) handleComplete(event.payload);
+          if (!cancelled && !isPlannerTab(event.payload.tab_id))
+            handleComplete(event.payload);
         },
       );
       if (cancelled) {
@@ -850,7 +855,7 @@ export function useClaudeEvents() {
       const unlistenError = await listen<ClaudeErrorPayload>(
         "claude-error",
         (event) => {
-          if (!cancelled) {
+          if (!cancelled && !isPlannerTab(event.payload.tab_id)) {
             const { tab_id: tabId, data: payload } = event.payload;
             log.warn(`[${tabId}] stderr: ${payload}`);
             if (CLAUDE_CODE_NOTICE.test(payload)) return;
