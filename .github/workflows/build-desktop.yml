@@ -771,6 +771,28 @@ jobs:
       )
 
     steps:
+      # The results above aren't enough: a Mac build GitHub never found a
+      # machine for (2026-12-22, -23) shows "cancelled" yet got past them, and
+      # the manifest went out without the Mac, failing every Mac's update
+      # check. So: every platform this run was meant to build has a signed
+      # build, or nothing is published.
+      - name: Every platform asked for was built
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+          WIN_SIG: ${{ needs.build-windows.outputs.sig }}
+          MAC_SIG: ${{ needs.build-macos.outputs.sig }}
+          WANT_WIN: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'windows' }}
+          WANT_MAC: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'macos' }}
+        run: |
+          echo "Build results: $RESULTS"
+          missing=""
+          if [ "$WANT_WIN" = "true" ] && [ -z "$WIN_SIG" ]; then missing="$missing Windows"; fi
+          if [ "$WANT_MAC" = "true" ] && [ -z "$MAC_SIG" ]; then missing="$missing macOS"; fi
+          if [ -n "$missing" ]; then
+            echo "::error::Not built:$missing. Nothing published; the last manifest stays."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           # Full history and tags: test-channel notes are the commits since the
