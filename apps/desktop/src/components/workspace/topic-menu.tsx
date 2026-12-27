@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   ListPlusIcon,
   CheckIcon,
+  HighlighterIcon,
   LinkIcon,
   NotebookPenIcon,
   PencilIcon,
@@ -14,6 +15,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { useQuickTask } from "@/components/planner/quick-task";
 import { useRenameNote } from "./rename-note";
+import { useHighlightManager } from "./paper-highlights-dialog";
 import { disconnectNotes } from "@/lib/vault/disconnect-notes";
 import { AddToReadingMenu } from "@/components/planner/reading-menu";
 import { Button } from "@/components/ui/button";
@@ -46,6 +48,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { linkNotes } from "@/lib/vault/connect-notes";
+import { removeHighlights } from "@/lib/vault/paper-highlights";
 import { createNoteOfKind } from "@/lib/vault/new-note";
 import { chooseNoteKind, deleteNote } from "@/lib/vault/note-changes";
 import {
@@ -280,6 +283,18 @@ export function NoteMenuItems({ noteName }: { noteName: string }) {
           paper={{ title: note.title, itemKey: note.zoteroKey ?? undefined }}
         />
       )}
+      {note.kind === "paper" && note.zoteroKey && (
+        <ContextMenuItem
+          onClick={() =>
+            useHighlightManager
+              .getState()
+              .show(note.zoteroKey as string, note.title)
+          }
+        >
+          <HighlighterIcon className="size-3.5" />
+          Highlights…
+        </ContextMenuItem>
+      )}
       <ContextMenuSeparator />
       <ContextMenuItem onClick={() => useRenameNote.getState().show(note.name)}>
         <PencilIcon className="size-3.5" />
@@ -358,10 +373,27 @@ async function connectTo(resolve: Resolve, other: string) {
   const id = toast.loading("Connecting…");
   try {
     const note = await resolve();
-    await linkNotes(note, other);
+    const result = await linkNotes(note, other);
     const index = useVaultStore.getState().index;
     const shown = (index && findNote(index, other)?.title) || other;
-    toast.success(`Connected to ${shown}`, { id });
+    const filed = result?.filed ?? [];
+    if (!result || !filed.length) {
+      toast.success(`Connected to ${shown}`, { id });
+      return;
+    }
+    toast.success(`Connected to ${shown}`, {
+      id,
+      description: `${filed.length} ${filed.length === 1 ? "highlight" : "highlights"} added there`,
+      action: {
+        label: "Undo highlights",
+        onClick: () =>
+          void removeHighlights(result.topic, filed).then(
+            () => toast.success("Highlights taken out"),
+            (err) =>
+              toast.error(err instanceof Error ? err.message : String(err)),
+          ),
+      },
+    });
   } catch (err) {
     toast.error(err instanceof Error ? err.message : String(err), { id });
   }
@@ -526,7 +558,9 @@ export function AddToNoteMenu({
   marker,
   exclude,
   onPick,
+  label = "Add to note",
 }: {
+  label?: string;
   marker?: string;
   /** The note it's shown in, not offered. */
   exclude?: string;
@@ -536,7 +570,7 @@ export function AddToNoteMenu({
     <ContextMenuSub>
       <ContextMenuSubTrigger>
         <NotebookPenIcon className="size-3.5" />
-        <span className="flex-1 text-left">Add to note</span>
+        <span className="flex-1 text-left">{label}</span>
       </ContextMenuSubTrigger>
       <ContextMenuSubContent className="w-44">
         <NotesByType

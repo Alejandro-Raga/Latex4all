@@ -383,7 +383,8 @@ export function useClaudeEvents() {
           const resetsAt = info.resetsAt
             ? new Date(info.resetsAt * 1000).toLocaleTimeString()
             : "unknown";
-          log.warn(
+          // Only a limit that's near or reached is worth a warning.
+          (info.status === "allowed" ? log.debug : log.warn)(
             `[${tabId}] rate_limit: status=${info.status} type=${info.rateLimitType} resets=${resetsAt}`,
           );
           useAiUsage.getState().recordLimits(info);

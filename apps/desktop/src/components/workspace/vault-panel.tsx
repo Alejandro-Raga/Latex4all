@@ -20,6 +20,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
+  HighlighterIcon,
   HistoryIcon,
   HomeIcon,
   ChevronDownIcon,
@@ -82,6 +83,7 @@ import { groupColor } from "@/lib/vault/group-colors";
 
 export { groupColor };
 import { NoteContextMenu, NoteMenuItems, unlink } from "./topic-menu";
+import { useHighlightManager } from "./paper-highlights-dialog";
 import { treeLayout } from "@/lib/vault/graph-view";
 import { kindFolder } from "@/lib/vault/kind-folders";
 import { kindFromTemplate } from "@/lib/vault/new-note";
@@ -1499,6 +1501,22 @@ function NoteView({
             <PencilIcon className="size-3" />
             Edit
           </Button>
+          {note.kind === "paper" && note.zoteroKey && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() =>
+                useHighlightManager
+                  .getState()
+                  .show(note.zoteroKey as string, note.title)
+              }
+              title="Its highlights, and the notes they're in"
+            >
+              <HighlighterIcon className="size-3" />
+              Highlights
+            </Button>
+          )}
           {note.kind === "paper"
             ? projectOpen && <CiteButton papers={[note]} />
             : linkedPapers.length > 0 &&

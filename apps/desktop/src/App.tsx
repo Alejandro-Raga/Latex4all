@@ -29,6 +29,7 @@ import { IS_IPAD } from "@/lib/platform";
 import { HelpDialog } from "@/components/help-view";
 import { ZoteroPdfDialog } from "@/components/zotero-pdf-dialog";
 import { NewNoteDialog } from "@/components/workspace/topic-menu";
+import { PaperHighlightsDialog } from "@/components/workspace/paper-highlights-dialog";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -385,6 +386,7 @@ export function App({ onReady }: { onReady?: () => void }) {
           <ZoteroPdfDialog />
           <HelpDialog />
           <NewNoteDialog />
+          <PaperHighlightsDialog />
           <DailySummary />
           <QuickTask />
           <RenameNoteDialog />

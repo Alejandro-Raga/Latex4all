@@ -36,6 +36,8 @@ Hover a card for **Open PDF**, **Show in Finder** and **Duplicate**. Right-click
 
 Your files are on the left, the editor in the middle and the PDF on the right. The icons on the far right open the side panels: **Library**, **Vault**, **Notes** and **Plan**.
 
+To give the editor more room, fold the files away with the sidebar button. Folded, the icons on its thin strip open your files over the editor without moving it; picking a file closes them again. Click the pin to keep them beside the editor.
+
 Under the project's name, a small strip shows when the project is due, its next task and the paper you're reading for it. Click it to open the Plan.
 
 ### Move around the app
@@ -172,7 +174,9 @@ The vault is a folder of notes in Markdown, the same format Obsidian uses. It ca
 A topic is a subject, such as "Renewable energy". An idea is a claim you could argue, such as "Remote work raises productivity". Both collect passages word for word, each with a link back to its source.
 
 - To add a passage, select it in a paper or in your own text, or right-click a highlight, and choose **Add to note**.
-- To add a whole paper, right-click it and choose **Connect to note**.
+- To add a whole paper, right-click it and choose **Connect to note**. Connected to a topic, a paper's highlights go there too. **Undo highlights** in the message takes them out again. Connected to an idea, it brings only the paper; pick its passages one by one.
+- To manage a paper's highlights, right-click it in the vault or the library and choose **Highlights…**, or click **Highlights** at the top of its note. You see each highlight and the notes it's in. Add it to another note, move it, or take it out with ×. Next to each note, **Add the rest** files the highlights it doesn't have yet, which is handy for papers you highlighted before connecting them, and **Take all out** removes them.
+- In a topic or idea, right-click a quoted highlight to **Move to note** or **Take out of this note**.
 
 Pick a note by its type, or choose **New …** at the end of the list to make one.
 

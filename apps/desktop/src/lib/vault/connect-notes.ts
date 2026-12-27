@@ -3,7 +3,9 @@
  * link shows from both sides (and in Obsidian's backlinks and graph).
  */
 import { useVaultStore } from "@/stores/vault-store";
+import type { Passage } from "./add-passage";
 import { connectToIdea, connectToTopic } from "./connect-topic";
+import { fileHighlights } from "./paper-highlights";
 import { findNote, type VaultNote } from "./vault-index";
 
 const RELATED = "## Related";
@@ -66,18 +68,29 @@ const isGroup = (n: VaultNote) => n.kind === "topic" || n.kind === "idea";
  * idea goes into its Literature (and the paper gets its Zotero tag, so the
  * sync agrees), as before; any other two list each other under Related.
  */
-export async function linkNotes(from: string, to: string): Promise<void> {
+export async function linkNotes(
+  from: string,
+  to: string,
+): Promise<{ topic: string; filed: Passage[] } | null> {
   await useVaultStore.getState().ensureVault();
   const { index } = useVaultStore.getState();
   const a = index ? findNote(index, from) : undefined;
   const b = index ? findNote(index, to) : undefined;
   if (a && b && isGroup(a) !== isGroup(b)) {
     const [member, group] = isGroup(b) ? [a, b] : [b, a];
-    await (group.kind === "topic" ? connectToTopic : connectToIdea)(
-      member.name,
-      group.name,
+    if (group.kind !== "topic") {
+      await connectToIdea(member.name, group.name);
+      return null;
+    }
+    const topic = await connectToTopic(member.name, group.name);
+    // A paper in a topic: its highlights go there too (an idea is narrower,
+    // so its passages are picked one by one).
+    if (member.kind !== "paper" || !member.zoteroKey) return null;
+    const filed = await fileHighlights(topic, member.zoteroKey).catch(
+      () => [] as Passage[],
     );
-    return;
+    return { topic, filed };
   }
   await connectNotes(from, to);
+  return null;
 }

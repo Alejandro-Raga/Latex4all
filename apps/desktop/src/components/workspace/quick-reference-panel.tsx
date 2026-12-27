@@ -26,6 +26,7 @@ import { useBookmarkStore } from "@/stores/bookmark-store";
 import { addPdfToZotero } from "@/lib/zotero-file-upload";
 import { inProject, useNav } from "@/stores/nav-store";
 import { LibraryPage } from "./vault-standalone";
+import { useHighlightManager } from "./paper-highlights-dialog";
 
 const FULL_KEY =
   typeof navigator !== "undefined" && navigator.userAgent.includes("Mac")
@@ -59,6 +60,7 @@ import {
   type LucideIcon,
   NotebookTextIcon,
   RefreshCwIcon,
+  HighlighterIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useProjectStore } from "@/stores/project-store";
@@ -2095,6 +2097,14 @@ function ZoteroItemRow({
           Add a task
         </ContextMenuItem>
         <AddToReadingMenu paper={{ title: item.title, itemKey: item.key }} />
+        <ContextMenuItem
+          onClick={() =>
+            useHighlightManager.getState().show(item.key, item.title)
+          }
+        >
+          <HighlighterIcon className="size-3.5" />
+          Highlights…
+        </ContextMenuItem>
         <ConnectNoteMenu
           noteName={vaultNoteName}
           resolve={async () =>

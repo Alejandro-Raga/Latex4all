@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { FileTextIcon, Link2Icon, MessageSquareTextIcon } from "lucide-react";
+import {
+  FileTextIcon,
+  Link2Icon,
+  MessageSquareTextIcon,
+  XIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   ContextMenu,
@@ -10,6 +15,7 @@ import {
 } from "@/components/ui/context-menu";
 import { openZoteroPdf, zoteroPdfTarget } from "@/components/zotero-pdf-dialog";
 import { addPassageToNote } from "@/lib/vault/add-passage";
+import { removeHighlights } from "@/lib/vault/paper-highlights";
 import { COLOR_HREF, FADED_HREF, noteFromHref } from "@/lib/vault/render";
 import {
   findNote,
@@ -276,6 +282,46 @@ export function HighlightQuote({
     }
   };
 
+  // Quoted here from a paper (not the paper's own note): can go again.
+  const filedHere = !!current && current.kind !== "paper";
+  const takeOut = async () => {
+    if (!current) return;
+    try {
+      await removeHighlights(current.name, [
+        { annotationKey: h.annotationKey },
+      ]);
+      toast.success(`Taken out of ${current.title}`);
+    } catch (err) {
+      toast.error(
+        `Couldn't take it out: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+  const move = async (name: string) => {
+    if (!current || !paper?.zoteroKey) {
+      toast.error("This highlight's paper isn't in the vault.");
+      return;
+    }
+    try {
+      await addPassageToNote(name, {
+        itemKey: paper.zoteroKey,
+        attachmentKey: h.attachmentKey,
+        annotationKey: h.annotationKey,
+        text: h.text,
+        pageLabel: h.pageLabel,
+        pageIndex: h.pageIndex,
+      });
+      await removeHighlights(current.name, [
+        { annotationKey: h.annotationKey },
+      ]);
+      toast.success(`Moved to ${name}`);
+    } catch (err) {
+      toast.error(
+        `Couldn't move it: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -312,6 +358,20 @@ export function HighlightQuote({
           exclude={current?.path}
           onPick={(name) => void file(name)}
         />
+        {filedHere && current && (
+          <>
+            <AddToNoteMenu
+              label="Move to note"
+              marker={`annotation=${h.annotationKey}`}
+              exclude={current.path}
+              onPick={(name) => void move(name)}
+            />
+            <ContextMenuItem onSelect={() => void takeOut()}>
+              <XIcon className="size-4" />
+              Take out of this note
+            </ContextMenuItem>
+          </>
+        )}
         <ContextMenuItem
           onSelect={() => {
             const pdf = zoteroPdfTarget(h.href, paper?.title ?? title);

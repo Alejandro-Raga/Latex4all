@@ -36,7 +36,9 @@ import {
   NotebookTextIcon,
   type LucideIcon,
   FolderOpenIcon,
+  PinIcon,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   DndContext,
@@ -507,6 +509,14 @@ export function Sidebar({
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const folders = useDocumentStore((s) => s.folders);
+  // Folded, the sidebar still opens over the editor for a moment (peek),
+  // taking no room from the writing: picking a file closes it again.
+  const sidebarRootRef = useRef<HTMLDivElement>(null);
+  const [peek, setPeek] = useState(false);
+  const peeking = collapsed && peek;
+  useEffect(() => {
+    if (!collapsed) setPeek(false);
+  }, [collapsed]);
   const [isRefreshingFiles, setIsRefreshingFiles] = useState(false);
   const refreshFilesInFlightRef = useRef<Promise<void> | null>(null);
   const projectName = useMemo(() => {
@@ -1254,14 +1264,18 @@ export function Sidebar({
           buttonClassName="size-7"
         />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 py-2">
+      <div
+        data-sidebar-rail
+        className="flex min-h-0 flex-1 flex-col items-center gap-1.5 py-2"
+      >
         <Button
           variant="ghost"
           size="icon"
           className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
-          onClick={onToggleCollapsed}
+          onClick={() => setPeek((p) => !p)}
           title="Files"
-          aria-label="Expand files"
+          aria-label="Show files"
+          aria-expanded={peeking}
         >
           <FolderIcon className="size-3.5" />
         </Button>
@@ -1269,9 +1283,10 @@ export function Sidebar({
           variant="ghost"
           size="icon"
           className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
-          onClick={onToggleCollapsed}
+          onClick={() => setPeek((p) => !p)}
           title="Outline"
-          aria-label="Expand outline"
+          aria-label="Show outline"
+          aria-expanded={peeking}
         >
           <ListIcon className="size-3.5" />
         </Button>
@@ -1279,9 +1294,10 @@ export function Sidebar({
           variant="ghost"
           size="icon"
           className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
-          onClick={onToggleCollapsed}
+          onClick={() => setPeek((p) => !p)}
           title="Zotero"
-          aria-label="Expand Zotero"
+          aria-label="Show Zotero"
+          aria-expanded={peeking}
         >
           <FileTextIcon className="size-3.5" />
         </Button>
@@ -1289,530 +1305,634 @@ export function Sidebar({
           variant="ghost"
           size="icon"
           className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
-          onClick={onToggleCollapsed}
+          onClick={() => setPeek((p) => !p)}
           title="Tools"
-          aria-label="Expand environment"
+          aria-label="Show tools"
+          aria-expanded={peeking}
         >
           <AppWindowIcon className="size-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="mt-auto size-7"
+          onClick={() => {
+            setPeek(false);
+            onToggleCollapsed?.();
+          }}
+          title="Show the sidebar beside the editor"
+          aria-label="Dock sidebar"
+        >
+          <PanelLeftIcon className="size-3.5" />
         </Button>
       </div>
     </div>
   );
 
-  return (
-    <div className="relative h-full overflow-hidden bg-sidebar text-sidebar-foreground">
-      <div
-        className={cn(
-          "absolute inset-y-0 left-0 z-10 w-full transition-[opacity,transform] duration-300 ease-in-out",
-          collapsed
-            ? "translate-x-0 opacity-100"
-            : "pointer-events-none -translate-x-1 opacity-0",
-        )}
-        aria-hidden={!collapsed}
-      >
-        {collapsedRail}
+  const body = (
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      {/* Reserved, content-free lane for the macOS traffic lights */}
+      <div className="h-[var(--titlebar-height)] w-full shrink-0 bg-frame" />
+      <div className="pane-header grid h-[var(--workspace-topbar-height)] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b px-3">
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                "w-full min-w-0 rounded-md px-2 py-1 font-semibold text-sm transition-colors",
+                projectRoot
+                  ? "hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  : "cursor-default",
+              )}
+              onClick={openProjectRenameDialog}
+              disabled={!projectRoot || isMovingProject}
+              title={
+                projectRoot
+                  ? "Rename project folder (right-click for more)"
+                  : undefined
+              }
+              aria-label="Rename project folder"
+            >
+              <span className="flex min-w-0 items-center justify-center gap-1.5">
+                <span className="truncate">{projectName}</span>
+                {projectRoot &&
+                  (isMovingProject ? (
+                    <Loader2Icon className="size-3 shrink-0 animate-spin opacity-60" />
+                  ) : (
+                    <PencilIcon className="size-3 shrink-0 opacity-60" />
+                  ))}
+              </span>
+            </button>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem
+              onSelect={openProjectRenameDialog}
+              disabled={!projectRoot}
+            >
+              Rename…
+            </ContextMenuItem>
+            <ContextMenuItem
+              onSelect={() => void handleProjectMove()}
+              disabled={!projectRoot || isMovingProject}
+            >
+              Move on disk…
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={closeProject}>
+              Close project
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+        <div className="flex items-center justify-end gap-0.5">
+          {peeking ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              onClick={() => {
+                setPeek(false);
+                onToggleCollapsed?.();
+              }}
+              title="Keep it beside the editor"
+              aria-label="Dock sidebar"
+            >
+              <PinIcon className="size-3.5" />
+            </Button>
+          ) : (
+            <LayoutPaneSwitcher
+              controls={layoutControls}
+              collapsed={collapsed}
+              side="bottom"
+              align="end"
+              buttonClassName="size-6"
+            />
+          )}
+        </div>
       </div>
-      <div
-        className={cn(
-          "h-full w-full min-w-0 transition-[opacity,transform] duration-300 ease-in-out",
-          collapsed
-            ? "pointer-events-none -translate-x-2 opacity-0"
-            : "translate-x-0 opacity-100",
-        )}
-        aria-hidden={collapsed}
+
+      {projectRoot && <ProjectStrip root={projectRoot} />}
+
+      {/* Resizable sections */}
+      <PanelGroup
+        direction="vertical"
+        autoSaveId="sidebar-files-outline"
+        className="min-h-0 flex-1"
       >
-        <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-          {/* Reserved, content-free lane for the macOS traffic lights */}
-          <div className="h-[var(--titlebar-height)] w-full shrink-0 bg-frame" />
-          <div className="pane-header grid h-[var(--workspace-topbar-height)] shrink-0 grid-cols-[minmax(0,1fr)_2rem] items-center gap-2 border-b px-3">
-            <ContextMenu>
-              <ContextMenuTrigger asChild>
-                <button
-                  type="button"
-                  className={cn(
-                    "w-full min-w-0 rounded-md px-2 py-1 font-semibold text-sm transition-colors",
-                    projectRoot
-                      ? "hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      : "cursor-default",
-                  )}
-                  onClick={openProjectRenameDialog}
-                  disabled={!projectRoot || isMovingProject}
-                  title={
-                    projectRoot
-                      ? "Rename project folder (right-click for more)"
-                      : undefined
-                  }
-                  aria-label="Rename project folder"
-                >
-                  <span className="flex min-w-0 items-center justify-center gap-1.5">
-                    <span className="truncate">{projectName}</span>
-                    {projectRoot &&
-                      (isMovingProject ? (
-                        <Loader2Icon className="size-3 shrink-0 animate-spin opacity-60" />
-                      ) : (
-                        <PencilIcon className="size-3 shrink-0 opacity-60" />
-                      ))}
-                  </span>
-                </button>
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                <ContextMenuItem
-                  onSelect={openProjectRenameDialog}
-                  disabled={!projectRoot}
-                >
-                  Rename…
-                </ContextMenuItem>
-                <ContextMenuItem
-                  onSelect={() => void handleProjectMove()}
-                  disabled={!projectRoot || isMovingProject}
-                >
-                  Move on disk…
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem onSelect={closeProject}>
-                  Close project
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-            <div className="flex items-center justify-end">
-              <LayoutPaneSwitcher
-                controls={layoutControls}
-                collapsed={collapsed}
-                side="bottom"
-                align="end"
-                buttonClassName="size-6"
-              />
-            </div>
-          </div>
-
-          {projectRoot && <ProjectStrip root={projectRoot} />}
-
-          {/* Resizable sections */}
-          <PanelGroup
-            direction="vertical"
-            autoSaveId="sidebar-files-outline"
-            className="min-h-0 flex-1"
+        {/* Files */}
+        <Panel defaultSize={70} minSize={15}>
+          <div
+            ref={sidebarFilesRef}
+            className="flex h-full flex-col"
+            data-sidebar-files
           >
-            {/* Files */}
-            <Panel defaultSize={70} minSize={15}>
-              <div
-                ref={sidebarFilesRef}
-                className="flex h-full flex-col"
-                data-sidebar-files
-              >
-                <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-sidebar-border border-b px-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FolderIcon className="size-3.5 shrink-0 text-[var(--t-accent2)]" />
-                    <span className="truncate font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                      Files
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-sidebar-border border-b px-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <FolderIcon className="size-3.5 shrink-0 text-[var(--t-accent2)]" />
+                <span className="truncate font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+                  Files
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-5"
+                  title="Refresh"
+                  disabled={isRefreshingFiles}
+                  onClick={() => void runRefreshFiles()}
+                >
+                  <RefreshCwIcon
+                    className={cn(
+                      "size-3",
+                      isRefreshingFiles && "animate-spin",
+                    )}
+                  />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
                       size="icon"
                       className="size-5"
-                      title="Refresh"
-                      disabled={isRefreshingFiles}
-                      onClick={() => void runRefreshFiles()}
+                      title="Add"
                     >
-                      <RefreshCwIcon
-                        className={cn(
-                          "size-3",
-                          isRefreshingFiles && "animate-spin",
-                        )}
-                      />
+                      <PlusIcon className="size-3" />
                     </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-5"
-                          title="Add"
-                        >
-                          <PlusIcon className="size-3" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => openNewFileDialog()}>
-                          <FileTextIcon className="mr-2 size-4" />
-                          New LaTeX File
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => openNewFolderDialog()}>
-                          <FolderPlusIcon className="mr-2 size-4" />
-                          New folder
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => handleImport()}>
-                          <UploadIcon className="mr-2 size-4" />
-                          Import file
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-                <ConflictedCopies />
-                <DndContext
-                  sensors={sensors}
-                  onDragStart={handleDragStart}
-                  onDragEnd={handleDragEnd}
-                >
-                  <ContextMenu>
-                    <ContextMenuTrigger asChild>
-                      <DroppableRoot
-                        nativeDragOver={nativeDragOver === "__root__"}
-                      >
-                        {tree.map((node) => (
-                          <FileTreeNode
-                            key={node.relativePath}
-                            node={node}
-                            depth={0}
-                            activeFileId={activeFileId}
-                            selectedItemKeys={selectedItemKeys}
-                            expandedFolders={expandedFolders}
-                            onToggleFolder={toggleFolder}
-                            onSelectFile={(id: string) => {
-                              const parent = parentFolderOfPath(id);
-                              setPasteTargetFolder(parent);
-                              setActiveFile(id);
-                            }}
-                            onItemClick={handleTreeItemClick}
-                            onItemContextMenu={handleTreeItemContextMenu}
-                            onNewFile={openNewFileDialog}
-                            onNewFolder={openNewFolderDialog}
-                            onImport={handleImport}
-                            onRename={openRenameDialog}
-                            onDeleteSelection={requestDeleteSelection}
-                            canDeleteSelection={canDeleteSelection}
-                            getEffectiveSelectionCount={
-                              getEffectiveSelectionCount
-                            }
-                            nativeDragOver={nativeDragOver}
-                          />
-                        ))}
-                      </DroppableRoot>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent>
-                      <ContextMenuItem onClick={() => openNewFileDialog()}>
-                        <FileTextIcon className="mr-2 size-4" />
-                        New file
-                      </ContextMenuItem>
-                      <ContextMenuItem onClick={() => openNewFolderDialog()}>
-                        <FolderPlusIcon className="mr-2 size-4" />
-                        New folder
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem onClick={() => handleImport()}>
-                        <UploadIcon className="mr-2 size-4" />
-                        Import file
-                      </ContextMenuItem>
-                      {projectRoot && (
-                        <ContextMenuItem
-                          onClick={() => revealInFileManager(projectRoot)}
-                        >
-                          <FolderOpenIcon className="mr-2 size-4" />
-                          {revealLabel()}
-                        </ContextMenuItem>
-                      )}
-                    </ContextMenuContent>
-                  </ContextMenu>
-                  <DragOverlay dropAnimation={null}>
-                    {activeDrag && (
-                      <div className="flex items-center gap-2 rounded-md bg-sidebar px-2 py-1 text-sm shadow-lg ring-1 ring-ring">
-                        {activeDrag.type === "folder" ? (
-                          <FolderIcon className="size-4 shrink-0" />
-                        ) : (
-                          <FileTextIcon className="size-4 shrink-0" />
-                        )}
-                        <span className="truncate">
-                          {activeDrag.count > 1
-                            ? `${activeDrag.count} selected`
-                            : activeDrag.name}
-                        </span>
-                      </div>
-                    )}
-                  </DragOverlay>
-                </DndContext>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => openNewFileDialog()}>
+                      <FileTextIcon className="mr-2 size-4" />
+                      New LaTeX File
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => openNewFolderDialog()}>
+                      <FolderPlusIcon className="mr-2 size-4" />
+                      New folder
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => handleImport()}>
+                      <UploadIcon className="mr-2 size-4" />
+                      Import file
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
-            </Panel>
-
-            <ResizeHandle
-              direction="horizontal"
-              className="bg-sidebar-border"
-            />
-
-            {/* Outline */}
-            <Panel defaultSize={30} minSize={10}>
-              <div className="flex h-full flex-col">
-                <div className="flex h-9 shrink-0 items-center gap-2 px-3">
-                  <ListIcon className="size-3.5 text-[var(--syn-heading)]" />
-                  <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                    Outline
-                  </span>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto p-1">
-                  {toc.length > 0 ? (
-                    toc.map((item, index) => (
-                      <button
-                        key={index}
-                        className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-sidebar-accent/50"
-                        style={{
-                          paddingLeft: `${(item.level - 1) * 12 + 8}px`,
+            </div>
+            <ConflictedCopies />
+            <DndContext
+              sensors={sensors}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+            >
+              <ContextMenu>
+                <ContextMenuTrigger asChild>
+                  <DroppableRoot nativeDragOver={nativeDragOver === "__root__"}>
+                    {tree.map((node) => (
+                      <FileTreeNode
+                        key={node.relativePath}
+                        node={node}
+                        depth={0}
+                        activeFileId={activeFileId}
+                        selectedItemKeys={selectedItemKeys}
+                        expandedFolders={expandedFolders}
+                        onToggleFolder={toggleFolder}
+                        onSelectFile={(id: string) => {
+                          const parent = parentFolderOfPath(id);
+                          setPasteTargetFolder(parent);
+                          setActiveFile(id);
+                          setPeek(false);
                         }}
-                        onClick={() => handleTocClick(item.line)}
-                      >
-                        <HashIcon className="size-3 shrink-0 text-[var(--syn-heading)] opacity-80" />
-                        <span className="truncate">{item.title}</span>
-                      </button>
-                    ))
-                  ) : (
-                    <div className="px-2 py-1 text-muted-foreground text-xs">
-                      No sections found
-                    </div>
+                        onItemClick={handleTreeItemClick}
+                        onItemContextMenu={handleTreeItemContextMenu}
+                        onNewFile={openNewFileDialog}
+                        onNewFolder={openNewFolderDialog}
+                        onImport={handleImport}
+                        onRename={openRenameDialog}
+                        onDeleteSelection={requestDeleteSelection}
+                        canDeleteSelection={canDeleteSelection}
+                        getEffectiveSelectionCount={getEffectiveSelectionCount}
+                        nativeDragOver={nativeDragOver}
+                      />
+                    ))}
+                  </DroppableRoot>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onClick={() => openNewFileDialog()}>
+                    <FileTextIcon className="mr-2 size-4" />
+                    New file
+                  </ContextMenuItem>
+                  <ContextMenuItem onClick={() => openNewFolderDialog()}>
+                    <FolderPlusIcon className="mr-2 size-4" />
+                    New folder
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onClick={() => handleImport()}>
+                    <UploadIcon className="mr-2 size-4" />
+                    Import file
+                  </ContextMenuItem>
+                  {projectRoot && (
+                    <ContextMenuItem
+                      onClick={() => revealInFileManager(projectRoot)}
+                    >
+                      <FolderOpenIcon className="mr-2 size-4" />
+                      {revealLabel()}
+                    </ContextMenuItem>
                   )}
+                </ContextMenuContent>
+              </ContextMenu>
+              <DragOverlay dropAnimation={null}>
+                {activeDrag && (
+                  <div className="flex items-center gap-2 rounded-md bg-sidebar px-2 py-1 text-sm shadow-lg ring-1 ring-ring">
+                    {activeDrag.type === "folder" ? (
+                      <FolderIcon className="size-4 shrink-0" />
+                    ) : (
+                      <FileTextIcon className="size-4 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {activeDrag.count > 1
+                        ? `${activeDrag.count} selected`
+                        : activeDrag.name}
+                    </span>
+                  </div>
+                )}
+              </DragOverlay>
+            </DndContext>
+          </div>
+        </Panel>
+
+        <ResizeHandle direction="horizontal" className="bg-sidebar-border" />
+
+        {/* Outline */}
+        <Panel defaultSize={30} minSize={10}>
+          <div className="flex h-full flex-col">
+            <div className="flex h-9 shrink-0 items-center gap-2 px-3">
+              <ListIcon className="size-3.5 text-[var(--syn-heading)]" />
+              <span className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+                Outline
+              </span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-1">
+              {toc.length > 0 ? (
+                toc.map((item, index) => (
+                  <button
+                    key={index}
+                    className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-sidebar-accent/50"
+                    style={{
+                      paddingLeft: `${(item.level - 1) * 12 + 8}px`,
+                    }}
+                    onClick={() => {
+                      handleTocClick(item.line);
+                      setPeek(false);
+                    }}
+                  >
+                    <HashIcon className="size-3 shrink-0 text-[var(--syn-heading)] opacity-80" />
+                    <span className="truncate">{item.title}</span>
+                  </button>
+                ))
+              ) : (
+                <div className="px-2 py-1 text-muted-foreground text-xs">
+                  No sections found
                 </div>
-              </div>
-            </Panel>
-          </PanelGroup>
+              )}
+            </div>
+          </div>
+        </Panel>
+      </PanelGroup>
 
-          {/* Environment section — Python + Skills */}
-          <EnvironmentSection projectPath={projectRoot} />
+      {/* Environment section — Python + Skills */}
+      <EnvironmentSection projectPath={projectRoot} />
 
-          {/* New File Dialog */}
-          <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-            <DialogContent className="overflow-hidden sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>
-                  New File{addDialogFolder ? ` in ${addDialogFolder}` : ""}
-                </DialogTitle>
-              </DialogHeader>
-              <div className="space-y-2 py-4">
-                <Input
-                  placeholder="filename.tex"
-                  value={newFileName}
-                  onChange={(e) => {
-                    setNewFileName(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleAddFile();
-                  }}
-                  autoFocus
-                />
-                {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
+      {/* New File Dialog */}
+      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+        <DialogContent className="overflow-hidden sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              New File{addDialogFolder ? ` in ${addDialogFolder}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-4">
+            <Input
+              placeholder="filename.tex"
+              value={newFileName}
+              onChange={(e) => {
+                setNewFileName(e.target.value);
+                setNameError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleAddFile();
+              }}
+              autoFocus
+            />
+            {nameError && (
+              <p className="text-destructive text-xs">{nameError}</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAddDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleAddFile} disabled={!newFileName.trim()}>
+              Create
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* New Folder Dialog */}
+      <Dialog open={folderDialogOpen} onOpenChange={setFolderDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              New Folder
+              {folderDialogParent ? ` in ${folderDialogParent}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-4">
+            <Input
+              placeholder="folder name"
+              value={newFolderName}
+              onChange={(e) => {
+                setNewFolderName(e.target.value);
+                setNameError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCreateFolder();
+              }}
+              autoFocus
+            />
+            {nameError && (
+              <p className="text-destructive text-xs">{nameError}</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setFolderDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleCreateFolder}
+              disabled={!newFolderName.trim()}
+            >
+              Create
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename Project Dialog */}
+      <Dialog
+        open={projectRenameDialogOpen}
+        onOpenChange={(open) => {
+          if (!isRenamingProject) setProjectRenameDialogOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rename project</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-4">
+            <Input
+              value={projectRenameValue}
+              onChange={(e) => {
+                setProjectRenameValue(e.target.value);
+                setProjectRenameError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleProjectRename();
+              }}
+              autoFocus
+            />
+            {projectRenameError && (
+              <p className="text-destructive text-xs">{projectRenameError}</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setProjectRenameDialogOpen(false)}
+              disabled={isRenamingProject}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleProjectRename}
+              disabled={!projectRenameValue.trim() || isRenamingProject}
+            >
+              {isRenamingProject ? "Renaming…" : "Rename"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename Dialog */}
+      <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rename</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-4">
+            <Input
+              value={renameValue}
+              onChange={(e) => {
+                setRenameValue(e.target.value);
+                setNameError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleRename();
+              }}
+              autoFocus
+            />
+            {nameError && (
+              <p className="text-destructive text-xs">{nameError}</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setRenameDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleRename}>Rename</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirmation */}
+      <Dialog
+        open={!!pendingDeleteItems}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingSelection) {
+            setPendingDeleteItems(null);
+            setDeleteError("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Delete {pendingDeleteCount === 1 ? "Item" : "Items"}
+            </DialogTitle>
+            <DialogDescription>
+              {pendingDeleteCount === 1
+                ? "This item will be removed from disk."
+                : `${pendingDeleteCount} selected items will be removed from disk.`}
+            </DialogDescription>
+          </DialogHeader>
+          {pendingDeletePreview.length > 0 && (
+            <div className="min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-muted/40 px-3 py-2">
+              <div className="space-y-1">
+                {pendingDeletePreview.map((item) => (
+                  <div
+                    key={fileTreeSelectionKey(item)}
+                    className="min-w-0 break-all font-mono text-muted-foreground text-xs"
+                  >
+                    {item.type === "folder" ? "Folder" : "File"}: {item.path}
+                  </div>
+                ))}
+                {pendingDeleteCount > pendingDeletePreview.length && (
+                  <div className="text-muted-foreground text-xs">
+                    +{pendingDeleteCount - pendingDeletePreview.length} more
+                  </div>
                 )}
               </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setAddDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button onClick={handleAddFile} disabled={!newFileName.trim()}>
-                  Create
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* New Folder Dialog */}
-          <Dialog open={folderDialogOpen} onOpenChange={setFolderDialogOpen}>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>
-                  New Folder
-                  {folderDialogParent ? ` in ${folderDialogParent}` : ""}
-                </DialogTitle>
-              </DialogHeader>
-              <div className="space-y-2 py-4">
-                <Input
-                  placeholder="folder name"
-                  value={newFolderName}
-                  onChange={(e) => {
-                    setNewFolderName(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCreateFolder();
-                  }}
-                  autoFocus
-                />
-                {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
-                )}
-              </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setFolderDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleCreateFolder}
-                  disabled={!newFolderName.trim()}
-                >
-                  Create
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Rename Project Dialog */}
-          <Dialog
-            open={projectRenameDialogOpen}
-            onOpenChange={(open) => {
-              if (!isRenamingProject) setProjectRenameDialogOpen(open);
-            }}
-          >
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>Rename project</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-2 py-4">
-                <Input
-                  value={projectRenameValue}
-                  onChange={(e) => {
-                    setProjectRenameValue(e.target.value);
-                    setProjectRenameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleProjectRename();
-                  }}
-                  autoFocus
-                />
-                {projectRenameError && (
-                  <p className="text-destructive text-xs">
-                    {projectRenameError}
-                  </p>
-                )}
-              </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setProjectRenameDialogOpen(false)}
-                  disabled={isRenamingProject}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleProjectRename}
-                  disabled={!projectRenameValue.trim() || isRenamingProject}
-                >
-                  {isRenamingProject ? "Renaming…" : "Rename"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Rename Dialog */}
-          <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>Rename</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-2 py-4">
-                <Input
-                  value={renameValue}
-                  onChange={(e) => {
-                    setRenameValue(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleRename();
-                  }}
-                  autoFocus
-                />
-                {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
-                )}
-              </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setRenameDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button onClick={handleRename}>Rename</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Delete confirmation */}
-          <Dialog
-            open={!!pendingDeleteItems}
-            onOpenChange={(open) => {
-              if (!open && !isDeletingSelection) {
+            </div>
+          )}
+          {deleteError && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+              {deleteError}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (isDeletingSelection) return;
                 setPendingDeleteItems(null);
                 setDeleteError("");
-              }
-            }}
-          >
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>
-                  Delete {pendingDeleteCount === 1 ? "Item" : "Items"}
-                </DialogTitle>
-                <DialogDescription>
-                  {pendingDeleteCount === 1
-                    ? "This item will be removed from disk."
-                    : `${pendingDeleteCount} selected items will be removed from disk.`}
-                </DialogDescription>
-              </DialogHeader>
-              {pendingDeletePreview.length > 0 && (
-                <div className="min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-muted/40 px-3 py-2">
-                  <div className="space-y-1">
-                    {pendingDeletePreview.map((item) => (
-                      <div
-                        key={fileTreeSelectionKey(item)}
-                        className="min-w-0 break-all font-mono text-muted-foreground text-xs"
-                      >
-                        {item.type === "folder" ? "Folder" : "File"}:{" "}
-                        {item.path}
-                      </div>
-                    ))}
-                    {pendingDeleteCount > pendingDeletePreview.length && (
-                      <div className="text-muted-foreground text-xs">
-                        +{pendingDeleteCount - pendingDeletePreview.length} more
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-              {deleteError && (
-                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
-                  {deleteError}
-                </p>
-              )}
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (isDeletingSelection) return;
-                    setPendingDeleteItems(null);
-                    setDeleteError("");
-                  }}
-                  disabled={isDeletingSelection}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => void confirmDeleteSelection()}
-                  disabled={!pendingDeleteItems || isDeletingSelection}
-                >
-                  {isDeletingSelection ? "Deleting…" : "Delete"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+              }}
+              disabled={isDeletingSelection}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void confirmDeleteSelection()}
+              disabled={!pendingDeleteItems || isDeletingSelection}
+            >
+              {isDeletingSelection ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+
+  return (
+    <>
+      <div
+        ref={sidebarRootRef}
+        className="relative h-full overflow-hidden bg-sidebar text-sidebar-foreground"
+      >
+        <div
+          className={cn(
+            "absolute inset-y-0 left-0 z-10 w-full transition-[opacity,transform] duration-300 ease-in-out",
+            collapsed
+              ? "translate-x-0 opacity-100"
+              : "pointer-events-none -translate-x-1 opacity-0",
+          )}
+          aria-hidden={!collapsed}
+        >
+          {collapsedRail}
+        </div>
+        <div
+          className={cn(
+            "h-full w-full min-w-0 transition-[opacity,transform] duration-300 ease-in-out",
+            collapsed
+              ? "pointer-events-none -translate-x-2 opacity-0"
+              : "translate-x-0 opacity-100",
+          )}
+          aria-hidden={collapsed}
+        >
+          {!peeking && body}
         </div>
       </div>
-    </div>
+      {peeking && (
+        <SidebarFlyout anchor={sidebarRootRef} onClose={() => setPeek(false)}>
+          {body}
+        </SidebarFlyout>
+      )}
+    </>
+  );
+}
+
+/**
+ * The folded sidebar, opened over the editor beside its rail: no pane
+ * resizes. A click outside it (not in a menu or dialog it opened), Esc, or
+ * picking a file closes it.
+ */
+function SidebarFlyout({
+  anchor,
+  onClose,
+  children,
+}: {
+  anchor: React.RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [box, setBox] = useState<{
+    left: number;
+    top: number;
+    height: number;
+  }>();
+  useEffect(() => {
+    const place = () => {
+      const r = anchor.current?.getBoundingClientRect();
+      if (r) setBox({ left: r.right, top: r.top, height: r.height });
+    };
+    place();
+    window.addEventListener("resize", place);
+    const outside = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (!t || panel.current?.contains(t)) return;
+      // The rail's own buttons open and close it.
+      if (t.closest("[data-sidebar-rail]")) return;
+      if (
+        t.closest(
+          "[data-radix-popper-content-wrapper], [role=dialog], [role=alertdialog], [role=menu]",
+        )
+      )
+        return;
+      close.current();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[role=dialog], [role=menu]")) return;
+      close.current();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("resize", place);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", key);
+    };
+  }, [anchor]);
+  if (!box) return null;
+  return createPortal(
+    <aside
+      ref={panel}
+      aria-label="Project files"
+      className="fixed z-40 w-[300px] max-w-[60vw] overflow-hidden border-sidebar-border border-r bg-sidebar text-sidebar-foreground shadow-2xl"
+      style={{ left: box.left, top: box.top, height: box.height }}
+    >
+      {children}
+    </aside>,
+    document.body,
   );
 }
 
