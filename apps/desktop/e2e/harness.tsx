@@ -618,6 +618,78 @@ if (scenario === "vault") {
     ],
   ]);
   (window as any).vaultFiles = files;
+  if (params.get("zotero")) {
+    // Zotero answering for Arora2018: its PDF and two highlights; the tags
+    // put on (or taken off) highlights kept to check.
+    files.set(
+      "Topics/Corporate science.md",
+      "---\ntags:\n- topic\n---\n## Definition\n\n%% begin zotero %%\n## Literature\n\n%% end zotero %%\n",
+    );
+    const tagged: Record<string, { tag: string }[]> = {};
+    (window as any).zoteroTags = tagged;
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200 });
+    window.fetch = (async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      const key = /\/items\/([A-Z0-9]{8})/.exec(u)?.[1] ?? "";
+      if (init?.method === "PATCH") {
+        tagged[key] = JSON.parse(String(init.body)).tags;
+        return new Response(null, { status: 204 });
+      }
+      if (u.includes("/ARORA001/children"))
+        return json([
+          {
+            key: "PDF00001",
+            data: {
+              itemType: "attachment",
+              contentType: "application/pdf",
+              linkMode: "imported_file",
+            },
+          },
+        ]);
+      if (u.includes("/PDF00001/children"))
+        return json(
+          [
+            [
+              "ANN00001",
+              "Large firms have withdrawn from research.",
+              2,
+              "#2ea8e5",
+            ],
+            ["ANN00002", "Publications per firm fell.", 4, "#ffd400"],
+          ].map(([k, text, page, color]) => ({
+            key: k,
+            data: {
+              itemType: "annotation",
+              annotationType: "highlight",
+              annotationText: text,
+              annotationColor: color,
+              annotationPageLabel: String(Number(page) + 1),
+              annotationPosition: JSON.stringify({ pageIndex: page }),
+              annotationSortIndex: `0000${page}|000100|00010`,
+            },
+          })),
+        );
+      if (key === "ARORA001")
+        return json({
+          version: 1,
+          data: {
+            itemType: "journalArticle",
+            title: "The decline of science in corporate R&D",
+            date: "2018",
+            creators: [{ creatorType: "author", lastName: "Arora" }],
+            tags: [],
+          },
+        });
+      if (key) return json({ version: 1, data: { tags: tagged[key] ?? [] } });
+      return json([]);
+    }) as typeof fetch;
+    useZoteroStore.setState({
+      isAuthenticated: true,
+      apiKey: "k",
+      userID: "1",
+    } as never);
+  }
   const source = {
     kind: "local",
     label: "Vault",
@@ -646,7 +718,8 @@ if (scenario === "vault") {
   Promise.all([
     import("@/components/workspace/vault-panel"),
     import("@/components/workspace/topic-menu"),
-  ]).then(([{ VaultPanel }, { NewNoteDialog }]) =>
+    import("@/components/workspace/paper-highlights-dialog"),
+  ]).then(([{ VaultPanel }, { NewNoteDialog }, { PaperHighlightsDialog }]) =>
     root.render(
       <ThemeProvider
         attribute="class"
@@ -660,6 +733,8 @@ if (scenario === "vault") {
           </div>
         </div>
         <NewNoteDialog />
+        <PaperHighlightsDialog />
+        <Toaster />
       </ThemeProvider>,
     ),
   );
