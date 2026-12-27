@@ -48,7 +48,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { linkNotes } from "@/lib/vault/connect-notes";
-import { removeHighlights } from "@/lib/vault/paper-highlights";
+import {
+  collectHighlights,
+  removeHighlights,
+} from "@/lib/vault/paper-highlights";
 import { createNoteOfKind } from "@/lib/vault/new-note";
 import { chooseNoteKind, deleteNote } from "@/lib/vault/note-changes";
 import {
@@ -283,6 +286,12 @@ export function NoteMenuItems({ noteName }: { noteName: string }) {
           paper={{ title: note.title, itemKey: note.zoteroKey ?? undefined }}
         />
       )}
+      {note.kind === "topic" && (
+        <ContextMenuItem onClick={() => void collect(note.name)}>
+          <HighlighterIcon className="size-3.5" />
+          Collect highlights
+        </ContextMenuItem>
+      )}
       {note.kind === "paper" && note.zoteroKey && (
         <ContextMenuItem
           onClick={() =>
@@ -303,6 +312,51 @@ export function NoteMenuItems({ noteName }: { noteName: string }) {
       <DeleteNoteItem noteName={note.name} />
     </>
   );
+}
+
+/**
+ * Files in a topic the highlights of every paper connected with it, with a
+ * way to take them out again.
+ */
+async function collect(topic: string) {
+  const id = toast.loading("Collecting highlights…");
+  try {
+    const { added, papers, failed } = await collectHighlights(
+      topic,
+      (done, of) =>
+        toast.loading(`Collecting highlights… paper ${done + 1} of ${of}`, {
+          id,
+        }),
+    );
+    const missed = failed
+      ? ` ${failed} ${failed === 1 ? "paper" : "papers"} couldn't be read.`
+      : "";
+    if (!added.length) {
+      (failed ? toast.error : toast.success)(
+        `No new highlights to add.${missed}`,
+        { id },
+      );
+      return;
+    }
+    toast.success(
+      `${added.length} ${added.length === 1 ? "highlight" : "highlights"} added from ${papers} ${papers === 1 ? "paper" : "papers"}`,
+      {
+        id,
+        description: missed.trim() || undefined,
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void removeHighlights(topic, added).then(
+              () => toast.success("Highlights taken out"),
+              (err) =>
+                toast.error(err instanceof Error ? err.message : String(err)),
+            ),
+        },
+      },
+    );
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : String(err), { id });
+  }
 }
 
 /** A note anywhere it's listed, with its right-click menu. */

@@ -218,3 +218,43 @@ export async function removeHighlights(
   }
   return there.length;
 }
+
+/** The papers a topic or idea is connected with (in Zotero, so with highlights). */
+export function papersOf(note: VaultNote, list: VaultNote[]): VaultNote[] {
+  return list.filter(
+    (n) =>
+      n.kind === "paper" &&
+      !!n.zoteroKey &&
+      (note.outgoing.includes(n.name) || n.outgoing.includes(note.name)),
+  );
+}
+
+/**
+ * Every highlight of the papers connected with a note, filed in it: for
+ * papers connected before their highlights came along. Paper by paper;
+ * one that fails is counted and the rest go on.
+ */
+export async function collectHighlights(
+  noteName: string,
+  onPaper?: (done: number, of: number) => void,
+): Promise<{ added: Passage[]; papers: number; failed: number }> {
+  await useVaultStore.getState().ensureVault();
+  const { index } = useVaultStore.getState();
+  const note = index ? findNote(index, noteName) : undefined;
+  if (!index || !note) throw new Error(`“${noteName}” isn't in the vault.`);
+  const papers = papersOf(note, index.list);
+  const added: Passage[] = [];
+  let failed = 0;
+  let withNew = 0;
+  for (const [i, paper] of papers.entries()) {
+    onPaper?.(i, papers.length);
+    try {
+      const more = await fileHighlights(note.name, paper.zoteroKey as string);
+      if (more.length) withNew++;
+      added.push(...more);
+    } catch {
+      failed++;
+    }
+  }
+  return { added, papers: withNew, failed };
+}

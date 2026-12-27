@@ -177,6 +177,7 @@ A topic is a subject, such as "Renewable energy". An idea is a claim you could a
 - To add a whole paper, right-click it and choose **Connect to note**. Connected to a topic, a paper's highlights go there too. **Undo highlights** in the message takes them out again. Connected to an idea, it brings only the paper; pick its passages one by one.
 - To manage a paper's highlights, right-click it in the vault or the library and choose **Highlights…**, or click **Highlights** at the top of its note. You see each highlight and the notes it's in. Add it to another note, move it, or take it out with ×. Next to each note, **Add the rest** files the highlights it doesn't have yet, which is handy for papers you highlighted before connecting them, and **Take all out** removes them.
 - In a topic or idea, right-click a quoted highlight to **Move to note** or **Take out of this note**.
+- To fill a topic with the highlights of every paper already in it, right-click the topic and choose **Collect highlights**. Highlights already there aren't added twice.
 
 Pick a note by its type, or choose **New …** at the end of the list to make one.
 

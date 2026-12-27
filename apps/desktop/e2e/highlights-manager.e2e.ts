@@ -146,3 +146,36 @@ test("in a paper's own note, its highlights can't be taken out or moved", async 
     page.getByRole("menuitem", { name: "Take out of this note" }),
   ).toHaveCount(0);
 });
+
+test("a topic collects the highlights of the papers already in it", async ({
+  page,
+}) => {
+  await open(page, "scenario=vault&zotero=1");
+  // Connected, its highlights taken out again: as a paper connected before.
+  await page
+    .getByRole("button", { name: PAPER })
+    .first()
+    .click({ button: "right" });
+  await into(page, "Connect to note", /^Topics/);
+  await page.getByRole("menuitem", { name: /Corporate science/ }).click();
+  await page.getByRole("button", { name: "Undo highlights" }).click();
+  await expect.poll(() => file(page, TOPIC)).not.toContain("annotation=");
+
+  await page
+    .getByRole("button", { name: /^Corporate science/ })
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Collect highlights" }).click();
+  await expect(page.getByText("2 highlights added from 1 paper")).toBeVisible();
+  const topic = await file(page, TOPIC);
+  expect(topic).toContain("annotation=ANN00001");
+  expect(topic).toContain("annotation=ANN00002");
+
+  // Again: nothing new.
+  await page
+    .getByRole("button", { name: /^Corporate science/ })
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Collect highlights" }).click();
+  await expect(page.getByText("No new highlights to add.")).toBeVisible();
+});
