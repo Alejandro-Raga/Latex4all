@@ -145,6 +145,20 @@ export function warningForError(message: string): SyncWarning | null {
       text: `${message}. Syncing waits until it's closed.`,
     };
   }
+  // Moving, deleting or setting aside a file on disk: one warning per file,
+  // without the paths the system repeats in full.
+  const disk = message.match(
+    /^Couldn't (move|delete|keep your copy of) (.+?): (.*)$/,
+  );
+  if (disk) {
+    const [, action, path, reason] = disk;
+    return {
+      id: `file:${path}`,
+      code: "X00",
+      level: "warning",
+      text: `Couldn't ${action} ${path}${plainReason(reason)}.`,
+    };
+  }
   const file = message.match(/^Couldn't (share|get|download) (.+?): (.*)$/);
   if (file) {
     const [, action, path, reason] = file;

@@ -1331,8 +1331,11 @@ export function Sidebar({
 
   const body = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      {/* Reserved, content-free lane for the macOS traffic lights */}
-      <div className="h-[var(--titlebar-height)] w-full shrink-0 bg-frame" />
+      {/* Reserved, content-free lane for the macOS traffic lights (docked
+          only: over the editor, it would be an empty band on its top bar) */}
+      {!peeking && (
+        <div className="h-[var(--titlebar-height)] w-full shrink-0 bg-frame" />
+      )}
       <div className="pane-header grid h-[var(--workspace-topbar-height)] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b px-3">
         <ContextMenu>
           <ContextMenuTrigger asChild>
@@ -1892,7 +1895,16 @@ function SidebarFlyout({
   useEffect(() => {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
-      if (r) setBox({ left: r.right, top: r.top, height: r.height });
+      // Within the window: a panel past its bottom gets the page scrolled
+      // (moving the whole app up) as soon as something low in it is focused.
+      if (r) {
+        const top = Math.max(0, r.top);
+        setBox({
+          left: r.right,
+          top,
+          height: Math.min(r.height, window.innerHeight - top),
+        });
+      }
     };
     place();
     window.addEventListener("resize", place);

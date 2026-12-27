@@ -402,7 +402,7 @@ export function CollabButton() {
                 </p>
               )}
               {warnings.length > 0 && (
-                <div className="space-y-1.5">
+                <div className="-mr-1 max-h-48 space-y-1.5 overflow-y-auto pr-1 [overflow-wrap:anywhere]">
                   {warnings.map((warning) => (
                     <div key={warning.id} className="flex gap-1.5 text-xs">
                       <AlertTriangleIcon

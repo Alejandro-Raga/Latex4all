@@ -1333,7 +1333,7 @@ export const useCollabStore = create<CollabState>()(
             },
             onSynced: (path) => {
               const { warnings } = useCollabStore.getState();
-              const ids = [`share:${path}`, `get:${path}`];
+              const ids = [`share:${path}`, `get:${path}`, `file:${path}`];
               if (warnings.some((w) => ids.includes(w.id))) {
                 useCollabStore.setState({
                   warnings: warnings.filter((w) => !ids.includes(w.id)),

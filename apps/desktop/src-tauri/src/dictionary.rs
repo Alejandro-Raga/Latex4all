@@ -67,6 +67,9 @@ mod macos {
         fn DCSCopyAvailableDictionaries() -> *const c_void;
         // Borrowed (not owned) CFStringRef; do not release.
         fn DCSDictionaryGetName(dictionary: *const c_void) -> CFStringRef;
+        // Borrowed too: the language it covers, as System Settings lists it
+        // ("English", "English Thesaurus", "Greek - English").
+        fn DCSDictionaryGetShortName(dictionary: *const c_void) -> CFStringRef;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -92,7 +95,13 @@ mod macos {
     /// and its entries are glosses in the other language — no use for "what
     /// does this word mean" in the language being written.
     fn is_bilingual(name: &str) -> bool {
-        name.contains('\u{2022}') || name.contains('/') || name.contains(" - ")
+        let lower = name.to_lowercase();
+        name.contains('\u{2022}')
+            || name.contains('/')
+            || name.contains(" - ")
+            // "Stavropoulos Oxford Greek-English Learners Dictionary"
+            || lower.contains("-english")
+            || lower.contains("english-")
     }
 
     /// Whether a dictionary's name says it covers `language`. Matching on the
@@ -111,6 +120,48 @@ mod macos {
         markers.iter().any(|marker| lower.contains(marker))
     }
 
+    /// How well a dictionary answers `language` (higher is better; `None`
+    /// when it doesn't). The short name names the language exactly —
+    /// "English", "English Thesaurus", "Spanish" — where a bilingual one
+    /// reads "Greek - English"; the full name is the fallback when a
+    /// dictionary has no short name. Among English ones, the variety being
+    /// written comes first (American for en-US, British otherwise).
+    fn rank(name: &str, short: Option<&str>, language: &str, thesaurus: bool) -> Option<u8> {
+        let lower = name.to_lowercase();
+        if lower.contains("wikipedia") {
+            // It answers nearly anything with an article stub.
+            return None;
+        }
+        let spanish = language.to_lowercase().starts_with("es");
+        match short.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(short) => {
+                let want = if spanish { "Spanish" } else { "English" };
+                let wanted = if thesaurus {
+                    format!("{want} Thesaurus")
+                } else {
+                    want.to_string()
+                };
+                if !short.eq_ignore_ascii_case(&wanted) {
+                    return None;
+                }
+            }
+            None => {
+                if lower.contains("thesaurus") != thesaurus
+                    || is_bilingual(name)
+                    || !covers_language(name, language)
+                {
+                    return None;
+                }
+            }
+        }
+        if spanish {
+            return Some(1);
+        }
+        let american = lower.contains("american");
+        let us = language.to_lowercase().replace('_', "-") == "en-us";
+        Some(if american == us { 2 } else { 1 })
+    }
+
     /// The best installed dictionary for `language` — a thesaurus when
     /// `thesaurus` is set, a defining dictionary otherwise.
     ///
@@ -127,7 +178,7 @@ mod macos {
             let mut values: Vec<*const c_void> = vec![std::ptr::null(); count.max(0) as usize];
             CFSetGetValues(dicts, values.as_mut_ptr());
 
-            let mut best: Option<*const c_void> = None;
+            let mut best: Option<(u8, *const c_void)> = None;
             for &d in &values {
                 if d.is_null() {
                     continue;
@@ -137,22 +188,18 @@ mod macos {
                     continue;
                 }
                 let name = CFString::wrap_under_get_rule(name_ref).to_string();
-                let lower = name.to_lowercase();
-                if lower.contains("thesaurus") != thesaurus
-                    || is_bilingual(&name)
-                    // Wikipedia answers nearly anything with an article stub,
-                    // which is not a definition.
-                    || lower.contains("wikipedia")
-                    || !covers_language(&name, language)
-                {
-                    continue;
+                let short_ref = DCSDictionaryGetShortName(d);
+                let short = (!short_ref.is_null())
+                    .then(|| CFString::wrap_under_get_rule(short_ref).to_string());
+                if let Some(score) = rank(&name, short.as_deref(), language, thesaurus) {
+                    if best.map_or(true, |(b, _)| score > b) {
+                        best = Some((score, d));
+                    }
                 }
-                best = Some(d);
-                break;
             }
 
             CFRelease(dicts);
-            best
+            best.map(|(_, d)| d)
         }
     }
 
@@ -198,6 +245,38 @@ mod macos {
                 "en-US"
             ));
             assert!(!covers_language("Оксфорд Қазақ Cөздігі", "en-US"));
+        }
+
+        #[test]
+        fn a_bilingual_dictionary_never_defines_english() {
+            let greek = "Stavropoulos Oxford Greek-English Learners Dictionary";
+            assert!(is_bilingual(greek));
+            assert_eq!(rank(greek, Some("Greek - English"), "en-US", false), None);
+            assert_eq!(rank(greek, None, "en-US", false), None);
+            assert_eq!(
+                rank("Oxford German Dictionary", Some("German - English"), "en-GB", false),
+                None
+            );
+        }
+
+        #[test]
+        fn the_variety_written_comes_first() {
+            let noad = "New Oxford American Dictionary";
+            let ode = "Oxford Dictionary of English";
+            let us = |n| rank(n, Some("English"), "en-US", false);
+            let gb = |n| rank(n, Some("English"), "en-GB", false);
+            assert!(us(noad) > us(ode));
+            assert!(gb(ode) > gb(noad));
+            assert!(rank("Oxford Thesaurus of English", Some("English Thesaurus"), "en-GB", true).is_some());
+            assert_eq!(rank(ode, Some("English"), "en-GB", true), None);
+            assert!(rank(
+                "Larousse Editorial Diccionario General de la Lengua Española",
+                Some("Spanish"),
+                "es",
+                false
+            )
+            .is_some());
+            assert_eq!(rank("Wikipedia", Some("Wikipedia"), "en-US", false), None);
         }
     }
 }

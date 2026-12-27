@@ -153,6 +153,16 @@ function conflictPath(path: string, taken: (path: string) => boolean) {
  * Text content syncs as it's typed; everything else is settled by
  * `reconcile`, which runs whenever either side's set of files changes.
  */
+/**
+ * A file system error saying the file isn't there (any more): deleted or
+ * moved by someone else between the listing and the change.
+ */
+export function isGone(message: string): boolean {
+  return /no such file or directory|os error 2\b|cannot find the (file|path)|ENOENT/i.test(
+    message,
+  );
+}
+
 export class ProjectSync {
   private readonly known: Map<string, KnownFile>;
   private running: Promise<void> | null = null;
@@ -610,22 +620,36 @@ export class ProjectSync {
     // Binary files put off until after opening: left alone this time round,
     // so an old copy on disk isn't taken for a change made here.
     const later = new Set<string>();
-    const guard = async (what: string, action: () => Promise<void>) => {
+    const guard = async (
+      what: string,
+      action: () => Promise<void>,
+      /**
+       * A file moved or deleted on disk: gone since the listing is nothing to
+       * do, and either way an earlier problem with it is over.
+       */
+      file?: string,
+    ) => {
       try {
         await action();
         wrote = true;
+        if (file) this.hooks.onSynced?.(file);
         return true;
       } catch (err) {
-        this.hooks.onError?.(
-          `${what}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        const message = err instanceof Error ? err.message : String(err);
+        if (file && isGone(message)) {
+          this.hooks.onSynced?.(file);
+          return false;
+        }
+        this.hooks.onError?.(`${what}: ${message}`);
         return false;
       }
     };
     const setAside = async (path: string) => {
       const aside = conflictPath(path, (p) => local.has(p) || placed.has(p));
-      return guard(`Couldn't keep your copy of ${path}`, () =>
-        this.workspace.move(path, aside),
+      return guard(
+        `Couldn't keep your copy of ${path}`,
+        () => this.workspace.move(path, aside),
+        path,
       );
     };
 
@@ -643,8 +667,10 @@ export class ProjectSync {
       }
       if (!shared) {
         if (local.has(known.path)) {
-          await guard(`Couldn't delete ${known.path}`, () =>
-            this.workspace.remove(known.path),
+          await guard(
+            `Couldn't delete ${known.path}`,
+            () => this.workspace.remove(known.path),
+            known.path,
           );
         }
         this.known.delete(fileId);
@@ -652,8 +678,10 @@ export class ProjectSync {
       }
       if (shared.path !== known.path && local.has(known.path)) {
         if (local.has(shared.path) && !(await setAside(shared.path))) continue;
-        const moved = await guard(`Couldn't move ${known.path}`, () =>
-          this.workspace.move(known.path, shared.path),
+        const moved = await guard(
+          `Couldn't move ${known.path}`,
+          () => this.workspace.move(known.path, shared.path),
+          known.path,
         );
         if (!moved) continue;
       }

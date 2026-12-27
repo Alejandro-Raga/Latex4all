@@ -252,8 +252,10 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Clip, not hidden: the page never scrolls, not even when a focused
+     element or scrollIntoView asks it to (which shifted the whole app up). */
   html {
-    @apply h-full overflow-hidden overscroll-none scroll-smooth;
+    @apply h-full overflow-clip overscroll-none scroll-smooth;
     /* macOS: the bar across the top, the window's buttons centred in it
        (placed 11px down in tauri.conf.json, 14px tall: 11px either side). */
     --titlebar-height: 36px;
@@ -261,7 +263,7 @@
     --workspace-topbar-height: 40px;
   }
   body {
-    @apply h-full overflow-hidden bg-background text-foreground;
+    @apply h-full overflow-clip bg-background text-foreground;
   }
   #root {
     @apply h-full overflow-hidden;

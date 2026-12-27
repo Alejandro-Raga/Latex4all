@@ -74,4 +74,17 @@ describe("sync warnings", () => {
       "Couldn't share a.pdf. Trying again in a few minutes.",
     );
   });
+
+  it("name a file once, without the system's full paths", () => {
+    const w = warningForError(
+      "Couldn't move generated/a.tex: failed to rename old path: /Users/me/p/generated/a.tex to new path: /Users/me/p/generated/a (2).tex with error: Permission denied (os error 13)",
+    );
+    expect(w?.id).toBe("file:generated/a.tex");
+    expect(w?.text).toBe("Couldn't move generated/a.tex.");
+    expect(
+      warningForError("Couldn't keep your copy of b.tex: os error 32")?.text,
+    ).toBe(
+      "Couldn't keep your copy of b.tex: another program has it open (Seafile, an editor or an antivirus).",
+    );
+  });
 });

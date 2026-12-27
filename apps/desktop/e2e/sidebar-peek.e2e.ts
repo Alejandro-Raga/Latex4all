@@ -27,6 +27,14 @@ test("folded, the files open over the editor without moving it", async ({
   await expect(files.getByText("Outline", { exact: true })).toBeVisible();
   // Over the editor: the editor keeps its place and size.
   expect(await editor.boundingBox()).toEqual(before);
+  // No empty band over the top bar: its header sits in the top bar's row.
+  const mid = async (l: ReturnType<typeof page.locator>) => {
+    const b = await l.boundingBox();
+    return b ? b.y + b.height / 2 : Number.NaN;
+  };
+  const header = files.getByRole("button", { name: "Rename project folder" });
+  const share = page.getByRole("button", { name: /^Share/ }).first();
+  expect(Math.abs((await mid(header)) - (await mid(share)))).toBeLessThan(6);
   await page.screenshot({ path: "test-results/sidebar-peek.png" });
 
   // A file picked: open, and the files out of the way again.
@@ -67,6 +75,14 @@ test("folded, the files open over the editor without moving it", async ({
   await expect(files).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(files).toBeVisible();
+
+  // Reopened with another file active: the app hasn't moved (the page
+  // itself never scrolls).
+  expect(await page.evaluate(() => document.body.scrollTop)).toBe(0);
+  const pinBox = await files
+    .getByRole("button", { name: "Dock sidebar" })
+    .boundingBox();
+  expect(pinBox?.y ?? -1).toBeGreaterThan(0);
 
   // The pin: docked beside the editor, which makes room for it.
   await files.getByRole("button", { name: "Dock sidebar" }).click();

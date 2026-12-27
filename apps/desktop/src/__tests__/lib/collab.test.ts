@@ -1425,6 +1425,34 @@ describe("files the sync couldn't settle", () => {
     expect(a.workspace.snapshot()).toEqual({ "notes.tex": many("a") });
   });
 
+  it("a file deleted here while it's moved isn't a problem", async () => {
+    const relay = new FakeRelay();
+    const a = new Device(
+      relay,
+      new FakeWorkspace(relay, { "main.tex": "x", "old.tex": "y" }),
+    );
+    await a.open();
+    const workspace = new FakeWorkspace(relay, {
+      "main.tex": "x",
+      "old.tex": "y",
+    });
+    const b = new Device(relay, workspace);
+    await b.open();
+    await settleAll(a, b);
+    // Renamed there; here, gone (deleted by hand) before the move.
+    let tried = 0;
+    workspace.move = async () => {
+      tried++;
+      throw new Error(
+        "failed to rename old path: /x/old.tex to new path: /x/new.tex with error: No such file or directory (os error 2)",
+      );
+    };
+    await a.workspace.userMoves("old.tex", "new.tex");
+    await settleAll(a, b);
+    expect(tried).toBeGreaterThan(0);
+    expect(b.errors.filter((m) => m.startsWith("Couldn't move"))).toEqual([]);
+  });
+
   it("junk an earlier version shared is taken out, and nobody's copy deleted", async () => {
     const relay = new FakeRelay();
     const a = new Device(relay, new FakeWorkspace(relay, { "main.tex": "x" }));
