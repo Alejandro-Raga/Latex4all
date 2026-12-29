@@ -906,6 +906,73 @@ if (scenario === "chat") {
   });
 }
 
+if (scenario === "chat-drawer") {
+  // The whole chat under a stand-in editor: two chats, the first with a
+  // long message of yours and a long reply.
+  Promise.all([
+    import("@/stores/claude-chat-store"),
+    import("@/components/claude-chat/claude-chat-drawer"),
+  ]).then(([{ useClaudeChatStore }, { ClaudeChatDrawer }]) => {
+    const user = (text: string) => ({
+      type: "user",
+      message: { role: "user", content: [{ type: "text", text }] },
+    });
+    const reply = (text: string) => ({
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "text", text }] },
+    });
+    const long = Array.from(
+      { length: 40 },
+      (_, i) => `Paragraph ${i + 1} of the answer, long enough to scroll.`,
+    ).join("\n\n");
+    const prompt = `[Selected text in main.tex:3-9]\n${Array.from(
+      { length: 12 },
+      (_, i) => `Line ${i + 1} of a long message, with pasted text in it.`,
+    ).join("\n")}`;
+    const chat = useClaudeChatStore.getState();
+    const first = chat.activeTabId;
+    chat.createTab();
+    const second = useClaudeChatStore.getState().activeTabId;
+    useClaudeChatStore.setState(
+      (s) =>
+        ({
+          tabs: s.tabs.map((t) =>
+            t.id === first
+              ? {
+                  ...t,
+                  title: "Long one",
+                  messages: [user(prompt), reply(long)],
+                }
+              : t.id === second
+                ? {
+                    ...t,
+                    title: "Short one",
+                    messages: [user("Hi"), reply("Hello")],
+                  }
+                : t,
+          ),
+          activeTabId: first,
+          messages: [user(prompt), reply(long)],
+        }) as never,
+    );
+    localStorage.setItem("latex4all-chat-open", "1");
+    root.render(
+      <ThemeProvider attribute="class" themes={THEME_IDS}>
+        <div
+          data-testid="pane"
+          className="relative flex flex-col bg-background"
+          style={{ width: 700, height: 800 }}
+        >
+          <div data-testid="code" className="min-h-0 flex-1">
+            code
+          </div>
+          <ClaudeChatDrawer />
+        </div>
+      </ThemeProvider>,
+    );
+  });
+}
+
 if (scenario === "library") {
   // Zotero and the vault side by side, no project open; with ?vault=1, a
   // small linked vault (papers, topics, ideas) for the map.

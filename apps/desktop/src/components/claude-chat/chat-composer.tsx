@@ -2076,7 +2076,7 @@ export const ChatComposer: FC<{
               rows={1}
             />
           )}
-          {!showBar && trailing}
+          {compact && trailing}
         </div>
 
         {/* One line however narrow: the less needed bits give way first. */}

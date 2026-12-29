@@ -224,6 +224,9 @@ export const ChatMessages: FC = () => {
   }, [displayMessages]);
   const lastUserRef = useRef<HTMLDivElement>(null);
   const [lastUserAbove, setLastUserAbove] = useState(false);
+  // Shown only on the way back up: reading down, the reply has the room.
+  const [scrollingUp, setScrollingUp] = useState(false);
+  const lastScrollTopRef = useRef(0);
   useEffect(() => {
     const el = lastUserRef.current;
     const root = viewportRef.current;
@@ -265,6 +268,10 @@ export const ChatMessages: FC = () => {
   const handleScroll = () => {
     if (!viewportRef.current) return;
     const el = viewportRef.current;
+    const delta = el.scrollTop - lastScrollTopRef.current;
+    lastScrollTopRef.current = el.scrollTop;
+    if (delta < -4) setScrollingUp(true);
+    else if (delta > 4) setScrollingUp(false);
     const isAtBottom =
       Math.abs(el.scrollHeight - el.scrollTop - el.clientHeight) < 50;
     if (!isAtBottom) {
@@ -280,28 +287,31 @@ export const ChatMessages: FC = () => {
     <>
       {/* A solid strip across the top, outside the scroll, so the reply
         never shows through around it. */}
-      {lastUser && lastUserAbove && (
-        <button
-          type="button"
-          onClick={() =>
-            lastUserRef.current?.scrollIntoView({
-              behavior: "smooth",
-              block: "start",
-            })
-          }
-          title="Go to your message"
-          className="absolute inset-x-0 top-0 z-10 block border-border border-b bg-background px-4 py-1.5 text-left text-muted-foreground text-xs shadow-[0_6px_8px_-6px_rgba(0,0,0,0.25)] hover:text-foreground"
-        >
-          <span
-            className={cn(
-              "mx-auto line-clamp-1 block w-full whitespace-pre-wrap px-2",
-              THREAD_MAX_WIDTH,
-            )}
+      {lastUser &&
+        lastUserAbove &&
+        scrollingUp &&
+        (viewportRef.current?.clientHeight ?? 0) >= PINNED_MIN_VIEW && (
+          <button
+            type="button"
+            onClick={() =>
+              lastUserRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              })
+            }
+            title="Go to your message"
+            className="absolute inset-x-0 top-0 z-10 block border-border border-b bg-background px-4 py-1.5 text-left text-muted-foreground text-xs shadow-[0_6px_8px_-6px_rgba(0,0,0,0.25)] hover:text-foreground"
           >
-            {lastUser.text}
-          </span>
-        </button>
-      )}
+            <span
+              className={cn(
+                "mx-auto block w-full truncate px-2",
+                THREAD_MAX_WIDTH,
+              )}
+            >
+              {pinnedPreview(lastUser.text)}
+            </span>
+          </button>
+        )}
       <div
         ref={viewportRef}
         onScroll={handleScroll}
@@ -368,6 +378,31 @@ const MessageBubble: FC<{
 // ─── User Message ───
 
 /** What you wrote in a message, without the context line above it. */
+/** Below this the chat is too short to spare a line for the pinned message. */
+const PINNED_MIN_VIEW = 200;
+
+/**
+ * Your message cut to one line for the pinned strip: the words you typed,
+ * leaving out attached context ([Lint error…], quotes, code blocks).
+ */
+export function pinnedPreview(text: string, max = 140): string {
+  const own = text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .split("\n")
+    .filter((line) => {
+      const t = line.trim();
+      return t && !/^\[.*\]$/.test(t) && !t.startsWith(">");
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const line = own || text.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 function userMessageText(message: ClaudeStreamMessage): string {
   if (message.type !== "user") return "";
   const raw = message.message?.content;
