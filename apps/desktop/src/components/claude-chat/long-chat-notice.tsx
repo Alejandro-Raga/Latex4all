@@ -42,7 +42,7 @@ export function LongChatNotice() {
   const newSession = useClaudeChatStore((s) => s.newSession);
   if (context < LONG_CHAT_TOKENS || streaming) return null;
   return (
-    <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-muted-foreground text-xs">
+    <div className="mx-auto flex w-full max-w-[44rem] items-center gap-2 px-6 pt-1.5 text-muted-foreground text-xs">
       <span className="min-w-0 flex-1">
         Long chat. Each step re-reads {Math.round(context / 1000)}k tokens.
       </span>
@@ -95,7 +95,7 @@ export function ClaudeLimitNotice() {
 
   if (out !== null) {
     return (
-      <div className="mx-3 mb-1 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs">
+      <div className="mx-auto mt-1.5 flex w-[calc(100%-1.5rem)] max-w-[42.5rem] flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs">
         <span className="min-w-0 flex-1">
           {serviceLabel(current)} hit its limit. It resets{" "}
           {resetsLabel(out, now)}.
@@ -159,7 +159,7 @@ export function ClaudeLimitNotice() {
   if (!full.length) return null;
   const almostOut = full.some(({ w }) => w.utilization >= 0.95);
   return (
-    <div className="mx-3 mb-1 flex items-center gap-3 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
+    <div className="mx-auto flex w-full max-w-[44rem] items-center gap-3 px-6 pt-1.5 text-xs">
       {full.map(({ label, w }) => (
         <LimitBar key={label} label={label} window={w} compact />
       ))}
@@ -186,7 +186,7 @@ export function HandoffNotice() {
   if (!tab || !h) return null;
   if (h.mode === "offer") {
     return (
-      <div className="mx-3 mb-1 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs">
+      <div className="mx-auto mt-1.5 flex w-[calc(100%-1.5rem)] max-w-[42.5rem] flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs">
         <span className="min-w-0 flex-1">
           {h.from} reached its usage limit
           {h.resume ? " in the middle of your request" : ""}.
@@ -202,7 +202,7 @@ export function HandoffNotice() {
     );
   }
   return (
-    <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-muted-foreground text-xs">
+    <div className="mx-auto flex w-full max-w-[44rem] items-center gap-2 px-6 pt-1.5 text-muted-foreground text-xs">
       <span className="min-w-0 flex-1">
         {`${h.from} is out${h.backAt ? ` until ${resetsLabel(h.backAt)}` : ""}; continuing with ${h.to}${h.backAt ? ", and back after" : ""}.`}
       </span>
@@ -225,7 +225,7 @@ export function WaitingNotice() {
   if (!tab?.waitingFor) return null;
   const { sendWaitingNow, cancelWaiting } = useClaudeChatStore.getState();
   return (
-    <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-xs">
+    <div className="mx-auto flex w-full max-w-[44rem] items-center gap-2 px-6 pt-1.5 text-xs">
       <span className="min-w-0 flex-1 text-muted-foreground">
         Waiting for “{tab.waitingFor}” to finish with this project; “
         {(tab.waitingText ?? "").slice(0, 60)}
@@ -272,7 +272,7 @@ export function TurnNotice() {
     }
   };
   return (
-    <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-xs">
+    <div className="mx-auto flex w-full max-w-[44rem] items-center gap-2 px-6 pt-1.5 text-xs">
       <span className="min-w-0 flex-1 truncate text-muted-foreground">
         This reply changed {turn.files.join(", ")}
       </span>
@@ -296,7 +296,7 @@ export function CitationNotice() {
   const keys = tab?.citationWarning;
   if (!tab || tab.isStreaming || !keys?.length) return null;
   return (
-    <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs">
+    <div className="mx-auto mt-1.5 flex w-[calc(100%-1.5rem)] max-w-[42.5rem] items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs">
       <span className="min-w-0 flex-1 truncate">
         This reply cites {keys.length === 1 ? "a key" : `${keys.length} keys`}{" "}
         not in your bibliography: {keys.join(", ")}

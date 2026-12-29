@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type FC,
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -324,7 +325,13 @@ function EffortControls({
   );
 }
 
-export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
+export const ChatComposer: FC<{
+  isOpen?: boolean;
+  /** The chat is folded to this box: one line until you use it. */
+  compact?: boolean;
+  /** Shown at the end of the line while compact (e.g. show the chat). */
+  trailing?: ReactNode;
+}> = ({ isOpen, compact = false, trailing }) => {
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
   const setChatError = useClaudeChatStore((s) => s._setError);
   const queueGuidance = useClaudeChatStore((s) => s.queueGuidance);
@@ -481,6 +488,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
   // Model picker state
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [textFocused, setTextFocused] = useState(false);
   const modelPickerRef = useRef<HTMLDivElement>(null);
   const modelButtonRef = useRef<HTMLButtonElement>(null);
   const providerModelListRef = useRef<HTMLDivElement>(null);
@@ -1442,16 +1450,26 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     selectedProviderCredential?.id,
   ]);
 
+  // Folded, the box is one line until it's in use.
+  const showBar =
+    !compact ||
+    textFocused ||
+    hasInput ||
+    isStreaming ||
+    modelPickerOpen ||
+    pendingAttachments.length > 0 ||
+    visibleQueuedGuidance.length > 0;
+
   return (
     <div
       ref={composerRef}
-      className="relative mx-auto w-full max-w-[44rem] shrink-0 px-4 pb-4"
+      className="relative mx-auto w-full max-w-[44rem] shrink-0 px-3 pt-1.5 pb-2"
       style={
         {
           "--composer-bg":
             "color-mix(in oklab, var(--color-muted) 30%, var(--color-background))",
-          "--composer-radius": "1.5rem",
-          "--composer-padding": "8px",
+          "--composer-radius": "1rem",
+          "--composer-padding": "6px",
         } as CSSProperties
       }
     >
@@ -2020,154 +2038,169 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
           </div>
         )}
 
-        {isDragOver ? (
-          <div className="flex min-h-10 items-center justify-center px-2.5 py-1 text-muted-foreground text-sm">
-            <PaperclipIcon className="mr-2 size-4" />
-            Drop files to attach
-          </div>
-        ) : (
-          <textarea
-            ref={textareaRef}
-            value={input}
-            onChange={handleInput}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            placeholder={
-              isStreaming
-                ? narrow
-                  ? "Add guidance…"
-                  : "Add guidance for the next turn…"
-                : narrow
-                  ? "Ask about your document…"
-                  : "Ask about your document. / for commands, @ to mention"
-            }
-            className="max-h-32 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base outline-none placeholder:text-muted-foreground/80"
-            rows={1}
-          />
-        )}
+        <div className="flex items-start gap-1">
+          {isDragOver ? (
+            <div className="flex min-h-10 flex-1 items-center justify-center px-2.5 py-1 text-muted-foreground text-sm">
+              <PaperclipIcon className="mr-2 size-4" />
+              Drop files to attach
+            </div>
+          ) : (
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={handleInput}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              placeholder={
+                isStreaming
+                  ? narrow
+                    ? "Add guidance…"
+                    : "Add guidance for the next turn…"
+                  : narrow
+                    ? "Ask about your document…"
+                    : "Ask about your document. / for commands, @ to mention"
+              }
+              onFocus={() => setTextFocused(true)}
+              onBlur={() => setTextFocused(false)}
+              className="max-h-32 min-h-8 w-full flex-1 resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none placeholder:text-muted-foreground/80"
+              rows={1}
+            />
+          )}
+          {!showBar && trailing}
+        </div>
 
         {/* One line however narrow: the less needed bits give way first. */}
-        <div className="@container/bar relative flex items-center justify-between gap-1 whitespace-nowrap">
-          {/* Attachments, model & settings selector */}
-          <div className="flex min-w-0 items-center gap-1">
-            <TooltipIconButton
-              tooltip="Attach files"
-              side="top"
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-7 rounded-full"
-              onClick={handleAttachFiles}
-              disabled={!projectRoot}
-            >
-              <PlusIcon className="size-4" />
-            </TooltipIconButton>
-            <button
-              ref={modelButtonRef}
-              type="button"
-              onClick={() => setModelPickerOpen((v) => !v)}
-              title="Switch provider or model"
-              className="flex h-7 min-w-[4.5rem] items-center gap-1.5 overflow-hidden rounded-full px-2 text-muted-foreground text-xs transition-colors hover:bg-muted hover:text-foreground"
-            >
-              {selectedEngine ? (
-                <>
-                  <BoxIcon className="size-3 shrink-0" />
-                  <span className="truncate">
-                    {ENGINE_LABELS[selectedEngine]}
-                  </span>
-                  {agentModels[selectedEngine] && (
-                    <span className="@[28rem]/bar:inline hidden max-w-32 truncate text-muted-foreground/60">
-                      {agentModels[selectedEngine]}
+        {showBar && (
+          <div
+            className="@container/bar relative flex items-center justify-between gap-1 whitespace-nowrap"
+            // Clicks here keep the text box focused, so the row stays.
+            onMouseDown={(e) => {
+              if (compact && e.target !== e.currentTarget) e.preventDefault();
+            }}
+          >
+            {/* Attachments, model & settings selector */}
+            <div className="flex min-w-0 items-center gap-1">
+              <TooltipIconButton
+                tooltip="Attach files"
+                side="top"
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 rounded-full"
+                onClick={handleAttachFiles}
+                disabled={!projectRoot}
+              >
+                <PlusIcon className="size-4" />
+              </TooltipIconButton>
+              <button
+                ref={modelButtonRef}
+                type="button"
+                onClick={() => setModelPickerOpen((v) => !v)}
+                title="Switch provider or model"
+                className="flex h-7 min-w-[4.5rem] items-center gap-1.5 overflow-hidden rounded-full px-2 text-muted-foreground text-xs transition-colors hover:bg-muted hover:text-foreground"
+              >
+                {selectedEngine ? (
+                  <>
+                    <BoxIcon className="size-3 shrink-0" />
+                    <span className="truncate">
+                      {ENGINE_LABELS[selectedEngine]}
                     </span>
-                  )}
-                  <ChevronDownIcon className="size-3 shrink-0" />
-                </>
-              ) : selectedProviderCredential ? (
-                <>
-                  {selectedProviderIconSrc ? (
-                    <img
-                      src={selectedProviderIconSrc}
-                      alt=""
-                      className="size-3.5 shrink-0 object-contain"
-                    />
-                  ) : (
+                    {agentModels[selectedEngine] && (
+                      <span className="@[28rem]/bar:inline hidden max-w-32 truncate text-muted-foreground/60">
+                        {agentModels[selectedEngine]}
+                      </span>
+                    )}
+                    <ChevronDownIcon className="size-3 shrink-0" />
+                  </>
+                ) : selectedProviderCredential ? (
+                  <>
+                    {selectedProviderIconSrc ? (
+                      <img
+                        src={selectedProviderIconSrc}
+                        alt=""
+                        className="size-3.5 shrink-0 object-contain"
+                      />
+                    ) : (
+                      <BoxIcon className="size-3" />
+                    )}
+                    <span className="@[30rem]/bar:inline hidden max-w-36 truncate">
+                      {selectedProviderDisplayName}
+                    </span>
+                    <span className="max-w-32 truncate text-muted-foreground/60">
+                      {directProviderModel}
+                    </span>
+                    <span className="@[34rem]/bar:inline hidden text-muted-foreground/60">
+                      {effortShortLabel(effortLevel)}
+                    </span>
+                    <ChevronDownIcon className="size-3 shrink-0" />
+                  </>
+                ) : showClaudeProvider ? (
+                  <>
+                    {claudeCodeIconSrc ? (
+                      <img
+                        src={claudeCodeIconSrc}
+                        alt=""
+                        className="size-3.5 shrink-0 object-contain"
+                      />
+                    ) : (
+                      <BoxIcon className="size-3" />
+                    )}
+                    <span className="@[30rem]/bar:inline hidden">
+                      Claude Code
+                    </span>
+                    <span className="max-w-32 truncate">
+                      {claudeModelDisplayName(selectedModel)}
+                    </span>
+                    <span className="@[34rem]/bar:inline hidden text-muted-foreground/60">
+                      {effortShortLabel(effortLevel)}
+                    </span>
+                    <ChevronDownIcon className="size-3 shrink-0" />
+                  </>
+                ) : (
+                  <>
                     <BoxIcon className="size-3" />
-                  )}
-                  <span className="@[30rem]/bar:inline hidden max-w-36 truncate">
-                    {selectedProviderDisplayName}
-                  </span>
-                  <span className="max-w-32 truncate text-muted-foreground/60">
-                    {directProviderModel}
-                  </span>
-                  <span className="@[34rem]/bar:inline hidden text-muted-foreground/60">
-                    {effortShortLabel(effortLevel)}
-                  </span>
-                  <ChevronDownIcon className="size-3 shrink-0" />
-                </>
-              ) : showClaudeProvider ? (
-                <>
-                  {claudeCodeIconSrc ? (
-                    <img
-                      src={claudeCodeIconSrc}
-                      alt=""
-                      className="size-3.5 shrink-0 object-contain"
-                    />
-                  ) : (
-                    <BoxIcon className="size-3" />
-                  )}
-                  <span className="@[30rem]/bar:inline hidden">
-                    Claude Code
-                  </span>
-                  <span className="max-w-32 truncate">
-                    {claudeModelDisplayName(selectedModel)}
-                  </span>
-                  <span className="@[34rem]/bar:inline hidden text-muted-foreground/60">
-                    {effortShortLabel(effortLevel)}
-                  </span>
-                  <ChevronDownIcon className="size-3 shrink-0" />
-                </>
-              ) : (
-                <>
-                  <BoxIcon className="size-3" />
-                  <span>Provider</span>
-                  <span className="text-muted-foreground/60">
-                    {setupStatus === "checking" ? "Loading" : "Select"}
-                  </span>
-                  <ChevronDownIcon className="size-3 shrink-0" />
-                </>
-              )}
-            </button>
-          </div>
+                    <span>Provider</span>
+                    <span className="text-muted-foreground/60">
+                      {setupStatus === "checking" ? "Loading" : "Select"}
+                    </span>
+                    <ChevronDownIcon className="size-3 shrink-0" />
+                  </>
+                )}
+              </button>
+            </div>
 
-          <div className="flex shrink-0 items-center gap-1">
-            <RequestWeight />
-            <TooltipIconButton
-              tooltip={
-                isStreaming && !hasInput
-                  ? "Stop"
-                  : isStreaming
-                    ? "Queue guidance"
-                    : "Send"
-              }
-              side="top"
-              variant="default"
-              size="icon"
-              className="size-7 rounded-full"
-              onClick={
-                isStreaming && !hasInput
-                  ? () => void cancelExecution(activeTabId)
-                  : handleSend
-              }
-              disabled={!isStreaming && (!hasInput || !providerSelectionReady)}
-            >
-              {isStreaming && !hasInput ? (
-                <SquareIcon className="size-3.5 fill-current" />
-              ) : (
-                <ArrowUpIcon className="size-4" />
-              )}
-            </TooltipIconButton>
+            <div className="flex shrink-0 items-center gap-1">
+              <RequestWeight />
+              <TooltipIconButton
+                tooltip={
+                  isStreaming && !hasInput
+                    ? "Stop"
+                    : isStreaming
+                      ? "Queue guidance"
+                      : "Send"
+                }
+                side="top"
+                variant="default"
+                size="icon"
+                className="size-7 rounded-full"
+                onClick={
+                  isStreaming && !hasInput
+                    ? () => void cancelExecution(activeTabId)
+                    : handleSend
+                }
+                disabled={
+                  !isStreaming && (!hasInput || !providerSelectionReady)
+                }
+              >
+                {isStreaming && !hasInput ? (
+                  <SquareIcon className="size-3.5 fill-current" />
+                ) : (
+                  <ArrowUpIcon className="size-4" />
+                )}
+              </TooltipIconButton>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

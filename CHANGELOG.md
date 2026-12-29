@@ -21,6 +21,10 @@ tag.
 
 ## [Unreleased]
 
+- The AI chat sits under the editor instead of covering it: the code makes
+  room, and you can drag the top edge to resize it. Folded, it's just the
+  message box. Your last message stays pinned as a clean strip at the top, and
+  the chat has a single header row.
 - The Gradient background now works on the retro themes, washed in each
   theme's own band colors.
 - Ten new themes under **Thematic**: Blueprint, Chalkboard, Library,

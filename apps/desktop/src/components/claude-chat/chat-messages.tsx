@@ -277,70 +277,73 @@ export const ChatMessages: FC = () => {
   };
 
   return (
-    <div
-      ref={viewportRef}
-      onScroll={handleScroll}
-      className="absolute inset-0 overflow-y-auto scroll-smooth px-4 pt-4"
-    >
-      {displayMessages.length === 0 &&
-        pendingGuidance.length === 0 &&
-        !isStreaming && (
-          <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
-            Ask Claude about your document.
-          </div>
-        )}
-
+    <>
+      {/* A solid strip across the top, outside the scroll, so the reply
+        never shows through around it. */}
       {lastUser && lastUserAbove && (
-        <div className="sticky top-0 z-10 h-0">
-          <button
-            type="button"
-            onClick={() =>
-              lastUserRef.current?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              })
-            }
-            title="Go to your message"
+        <button
+          type="button"
+          onClick={() =>
+            lastUserRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "start",
+            })
+          }
+          title="Go to your message"
+          className="absolute inset-x-0 top-0 z-10 block border-border border-b bg-background px-4 py-1.5 text-left text-muted-foreground text-xs shadow-[0_6px_8px_-6px_rgba(0,0,0,0.25)] hover:text-foreground"
+        >
+          <span
             className={cn(
-              "absolute inset-x-0 top-0 mx-auto block w-full rounded-lg border border-border bg-muted/95 px-3 py-1.5 text-left text-foreground text-xs shadow-sm backdrop-blur hover:bg-muted",
+              "mx-auto line-clamp-1 block w-full whitespace-pre-wrap px-2",
               THREAD_MAX_WIDTH,
             )}
           >
-            <span className="line-clamp-2 whitespace-pre-wrap">
-              {lastUser.text}
-            </span>
-          </button>
-        </div>
+            {lastUser.text}
+          </span>
+        </button>
       )}
+      <div
+        ref={viewportRef}
+        onScroll={handleScroll}
+        className="absolute inset-0 overflow-y-auto scroll-smooth px-4 pt-2"
+      >
+        {displayMessages.length === 0 &&
+          pendingGuidance.length === 0 &&
+          !isStreaming && (
+            <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
+              Ask Claude about your document.
+            </div>
+          )}
 
-      {displayMessages.map((msg, idx) => (
-        <div
-          key={idx}
-          ref={idx === lastUser?.index ? lastUserRef : undefined}
-          className={cn("mx-auto w-full", THREAD_MAX_WIDTH)}
-        >
-          <MessageBubble message={msg} toolResultMap={toolResultMap} />
-        </div>
-      ))}
+        {displayMessages.map((msg, idx) => (
+          <div
+            key={idx}
+            ref={idx === lastUser?.index ? lastUserRef : undefined}
+            className={cn("mx-auto w-full", THREAD_MAX_WIDTH)}
+          >
+            <MessageBubble message={msg} toolResultMap={toolResultMap} />
+          </div>
+        ))}
 
-      {isStreaming && (
-        <div className={cn("mx-auto w-full px-2", THREAD_MAX_WIDTH)}>
-          <StreamingIndicator
-            startedAt={streamingStartedAt}
-            onStop={stopThis}
-          />
-        </div>
-      )}
+        {isStreaming && (
+          <div className={cn("mx-auto w-full px-2", THREAD_MAX_WIDTH)}>
+            <StreamingIndicator
+              startedAt={streamingStartedAt}
+              onStop={stopThis}
+            />
+          </div>
+        )}
 
-      {pendingGuidance.map((guidance) => (
-        <div
-          key={guidance.id}
-          className={cn("mx-auto w-full", THREAD_MAX_WIDTH)}
-        >
-          <PendingGuidanceMessage guidance={guidance} />
-        </div>
-      ))}
-    </div>
+        {pendingGuidance.map((guidance) => (
+          <div
+            key={guidance.id}
+            className={cn("mx-auto w-full", THREAD_MAX_WIDTH)}
+          >
+            <PendingGuidanceMessage guidance={guidance} />
+          </div>
+        ))}
+      </div>
+    </>
   );
 };
 

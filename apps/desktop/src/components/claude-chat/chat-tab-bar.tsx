@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { HistoryIcon, PlusIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useClaudeChatStore, type TabState } from "@/stores/claude-chat-store";
 import { useChatSessionsPanel } from "./chat-sessions-panel";
 import { RenameInput } from "./rename-input";
 
-export function ChatTabBar() {
+/** The chat's one header row: its tabs, then New, Chats and `actions`. */
+export function ChatTabBar({ actions }: { actions?: ReactNode }) {
   const tabs = useClaudeChatStore((s) => s.tabs);
   const activeTabId = useClaudeChatStore((s) => s.activeTabId);
   const setActiveTab = useClaudeChatStore((s) => s.setActiveTab);
@@ -99,12 +106,13 @@ export function ChatTabBar() {
           />
         ))}
       </div>
-      <div className="flex shrink-0 items-center gap-0.5 pr-3">
+      <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
         <button
           type="button"
           onClick={handleCreate}
           className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label="New tab"
+          aria-label="New chat"
+          title="New chat"
         >
           <PlusIcon className="size-3.5" />
         </button>
@@ -116,8 +124,9 @@ export function ChatTabBar() {
           title="Chats"
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <HistoryIcon className="size-4" />
+          <HistoryIcon className="size-3.5" />
         </button>
+        {actions}
       </div>
     </div>
   );

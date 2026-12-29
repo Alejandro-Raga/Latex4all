@@ -1846,7 +1846,7 @@ export function LatexEditor() {
   const isImage = !isTextFile && !isPdf && !!activeFile;
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-background">
+    <div className="relative flex h-full min-w-0 flex-col bg-background">
       {/* Toolbar — adapts to file type */}
       <EditorToolbar
         editorView={viewRef}
@@ -1927,7 +1927,7 @@ export function LatexEditor() {
           </div>
         </div>
       )}
-      {/* Main content area — single wrapper keeps ClaudeChatDrawer stable */}
+      {/* Main content area */}
       <div
         ref={isPdf || isImage ? undefined : parentRef}
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -2264,8 +2264,6 @@ export function LatexEditor() {
             )}
           </>
         )}
-        {/* Chat drawer — single stable instance across all file types */}
-        <ClaudeChatDrawer />
       </div>
       {/* Text-editor-only bottom panels */}
       {!isPdf &&
@@ -2315,6 +2313,9 @@ export function LatexEditor() {
           onUndo={() => handleUndoAllRef.current()}
         />
       )}
+      {/* AI chat, split under the editor — one stable instance across all
+          file types */}
+      <ClaudeChatDrawer />
       {/* History label dialog */}
       <Dialog
         open={historyLabelDialogOpen}
