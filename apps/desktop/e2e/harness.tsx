@@ -955,6 +955,48 @@ if (scenario === "chat-drawer") {
           messages: [user(prompt), reply(long)],
         }) as never,
     );
+    if (params.get("running")) {
+      // Claude waiting on a long command, piped to tail.
+      const ask = [
+        user(prompt),
+        {
+          type: "assistant",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: "toolu_run",
+                name: "Bash",
+                input: {
+                  command:
+                    "SAMPLE=_us20 analysis/run -u analysis/coverage_by_journal.py | tail -45",
+                  description: "Coverage by journal",
+                },
+              },
+            ],
+          },
+        },
+      ];
+      useClaudeChatStore.setState(
+        (s) =>
+          ({
+            tabs: s.tabs.map((t) =>
+              t.id === first
+                ? {
+                    ...t,
+                    messages: ask,
+                    isStreaming: true,
+                    streamingStartedAt: Date.now(),
+                  }
+                : t,
+            ),
+            messages: ask,
+            isStreaming: true,
+            streamingStartedAt: Date.now(),
+          }) as never,
+      );
+    }
     localStorage.setItem("latex4all-chat-open", "1");
     root.render(
       <ThemeProvider attribute="class" themes={THEME_IDS}>

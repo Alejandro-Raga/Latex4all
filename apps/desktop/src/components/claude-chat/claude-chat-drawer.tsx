@@ -15,7 +15,7 @@ import {
 } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useClaudeEvents } from "@/hooks/use-claude-events";
-import { ChatMessages } from "./chat-messages";
+import { ChatMessages, FoldedActivity } from "./chat-messages";
 import { ChatComposer } from "./chat-composer";
 import { ChatSessionsPanel } from "./chat-sessions-panel";
 import { CompareDialog, CompareView } from "./compare-view";
@@ -273,6 +273,7 @@ export function ClaudeChatDrawer() {
           <LongChatNotice />
         </>
       )}
+      {!showThread && <FoldedActivity onShow={() => setIsOpen(true)} />}
       <ChatComposer
         isOpen={isOpen}
         compact={!showThread}

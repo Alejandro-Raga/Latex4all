@@ -188,18 +188,31 @@ const BashWidget: FC<{
         <code className="min-w-0 truncate text-emerald-700 text-xs dark:text-emerald-300">
           {prefix} {truncate(command, 80)}
         </code>
-        {result &&
-          (expanded ? (
-            <ChevronDownIcon className="ml-auto size-3.5 text-muted-foreground" />
-          ) : (
-            <ChevronRightIcon className="ml-auto size-3.5 text-muted-foreground" />
-          ))}
+        {expanded ? (
+          <ChevronDownIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRightIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+        )}
       </button>
-      {expanded && resultContent && (
-        <div className="max-h-40 overflow-auto border-border/50 border-t px-3 py-2">
-          <pre className="whitespace-pre-wrap font-mono text-muted-foreground text-xs">
-            {truncate(resultContent, 2000)}
-          </pre>
+      {expanded && (
+        <div className="max-h-60 overflow-auto border-border/50 border-t px-3 py-2">
+          {/* The whole command, so a long one can be read while it runs. */}
+          {(command.length > 80 || command.includes("\n") || !result) && (
+            <pre className="mb-2 whitespace-pre-wrap break-all font-mono text-emerald-700 text-xs dark:text-emerald-300">
+              {prefix} {input?.command || command}
+            </pre>
+          )}
+          {resultContent ? (
+            <pre className="whitespace-pre-wrap font-mono text-muted-foreground text-xs">
+              {truncate(resultContent, 2000)}
+            </pre>
+          ) : (
+            !result && (
+              <p className="text-muted-foreground text-xs">
+                No output yet. It shows when the command ends.
+              </p>
+            )
+          )}
         </div>
       )}
     </div>

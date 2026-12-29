@@ -26,6 +26,11 @@ tag.
   message box. ⌘J (Ctrl+J) shows or hides it from anywhere, and Esc in the
   message box folds it. Your last message pins as one line at the top only
   when you scroll back up, so a long message no longer hides the reply.
+- While Claude runs a command, the chat says what is running and for how
+  long, instead of "Thinking…". Past half a minute it says the job is still
+  going (database queries can take minutes) and, when the command prints only
+  at the end, that its output comes then. A command's row opens while it
+  runs, to read it whole. Folded, the chat keeps one line of this status.
 - The Gradient background now works on the retro themes, washed in each
   theme's own band colors.
 - Ten new themes under **Thematic**: Blueprint, Chalkboard, Library,

@@ -18,6 +18,7 @@ import {
   CheckIcon,
   CopyIcon,
   CornerDownRightIcon,
+  LoaderIcon,
 } from "lucide-react";
 import {
   useClaudeChatStore,
@@ -34,13 +35,145 @@ import { ThinkingWidget, ToolWidget } from "./tool-widgets";
 
 /** Past this with no answer, Stop is pointed out (a stuck request). */
 const SLOW_SECONDS = 90;
+/** A command running this long gets a word that it is working, not stuck. */
+const LONG_COMMAND_SECONDS = 30;
+
+/** A tool Claude has started and that hasn't answered yet. */
+export interface RunningTool {
+  id: string;
+  name: string;
+  input: Record<string, unknown> | undefined;
+}
+
+const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
+
+/** What the running tool is doing, in a few words. */
+export function describeTool(tool: RunningTool): string {
+  const input = tool.input ?? {};
+  const str = (k: string) =>
+    typeof input[k] === "string" ? (input[k] as string) : "";
+  const file = (str("file_path") || str("path")).split("/").pop() ?? "";
+  if (SHELL_TOOLS.has(tool.name)) {
+    const what = str("description") || str("command").split("\n")[0];
+    return what ? `Running: ${what}` : "Running a command";
+  }
+  switch (tool.name) {
+    case "Read":
+      return file ? `Reading ${file}` : "Reading a file";
+    case "Edit":
+    case "MultiEdit":
+    case "Write":
+      return file ? `Editing ${file}` : "Editing a file";
+    case "Grep":
+    case "Glob":
+      return "Searching the project";
+    case "WebSearch":
+      return "Searching the web";
+    case "WebFetch":
+      return "Reading a web page";
+    case "Task":
+    case "Agent":
+      return "A helper is working";
+    default:
+      return `Using ${tool.name}`;
+  }
+}
+
+/** Its output only comes at the end (piped to tail, or into a file). */
+export function outputAtEnd(command: string): boolean {
+  return /\|\s*tail\b|[^0-9&>]>\s*[^&\s]|\s>>/.test(command);
+}
+
+export function formatElapsed(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `${m}m ${seconds % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+/** The tool Claude is waiting on right now, if any: the last one it asked
+ * for that has no answer yet (null while it thinks or writes). */
+export function useRunningTool(): RunningTool | null {
+  const messages = useClaudeChatStore((s) => s.messages);
+  const isStreaming = useClaudeChatStore((s) => s.isStreaming);
+  return useMemo(() => {
+    if (!isStreaming || !messages) return null;
+    const answered = new Set<string>();
+    for (const msg of messages) {
+      if (msg.type === "user" && Array.isArray(msg.message?.content)) {
+        for (const b of msg.message.content) {
+          if (b.type === "tool_result" && b.tool_use_id)
+            answered.add(b.tool_use_id);
+        }
+      }
+    }
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg.type !== "assistant" || !Array.isArray(msg.message?.content))
+        continue;
+      const blocks = msg.message.content;
+      for (let j = blocks.length - 1; j >= 0; j--) {
+        const b = blocks[j] as ContentBlock & {
+          id?: string;
+          name?: string;
+          input?: Record<string, unknown>;
+        };
+        if (b.type !== "tool_use" || !b.id) continue;
+        if (answered.has(b.id)) return null;
+        return { id: b.id, name: b.name ?? "tool", input: b.input };
+      }
+      return null;
+    }
+    return null;
+  }, [messages, isStreaming]);
+}
+
+/** One line for the folded chat: what Claude is doing, and for how long. */
+export const FoldedActivity: FC<{ onShow: () => void }> = ({ onShow }) => {
+  const isStreaming = useClaudeChatStore((s) => s.isStreaming);
+  const startedAt = useClaudeChatStore((s) => s.streamingStartedAt);
+  const running = useRunningTool();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!isStreaming) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [isStreaming]);
+  if (!isStreaming) return null;
+  const secs = startedAt
+    ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+    : 0;
+  return (
+    <button
+      type="button"
+      onClick={onShow}
+      title="Show chat"
+      className="mx-auto flex w-full max-w-[44rem] items-center gap-1.5 px-6 pt-1.5 text-left text-muted-foreground text-xs hover:text-foreground"
+    >
+      <LoaderIcon className="size-3 shrink-0 animate-spin" />
+      <span className="min-w-0 truncate">
+        {running ? describeTool(running) : "Thinking…"}
+      </span>
+      <span className="shrink-0 tabular-nums opacity-60">
+        {formatElapsed(secs)}
+      </span>
+    </button>
+  );
+};
 
 const StreamingIndicator: FC<{
   startedAt: number | null;
+  running: RunningTool | null;
   onStop: () => void;
-}> = memo(({ startedAt, onStop }) => {
+}> = memo(({ startedAt, running, onStop }) => {
+  // When the running tool started: first seen here (the stream has no times).
+  const toolStartRef = useRef<{ id: string; at: number } | null>(null);
+  if (running && toolStartRef.current?.id !== running.id) {
+    toolStartRef.current = { id: running.id, at: Date.now() };
+  }
+  const since = running ? toolStartRef.current!.at : startedAt;
   const calculateElapsed = () =>
-    startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+    since ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : 0;
 
   const [elapsed, setElapsed] = useState(calculateElapsed);
 
@@ -50,44 +183,65 @@ const StreamingIndicator: FC<{
       setElapsed(calculateElapsed());
     }, 1000);
     return () => clearInterval(timer);
-  }, [startedAt]);
+  }, [since]);
+
+  const shell = running && SHELL_TOOLS.has(running.name);
+  const command =
+    shell && typeof running.input?.command === "string"
+      ? running.input.command
+      : "";
+  const long = shell && elapsed >= LONG_COMMAND_SECONDS;
+  // A long command is waiting on its work; Stop is offered, not urged.
+  const urgeStop = !running && elapsed >= SLOW_SECONDS;
 
   return (
-    <div className="flex items-center gap-1.5 px-1 py-1.5 text-muted-foreground">
-      <div className="flex gap-0.5">
-        <span
-          className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50"
-          style={{ animationDelay: "0ms" }}
-        />
-        <span
-          className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50"
-          style={{ animationDelay: "150ms" }}
-        />
-        <span
-          className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50"
-          style={{ animationDelay: "300ms" }}
-        />
-      </div>
-      <span className="text-sm">
-        Thinking...
-        {elapsed >= 3 && (
-          <span className="ml-1 text-muted-foreground/60 text-xs">
-            {elapsed}s
+    <div className="px-1 py-1.5 text-muted-foreground" aria-live="polite">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {running ? (
+          <LoaderIcon className="size-3.5 shrink-0 animate-spin" />
+        ) : (
+          <div className="flex shrink-0 gap-0.5">
+            <span
+              className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50"
+              style={{ animationDelay: "0ms" }}
+            />
+            <span
+              className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50"
+              style={{ animationDelay: "150ms" }}
+            />
+            <span
+              className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50"
+              style={{ animationDelay: "300ms" }}
+            />
+          </div>
+        )}
+        <span className="min-w-0 truncate text-sm" title={command || undefined}>
+          {running ? describeTool(running) : "Thinking…"}
+        </span>
+        {(running || elapsed >= 3) && (
+          <span className="shrink-0 text-muted-foreground/60 text-xs tabular-nums">
+            {formatElapsed(elapsed)}
           </span>
         )}
-      </span>
-      <button
-        type="button"
-        onClick={onStop}
-        className={cn(
-          "ml-1 rounded px-1.5 py-0.5 text-xs hover:bg-muted",
-          elapsed >= SLOW_SECONDS
-            ? "font-medium text-foreground"
-            : "text-muted-foreground/60",
-        )}
-      >
-        Stop
-      </button>
+        <button
+          type="button"
+          onClick={onStop}
+          className={cn(
+            "ml-1 shrink-0 rounded px-1.5 py-0.5 text-xs hover:bg-muted",
+            urgeStop
+              ? "font-medium text-foreground"
+              : "text-muted-foreground/60",
+          )}
+        >
+          Stop
+        </button>
+      </div>
+      {long && (
+        <p className="mt-0.5 pl-5 text-muted-foreground/70 text-xs">
+          Still running. Long jobs, like database queries, can take minutes.
+          {outputAtEnd(command) && " Its output shows when it ends."}
+        </p>
+      )}
     </div>
   );
 });
@@ -172,6 +326,8 @@ export const ChatMessages: FC = () => {
     }
     return map;
   }, [messages]);
+
+  const runningTool = useRunningTool();
 
   // Filter displayable messages
   const displayMessages = useMemo(() => {
@@ -339,6 +495,7 @@ export const ChatMessages: FC = () => {
           <div className={cn("mx-auto w-full px-2", THREAD_MAX_WIDTH)}>
             <StreamingIndicator
               startedAt={streamingStartedAt}
+              running={runningTool}
               onStop={stopThis}
             />
           </div>
