@@ -331,7 +331,9 @@ export const ChatComposer: FC<{
   compact?: boolean;
   /** Shown at the end of the line while compact (e.g. show the chat). */
   trailing?: ReactNode;
-}> = ({ isOpen, compact = false, trailing }) => {
+  /** Esc in the box, with nothing else to close (folds the chat). */
+  onEscape?: () => void;
+}> = ({ isOpen, compact = false, trailing, onEscape }) => {
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
   const setChatError = useClaudeChatStore((s) => s._setError);
   const queueGuidance = useClaudeChatStore((s) => s.queueGuidance);
@@ -1285,6 +1287,12 @@ export const ChatComposer: FC<{
         }
       }
 
+      if (e.key === "Escape" && onEscape && !modelPickerOpen) {
+        e.preventDefault();
+        onEscape();
+        return;
+      }
+
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         handleSend();
@@ -1304,6 +1312,8 @@ export const ChatComposer: FC<{
       mentionIndex,
       selectMention,
       slashQuery,
+      onEscape,
+      modelPickerOpen,
     ],
   );
 

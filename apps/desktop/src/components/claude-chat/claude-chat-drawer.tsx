@@ -35,6 +35,8 @@ const DEFAULT_HEIGHT = 340;
 const MAX_SHARE = 0.75;
 const HEIGHT_KEY = "latex4all-chat-height";
 const OPEN_KEY = "latex4all-chat-open";
+const IS_MAC = navigator.platform.startsWith("Mac");
+const TOGGLE_KEY = IS_MAC ? "⌘J" : "Ctrl+J";
 
 function savedHeight(): number {
   const n = Number(localStorage.getItem(HEIGHT_KEY));
@@ -166,6 +168,25 @@ export function ClaudeChatDrawer() {
   }, []);
 
   const showThread = isOpen || isExpanded;
+  const fold = useCallback(() => {
+    setIsExpanded(false);
+    setIsOpen(false);
+  }, [setIsOpen]);
+
+  // ⌘J / Ctrl+J shows or hides the chat, from anywhere.
+  const showThreadRef = useRef(showThread);
+  showThreadRef.current = showThread;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+      if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j") return;
+      e.preventDefault();
+      if (showThreadRef.current) fold();
+      else setIsOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fold, setIsOpen]);
 
   return (
     <div
@@ -215,13 +236,7 @@ export function ClaudeChatDrawer() {
                   <Maximize2Icon className="size-3.5" />
                 )}
               </HeaderButton>
-              <HeaderButton
-                label="Hide chat"
-                onClick={() => {
-                  setIsExpanded(false);
-                  setIsOpen(false);
-                }}
-              >
+              <HeaderButton label={`Hide chat (${TOGGLE_KEY})`} onClick={fold}>
                 <ChevronDownIcon className="size-4" />
               </HeaderButton>
             </>
@@ -261,8 +276,12 @@ export function ClaudeChatDrawer() {
       <ChatComposer
         isOpen={isOpen}
         compact={!showThread}
+        onEscape={showThread ? fold : undefined}
         trailing={
-          <HeaderButton label="Show chat" onClick={() => setIsOpen(true)}>
+          <HeaderButton
+            label={`Show chat (${TOGGLE_KEY})`}
+            onClick={() => setIsOpen(true)}
+          >
             <ChevronUpIcon className="size-4" />
           </HeaderButton>
         }
