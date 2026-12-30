@@ -21,6 +21,15 @@ tag.
 
 ## [Unreleased]
 
+- A new app icon: a page with a pen nib. On the Mac it follows the Dark,
+  Tinted and Clear icon styles. Settings → Appearance → App icon offers four
+  more colors.
+- Many themes have a faint texture on the side columns: paper grain, scan
+  lines, a drafting grid, a film strip and more. Settings → Appearance →
+  Texture turns it off.
+- A new theme under Thematic: Ocean Drive, neon pink and teal on a night sea.
+- The side columns, sidebars and header rows stand apart from the page and
+  from each other in every theme, with or without the Gradient background.
 - The AI chat sits under the editor instead of covering it: the code makes
   room, and you can drag the top edge to resize it. Folded, it's just the
   message box. ⌘J (Ctrl+J) shows or hides it from anywhere, and Esc in the
