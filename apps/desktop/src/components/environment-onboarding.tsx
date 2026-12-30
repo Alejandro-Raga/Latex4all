@@ -39,6 +39,7 @@ import { ZoteroApiKeyDialog } from "@/components/workspace/zotero-api-key-dialog
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import { useDictionaryStore } from "@/stores/dictionary-store";
 import { useLanguageToolStore } from "@/stores/language-tool-store";
+import { appIconSrc } from "@/lib/app-icon";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { useZoteroStore } from "@/stores/zotero-store";
@@ -114,6 +115,7 @@ export function EnvironmentOnboarding() {
   const installGrammar = useLanguageToolStore((s) => s.install);
   const startGrammar = useLanguageToolStore((s) => s.start);
   const grammarCheckEnabled = useSettingsStore((s) => s.grammarCheckEnabled);
+  const appIcon = useSettingsStore((s) => s.appIcon);
 
   const zoteroConnected = useZoteroStore((s) => s.isAuthenticated);
   const zoteroUsername = useZoteroStore((s) => s.username);
@@ -293,7 +295,7 @@ export function EnvironmentOnboarding() {
               there is no other way out of this dialog. */}
           <div className="flex shrink-0 flex-col items-center px-6 pt-6 pb-4 text-center">
             <img
-              src="/icon-192.png"
+              src={appIconSrc(appIcon)}
               alt="Latex4All"
               className="size-14 object-contain"
             />

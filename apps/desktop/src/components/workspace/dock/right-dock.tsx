@@ -193,7 +193,7 @@ export function DockRail() {
   return (
     <nav
       aria-label="Side panels"
-      className="pane-header flex w-10 shrink-0 flex-col items-center gap-1 border-l pt-[calc(var(--titlebar-height)+6px)]"
+      className="dock-rail pane-header flex w-10 shrink-0 flex-col items-center gap-1 border-l pt-[calc(var(--titlebar-height)+6px)]"
     >
       {DOCK_PANELS.map((panel) => {
         const { label, icon: Icon } = DOCK_INFO[panel];

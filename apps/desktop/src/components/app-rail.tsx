@@ -19,6 +19,8 @@ import {
 import { useState } from "react";
 import { useBugReport } from "@/components/bug-report-dialog";
 import { ThemeMenu } from "@/components/theme-picker";
+import { appIconSrc } from "@/lib/app-icon";
+import { useSettingsStore } from "@/stores/settings-store";
 import { cn } from "@/lib/utils";
 import { IS_IPAD } from "@/lib/platform";
 import { useDocumentStore } from "@/stores/document-store";
@@ -100,6 +102,7 @@ function RailButton({
 
 export function AppRail() {
   const [wide, setWide] = useWide();
+  const appIcon = useSettingsStore((s) => s.appIcon);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const away = useNav((s) => s.away);
   const section = useNav((s) => s.section);
@@ -137,7 +140,7 @@ export function AppRail() {
       >
         {wide && (
           <span className="flex min-w-0 items-center gap-2">
-            <img src="/icon-192.png" alt="" className="size-5" />
+            <img src={appIconSrc(appIcon)} alt="" className="size-5" />
             <span className="truncate font-semibold text-sm">Latex4All</span>
           </span>
         )}

@@ -295,23 +295,79 @@ fn resolve_editor_cli(cli: &str) -> Result<String, String> {
     Ok(cli.to_string())
 }
 
+/// The Dock's icon while the app runs: a picture of one's own, or none for
+/// the bundle's. The bundle's is layered (icons/Icon.icon), so macOS draws it
+/// dark, tinted or clear with the system; a picture set here is drawn as it
+/// is, which is why the default color leaves the bundle's in place.
 #[cfg(target_os = "macos")]
-fn set_macos_app_icon() {
+fn set_macos_app_icon(png: Option<&[u8]>) {
     use objc2::{AnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::NSData;
 
-    let icon_bytes = include_bytes!("../icons/icon.png");
-
-    if let Some(mtm) = MainThreadMarker::new() {
-        unsafe {
-            let data = NSData::with_bytes(icon_bytes);
-            if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
-                let app = NSApplication::sharedApplication(mtm);
-                app.setApplicationIconImage(Some(&image));
-            }
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let Some(png) = png else {
+        unsafe { app.setApplicationIconImage(None) };
+        return;
+    };
+    unsafe {
+        let data = NSData::with_bytes(png);
+        if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+            app.setApplicationIconImage(Some(&image));
         }
     }
+}
+
+/// The app icon's colors (Settings → Appearance → App icon), as pictures:
+/// the macOS grid for the Dock, edge to edge for windows elsewhere
+/// (scripts/app-icons.ts draws them).
+#[cfg(desktop)]
+fn app_icon_png(color: &str, mac: bool) -> Option<&'static [u8]> {
+    macro_rules! icon {
+        ($c:literal) => {
+            if mac {
+                include_bytes!(concat!("../icons/app/", $c, ".png")).as_slice()
+            } else {
+                include_bytes!(concat!("../icons/app/", $c, "-full.png")).as_slice()
+            }
+        };
+    }
+    Some(match color {
+        "burgundy" => icon!("burgundy"),
+        "oxford" => icon!("oxford"),
+        "green" => icon!("green"),
+        "orange" => icon!("orange"),
+        "ivory" => icon!("ivory"),
+        _ => return None,
+    })
+}
+
+/// Shows the app icon in a color of one's own while the app runs. The
+/// default, burgundy, is the bundle's icon: on macOS it stays the bundle's,
+/// so it follows the Dark, Tinted and Clear icon styles.
+#[cfg(desktop)]
+#[tauri::command]
+fn set_app_icon(app: tauri::AppHandle, color: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let png = app_icon_png(&color, true).ok_or("unknown icon color")?;
+        // A build run from source has no bundle icon: it always shows one.
+        let picture = (color != "burgundy" || cfg!(debug_assertions)).then_some(png);
+        app.run_on_main_thread(move || set_macos_app_icon(picture))
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let png = app_icon_png(&color, false).ok_or("unknown icon color")?;
+        let image = tauri::image::Image::from_bytes(png).map_err(|e| e.to_string())?;
+        for window in app.webview_windows().values() {
+            let _ = window.set_icon(image.clone());
+        }
+    }
+    Ok(())
 }
 
 #[cfg(desktop)]
@@ -826,6 +882,8 @@ pub fn run() {
             #[cfg(desktop)]
             set_native_window_theme,
             #[cfg(desktop)]
+            set_app_icon,
+            #[cfg(desktop)]
             open_devtools,
             allow_project_directory,
             move_project,
@@ -1047,12 +1105,14 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         match event {
-            // Set the dock icon after the app is fully initialized.
-            // Doing this in setup() causes SIGBUS on first launch from signed
-            // binaries due to Gatekeeper App Translocation (#38).
-            #[cfg(target_os = "macos")]
+            // A build run from source has no bundle icon: show the default
+            // one in the Dock. Released builds keep the bundle's, which macOS
+            // draws in the Dark, Tinted and Clear styles (a picture set here
+            // would hide those). After startup, not in setup(): that crashed
+            // on first launch from signed builds (App Translocation, #38).
+            #[cfg(all(target_os = "macos", debug_assertions))]
             tauri::RunEvent::Ready => {
-                set_macos_app_icon();
+                set_macos_app_icon(app_icon_png("burgundy", true));
             }
             // Workaround: WKWebView sometimes fails to repaint after the app
             // returns from background, leaving a black screen.  We apply two

@@ -1,3 +1,4 @@
+import type { AppIconColor } from "@/lib/app-icon";
 import { create } from "zustand";
 import type { PdfComfort } from "@/lib/pdf-themes";
 import { persist } from "zustand/middleware";
@@ -130,6 +131,12 @@ interface SettingsState {
   setGlass: (level: GlassLevel) => void;
   background: BackgroundStyle;
   setBackground: (style: BackgroundStyle) => void;
+  /** The theme's pattern on the rail and sidebars (lib/theme-textures). */
+  texture: boolean;
+  setTexture: (on: boolean) => void;
+  /** The app icon's color (lib/app-icon). */
+  appIcon: AppIconColor;
+  setAppIcon: (color: AppIconColor) => void;
   /** Gentler PDF pages: warmth, brightness, contrast (lib/pdf-themes). */
   /** Each page color's own (keyed by PdfTheme); plain where unset. */
   pdfComfortByTheme: Record<string, PdfComfort>;
@@ -262,6 +269,10 @@ export const useSettingsStore = create<SettingsState>()(
       setGlass: (level) => set({ glass: level }),
       background: "flat",
       setBackground: (style) => set({ background: style }),
+      texture: true,
+      setTexture: (on) => set({ texture: on }),
+      appIcon: "burgundy",
+      setAppIcon: (color) => set({ appIcon: color }),
       pdfComfortByTheme: {},
       setPdfComfort: (theme, comfort) =>
         set((s) => ({

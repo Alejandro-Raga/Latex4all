@@ -16,6 +16,9 @@ import {
   CUSTOM_THEME,
   type ThemeColors,
 } from "@/lib/app-themes";
+import { APP_ICONS, appIconSrc } from "@/lib/app-icon";
+import { IS_IPAD } from "@/lib/platform";
+import { THEME_TEXTURES, textureDeclarations } from "@/lib/theme-textures";
 import { cn } from "@/lib/utils";
 import {
   BACKGROUND_STYLES,
@@ -201,7 +204,12 @@ function CustomThemeEditor() {
 
 /** Every theme as a large swatch, plus the custom one, for Settings. */
 export function ThemeGrid() {
-  const { theme = "system", setTheme } = useTheme();
+  const { theme = "system", setTheme, resolvedTheme } = useTheme();
+  const texture = useSettingsStore((s) => s.texture);
+  const setTexture = useSettingsStore((s) => s.setTexture);
+  const themeTexture = THEME_TEXTURES[resolvedTheme ?? ""];
+  const appIcon = useSettingsStore((s) => s.appIcon);
+  const setAppIcon = useSettingsStore((s) => s.setAppIcon);
   const custom = useSettingsStore((s) => s.customTheme);
   const glass = useSettingsStore((s) => s.glass);
   const background = useSettingsStore((s) => s.background);
@@ -325,6 +333,62 @@ export function ThemeGrid() {
           </div>
         </div>
         {background === "gradient" && <GradientEditor />}
+        <div>
+          <p className="mb-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+            Texture
+          </p>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {[true, false].map((on) => (
+              <button
+                key={String(on)}
+                type="button"
+                onClick={() => setTexture(on)}
+                className={option(texture === on)}
+                aria-pressed={texture === on}
+              >
+                <span
+                  className="block h-10 rounded border border-border bg-sidebar"
+                  style={
+                    on && themeTexture
+                      ? cssText(textureDeclarations(themeTexture.panel))
+                      : { backgroundImage: "none" }
+                  }
+                />
+                {on ? (themeTexture?.label ?? "On") : "Off"}
+              </button>
+            ))}
+          </div>
+          {!themeTexture && (
+            <p className="mt-1.5 text-muted-foreground text-xs">
+              This theme has none.
+            </p>
+          )}
+        </div>
+        {!IS_IPAD && (
+          <div>
+            <p className="mb-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+              App icon
+            </p>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {APP_ICONS.map((icon) => (
+                <button
+                  key={icon.id}
+                  type="button"
+                  onClick={() => setAppIcon(icon.id)}
+                  className={cn(option(appIcon === icon.id), "items-center")}
+                  aria-pressed={appIcon === icon.id}
+                >
+                  <img src={appIconSrc(icon.id)} alt="" className="size-10" />
+                  {icon.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-muted-foreground text-xs">
+              Burgundy follows the Mac's icon styles. Other colors show while
+              the app is open.
+            </p>
+          </div>
+        )}
         <div>
           <p className="mb-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
             Menus
@@ -488,4 +552,18 @@ function GradientEditor() {
       </label>
     </div>
   );
+}
+
+/** "a: b; c: d" as a style object, for a preview tile. */
+function cssText(declarations: string): React.CSSProperties {
+  return Object.fromEntries(
+    declarations.split("; ").map((d) => {
+      const i = d.indexOf(":");
+      const name = d.slice(0, i).trim();
+      return [
+        name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()),
+        d.slice(i + 1).trim(),
+      ];
+    }),
+  ) as React.CSSProperties;
 }

@@ -53,7 +53,7 @@
 
 :root {
   --radius: 0.625rem;
-  --frame: oklch(0.955 0.003 250);
+  --frame: oklch(0.948 0.003 250);
   --divider: oklch(0.89 0.004 250);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -78,7 +78,7 @@
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
+  --sidebar: oklch(0.975 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
@@ -157,7 +157,7 @@
 }
 
 .sky {
-  --frame: oklch(0.935 0.028 252);
+  --frame: oklch(0.928 0.028 252);
   --divider: oklch(0.87 0.035 252);
   --background: oklch(0.985 0.006 250);
   --foreground: oklch(0.24 0.03 255);
@@ -176,7 +176,7 @@
   --border: oklch(0.9 0.02 252);
   --input: oklch(0.9 0.02 252);
   --ring: oklch(0.62 0.14 262);
-  --sidebar: oklch(0.965 0.012 250);
+  --sidebar: oklch(0.957 0.012 250);
   --sidebar-foreground: oklch(0.24 0.03 255);
   --sidebar-primary: oklch(0.55 0.2 262);
   --sidebar-primary-foreground: oklch(0.985 0.005 250);
@@ -218,7 +218,7 @@
 }
 
 .nord {
-  --frame: oklch(0.275 0.022 264);
+  --frame: oklch(0.255 0.022 264);
   --divider: oklch(0.4 0.03 264);
   --background: oklch(0.324 0.023 264);
   --foreground: oklch(0.94 0.012 258);
@@ -238,7 +238,7 @@
   --border: oklch(0.94 0.012 258 / 12%);
   --input: oklch(0.94 0.012 258 / 18%);
   --ring: oklch(0.72 0.07 215);
-  --sidebar: oklch(0.3 0.022 264);
+  --sidebar: oklch(0.28 0.022 264);
   --sidebar-foreground: oklch(0.94 0.012 258);
   --sidebar-primary: oklch(0.78 0.08 215);
   --sidebar-primary-foreground: oklch(0.28 0.022 264);
@@ -290,7 +290,8 @@
   );
   --rule: color-mix(in oklab, var(--divider) 82%, var(--foreground));
   --deep: var(--foreground);
-  --toolbar-mix: 97.5%;
+  /* The tools a clear step from the page: at 97.5% they ran into it. */
+  --toolbar-mix: 95.5%;
   --header-tint: 5%;
   --bar-ink: var(--foreground);
   --bar-tint: 18%;
@@ -361,6 +362,22 @@ html.nord[data-background="gradient"] {
   background: var(--sidebar-ring);
 }
 
+/* The color a theme's texture fades into (lib/theme-textures). */
+.bg-sidebar {
+  --tex-base: var(--sidebar);
+}
+.app-rail,
+.dock-rail {
+  --tex-base: var(--frame);
+}
+/* On a dark theme over the Gradient wash, the header rows are lifted toward
+   the text, which brought them to the sidebars' shade: the sidebars are
+   lifted as much, so the two keep the step they have without the wash. */
+[data-background="gradient"].theme-dark
+  .bg-sidebar:not(.shadow-lg):not(:is(.inset-card, .inset-panel) *) {
+  box-shadow: inset 0 0 0 100vmax
+    color-mix(in oklab, var(--foreground) 6%, transparent);
+}
 .bg-sidebar {
   scrollbar-width: thin;
   scrollbar-color: var(--sidebar-border) transparent;

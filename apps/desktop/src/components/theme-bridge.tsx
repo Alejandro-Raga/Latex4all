@@ -1,3 +1,4 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { useTheme } from "next-themes";
 import {
@@ -22,6 +23,8 @@ export function ThemeBridge() {
   const custom = useSettingsStore((s) => s.customTheme);
   const glass = useSettingsStore((s) => s.glass);
   const background = useSettingsStore((s) => s.background);
+  const texture = useSettingsStore((s) => s.texture);
+  const appIcon = useSettingsStore((s) => s.appIcon);
   const wash = useSettingsStore((s) => s.gradientWash);
 
   useEffect(() => {
@@ -52,6 +55,17 @@ export function ThemeBridge() {
   useEffect(() => {
     document.documentElement.dataset.background = background;
   }, [background]);
+
+  // The theme's pattern on the rail and sidebars, or none.
+  useEffect(() => {
+    document.documentElement.dataset.texture = texture ? "on" : "off";
+  }, [texture]);
+
+  // The app icon in its chosen color (the Dock, the taskbar). The iPad app
+  // has no such command: its icon is the bundle's.
+  useEffect(() => {
+    if (isTauri()) invoke("set_app_icon", { color: appIcon }).catch(() => {});
+  }, [appIcon]);
 
   // The wash of one's own colors, when chosen (globals.css's otherwise).
   useEffect(() => {

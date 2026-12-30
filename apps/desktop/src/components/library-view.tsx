@@ -231,7 +231,9 @@ export function LibraryView() {
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-col bg-sidebar",
+        // The whole view, its bar included, on the sidebar's color: no
+        // texture, which is for the side columns.
+        "no-texture flex h-full min-h-0 flex-col bg-sidebar",
         // Below the window's drag strip, with the bar gone.
         readerFull && "pt-[var(--titlebar-height)]",
       )}

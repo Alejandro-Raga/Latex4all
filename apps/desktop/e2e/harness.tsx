@@ -306,7 +306,13 @@ if (scenario === "projects") {
     typeFilter: null,
   });
   root.render(
-    <ThemeProvider attribute="class" defaultTheme="light">
+    <ThemeProvider
+      attribute="class"
+      themes={THEME_IDS}
+      defaultTheme="light"
+      forcedTheme={params.get("theme") ?? undefined}
+    >
+      <ThemeBridge />
       <AppFrame>
         <ProjectPicker />
       </AppFrame>
@@ -1103,7 +1109,12 @@ if (scenario === "library") {
     } as never);
   }
   root.render(
-    <ThemeProvider attribute="class" themes={THEME_IDS}>
+    <ThemeProvider
+      attribute="class"
+      themes={THEME_IDS}
+      forcedTheme={params.get("theme") ?? undefined}
+    >
+      <ThemeBridge />
       <div className="h-full" style={chrome}>
         <LibraryView />
       </div>

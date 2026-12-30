@@ -46,7 +46,8 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico",
-      "icons/icon.png"
+      "icons/icon.png",
+      "icons/Icon.icon"
     ],
     "macOS": {
       "entitlements": "./Entitlements.plist",

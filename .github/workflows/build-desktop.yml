@@ -186,6 +186,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The layered app icon (icons/Icon.icon: the Dark, Tinted and Clear
+      # icon styles) needs Xcode 26's actool; with an older Xcode the bundler
+      # skips it and the app has only icon.icns.
+      - name: Use Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcrun actool --version | grep -A1 short-bundle-version || true
+
       # Build tools required by vcpkg ports (autotools for gperf, fontconfig, etc.)
       # These are compile-time only — they do NOT create runtime dylib dependencies.
       - name: Install build tools
@@ -430,6 +439,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # The layered app icon (icons/Icon.icon: the Dark, Tinted and Clear
+      # icon styles) needs Xcode 26's actool; with an older Xcode the bundler
+      # skips it and the app has only icon.icns.
+      - name: Use Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcrun actool --version | grep -A1 short-bundle-version || true
 
       # Build tools required by vcpkg ports (autotools for gperf, fontconfig, etc.)
       - name: Install build tools
