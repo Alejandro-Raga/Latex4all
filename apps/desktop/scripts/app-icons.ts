@@ -10,7 +10,11 @@
  *
  * Writes:
  *   src-tauri/icons/Icon.icon/        layered icon for macOS 26 (Dark, Tinted
- *                                     and Clear styles; tauri-bundler compiles it)
+ *                                     and Clear styles), and compiled from it:
+ *   src-tauri/icons/macos/Assets.car  what the bundle carries (tauri.conf.json
+ *                                     copies it in; Info.plist names it). Made
+ *                                     here, not in CI: the runners' Xcode 26
+ *                                     actool crashes on macOS 15.
  *   src-tauri/icons/source/<color>-mac.png   1024, macOS grid (shadow, margin)
  *   src-tauri/icons/source/<color>-full.png  1024, edge to edge, rounded
  *   src-tauri/icons/source/<color>-ios.png   1024, square and opaque
@@ -124,6 +128,44 @@ function iconComposer(dir: string) {
   );
 }
 
+/** Icon.icon → Assets.car, with Xcode 26's actool (as Xcode would). */
+function compileAssets(icon: string, out: string) {
+  const tmp = join(tmpdir(), `l4a-actool-${process.pid}`);
+  mkdirSync(tmp, { recursive: true });
+  // actool names the icon after the file: Icon.icon → "Icon".
+  execFileSync(
+    "xcrun",
+    [
+      "actool",
+      icon,
+      "--compile",
+      tmp,
+      "--output-format",
+      "human-readable-text",
+      "--warnings",
+      "--output-partial-info-plist",
+      join(tmp, "info.plist"),
+      "--app-icon",
+      "Icon",
+      "--include-all-app-icons",
+      "--enable-on-demand-resources",
+      "NO",
+      "--development-region",
+      "en",
+      "--target-device",
+      "mac",
+      "--minimum-deployment-target",
+      "11.0",
+      "--platform",
+      "macosx",
+    ],
+    { stdio: "ignore" },
+  );
+  mkdirSync(out, { recursive: true });
+  execFileSync("cp", [join(tmp, "Assets.car"), join(out, "Assets.car")]);
+  rmSync(tmp, { recursive: true, force: true });
+}
+
 async function main() {
   const root = join(import.meta.dirname, "..");
   const icons = join(root, "src-tauri", "icons");
@@ -131,6 +173,7 @@ async function main() {
     mkdirSync(join(icons, d), { recursive: true });
   mkdirSync(join(root, "public", "app-icon"), { recursive: true });
   iconComposer(join(icons, "Icon.icon"));
+  compileAssets(join(icons, "Icon.icon"), join(icons, "macos"));
 
   const browser = await webkit.launch();
   const page = await browser.newPage({

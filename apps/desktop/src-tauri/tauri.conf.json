@@ -46,13 +46,16 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico",
-      "icons/icon.png",
-      "icons/Icon.icon"
+      "icons/icon.png"
     ],
     "macOS": {
       "entitlements": "./Entitlements.plist",
       "minimumSystemVersion": "11.0",
-      "frameworks": []
+      "frameworks": [],
+      "infoPlist": "./Info.macos.plist",
+      "files": {
+        "Resources/Assets.car": "icons/macos/Assets.car"
+      }
     },
     "windows": {
       "nsis": {
