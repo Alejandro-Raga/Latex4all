@@ -15,6 +15,7 @@ import {
   type AppTheme,
   CUSTOM_THEME,
   type ThemeColors,
+  themeWashColors,
 } from "@/lib/app-themes";
 import { APP_ICONS, appIconSrc } from "@/lib/app-icon";
 import { IS_IPAD } from "@/lib/platform";
@@ -471,21 +472,24 @@ function toHex(css: string): string {
 }
 
 /**
- * The Gradient background's own colors, angle and strength (all versions,
- * synced with the rest of the settings); Theme colors goes back to the
+ * The Gradient background's own colors, angle and strength, kept for each
+ * theme (synced with the rest of the settings); Reset goes back to the
  * theme's own wash.
  */
 function GradientEditor() {
-  const wash = useSettingsStore((s) => s.gradientWash);
+  const { resolvedTheme: theme = "light" } = useTheme();
+  const wash = useSettingsStore((s) => s.gradientWashByTheme[theme]);
   const setWash = useSettingsStore((s) => s.setGradientWash);
   const themeColors = (): [string, string, string] => {
+    const own = themeWashColors(theme);
+    if (own) return own.map(toHex) as [string, string, string];
     const style = getComputedStyle(document.documentElement);
     const read = (name: string) => toHex(style.getPropertyValue(name).trim());
     return [read("--chart-1"), read("--chart-3"), read("--chart-2")];
   };
   const current = wash ?? { colors: themeColors(), angle: 135, strength: 1 };
   const update = (change: Partial<typeof current>) =>
-    setWash({ ...current, ...change });
+    setWash(theme, { ...current, ...change });
   return (
     <div className="space-y-3 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -513,11 +517,12 @@ function GradientEditor() {
         <span className="flex-1" />
         <button
           type="button"
-          onClick={() => setWash(null)}
+          onClick={() => setWash(theme, null)}
           disabled={!wash}
-          className="rounded-md px-2 py-1 text-muted-foreground text-xs hover:bg-muted disabled:opacity-40"
+          title="Back to this theme's own gradient"
+          className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted disabled:border-transparent disabled:text-muted-foreground disabled:opacity-60"
         >
-          Theme colors
+          {wash ? "Reset to theme" : "Theme default"}
         </button>
       </div>
       <label className="flex items-center gap-3 text-sm">

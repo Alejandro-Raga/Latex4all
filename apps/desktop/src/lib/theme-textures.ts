@@ -105,7 +105,7 @@ const glow = (shape: string, color: string, reach = 70): TextureLayer => ({
 /** Sprocket holes along one edge of a film strip. */
 const sprockets = (vertical: boolean, at: string): TextureLayer => ({
   image: `repeating-linear-gradient(${vertical ? 180 : 90}deg, rgb(0 0 0 / 0.6) 0 7px, transparent 7px 15px)`,
-  size: vertical ? "5px 100%" : "100% 4px",
+  size: vertical ? "4px 100%" : "100% 4px",
   position: at,
   repeat: "no-repeat",
 });
@@ -231,7 +231,9 @@ export const THEME_TEXTURES: Record<string, ThemeTexture> = {
     panel: [
       {
         image:
-          "linear-gradient(270deg, transparent 5px, rgb(214 176 92 / 0.5) 5px 6px, transparent 6px 9px, rgb(214 176 92 / 0.5) 9px 10px, transparent 10px)",
+          // At the very edge, inside the rail's padding: a button's
+          // highlight never covers it.
+          "linear-gradient(270deg, transparent 1px, rgb(214 176 92 / 0.5) 1px 2px, transparent 2px 4px, rgb(214 176 92 / 0.5) 4px 5px, transparent 5px)",
       },
       glow("ellipse 120% 70% at 30% 0", "rgb(255 230 190 / 0.06)"),
     ],
@@ -239,7 +241,8 @@ export const THEME_TEXTURES: Record<string, ThemeTexture> = {
   darkroom: {
     label: "Film strip",
     panel: [
-      sprockets(true, "4px 0"),
+      // In the rail's padding, clear of the buttons' highlights.
+      sprockets(true, "1px 0"),
       glow("ellipse 110% 60% at 50% 0", "rgb(255 77 58 / 0.12)"),
     ],
     bar: [sprockets(false, "0 2px"), sprockets(false, "0 calc(100% - 2px)")],

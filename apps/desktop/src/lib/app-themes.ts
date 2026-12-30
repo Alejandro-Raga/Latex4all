@@ -241,6 +241,15 @@ export function setCustomThemeColors(colors: ThemeColors) {
   customColors = colors;
 }
 
+/** A striped theme's Gradient colors (start, middle, end); null for the
+ *  others, whose wash is their chart colors. */
+export function themeWashColors(id: string): [string, string, string] | null {
+  const t = APP_THEMES.find((x) => x.id === id);
+  const c = t?.wash ?? t?.stripes;
+  if (!c?.length) return null;
+  return [c[0], c[Math.round((c.length - 1) / 2)], c[c.length - 1]];
+}
+
 /** Whether a next-themes resolved theme is one of the dark ones. */
 export function isDarkTheme(resolved: string | undefined): boolean {
   if (resolved === CUSTOM_THEME) return isDarkColor(customColors.bg);

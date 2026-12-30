@@ -67,6 +67,17 @@ export const CHECK_LANGUAGES = [
   { code: "es", label: "Spanish" },
 ] as const;
 
+/** The theme in use as next-themes saved it ("theme"), "system" resolved. */
+function savedTheme(): string {
+  const t =
+    typeof localStorage !== "undefined" && localStorage.getItem("theme");
+  if (t && t !== "system") return t;
+  const dark =
+    typeof matchMedia !== "undefined" &&
+    matchMedia("(prefers-color-scheme: dark)").matches;
+  return dark ? "dark" : "light";
+}
+
 const DEFAULT_CHECK_LANGUAGE = "en-US";
 
 /** A language that has since been withdrawn would otherwise stay selected,
@@ -141,10 +152,11 @@ interface SettingsState {
   /** Each page color's own (keyed by PdfTheme); plain where unset. */
   pdfComfortByTheme: Record<string, PdfComfort>;
   setPdfComfort: (theme: string, comfort: PdfComfort) => void;
-  /** The Gradient background's own colors, angle and strength; null for
-   *  the theme's. */
-  gradientWash: GradientWash | null;
-  setGradientWash: (wash: GradientWash | null) => void;
+  /** The Gradient background's own colors, angle and strength, for each
+   *  theme (keyed by theme id); the theme's own where unset. */
+  gradientWashByTheme: Record<string, GradientWash>;
+  /** null goes back to the theme's own. */
+  setGradientWash: (theme: string, wash: GradientWash | null) => void;
   /** What the app opens on: where you left off, or a fresh start. */
   memory: MemorySettings;
   setMemory: (change: Partial<MemorySettings>) => void;
@@ -278,8 +290,14 @@ export const useSettingsStore = create<SettingsState>()(
         set((s) => ({
           pdfComfortByTheme: { ...s.pdfComfortByTheme, [theme]: comfort },
         })),
-      gradientWash: null,
-      setGradientWash: (wash) => set({ gradientWash: wash }),
+      gradientWashByTheme: {},
+      setGradientWash: (theme, wash) =>
+        set((s) => {
+          const { [theme]: _, ...rest } = s.gradientWashByTheme;
+          return {
+            gradientWashByTheme: wash ? { ...rest, [theme]: wash } : rest,
+          };
+        }),
       memory: DEFAULT_MEMORY,
       setMemory: (change) =>
         set((s) => ({ memory: { ...DEFAULT_MEMORY, ...s.memory, ...change } })),
@@ -322,8 +340,16 @@ export const useSettingsStore = create<SettingsState>()(
             : saved[legacy]
               ? "dark"
               : "light";
+        // One Gradient for every theme, before each theme had its own: it
+        // stays with the theme in use.
+        const byTheme =
+          (saved.gradientWashByTheme as Record<string, GradientWash>) ??
+          (saved.gradientWash
+            ? { [savedTheme()]: saved.gradientWash as GradientWash }
+            : {});
         return {
           ...merged,
+          gradientWashByTheme: byTheme,
           // On from before, maybe by accident (a click and a letter is
           // selected, typing doesn't write): off until turned on again.
           vimMode: merged.vimMode && saved.vimChosen === true,

@@ -16,7 +16,15 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
+  /* Selected and hovered in the rails and sidebars: a see-through wash of
+     the theme's highlight and its text, so it always moves off whatever it
+     lies on, flat or under the Gradient (as a solid color it matched the
+     rail on the light themes). */
+  --color-sidebar-accent: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--sidebar-accent) 40%, var(--foreground)) 28%,
+    transparent
+  );
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);

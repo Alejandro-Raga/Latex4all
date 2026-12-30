@@ -28,6 +28,12 @@ tag.
   lines, a drafting grid, a film strip and more. Settings → Appearance →
   Texture turns it off.
 - A new theme under Thematic: Ocean Drive, neon pink and teal on a night sea.
+- The Gradient background's colors, angle and strength are kept for each
+  theme. Reset to theme goes back to the theme's own.
+- Selected and hovered buttons in the side columns show clearly in every
+  theme; on the light themes they were hard to see.
+- Mac: the window's buttons stay centred in the bar at the top at any
+  interface size.
 - The side columns, sidebars and header rows stand apart from the page and
   from each other in every theme, with or without the Gradient background.
 - The AI chat sits under the editor instead of covering it: the code makes

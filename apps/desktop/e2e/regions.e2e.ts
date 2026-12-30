@@ -5,7 +5,8 @@ import { expect, open, test } from "./fixtures";
 // them, in every theme, with the Gradient background or without, textures
 // on: the rails from the sidebars, the sidebars from the page and from their
 // own header rows, the rail on the right from the panel it sits by (from a
-// review: some "merged into empty areas"). Measured on screen, a patch of
+// review: some "merged into empty areas"), and each rail's selected button
+// from the rail. Measured on screen, a patch of
 // each area clear of text, as its median color.
 
 /** How far apart two colors look: OKLab distance, ×100 (2 is just seen). */
@@ -41,6 +42,10 @@ const PAIRS: [string, string, number][] = [
   ["sidebarHeader", "sidebar", 1.6],
   ["dock", "dockRail", 1.8],
   ["editor", "tools", 1.8],
+  // The selected button on each rail (from a report: on the light themes
+  // its highlight was the rail's own color).
+  ["railActive", "rail", 4],
+  ["dockActive", "dockRail", 4],
 ];
 
 for (const background of ["flat", "gradient"]) {
@@ -68,6 +73,8 @@ for (const background of ["flat", "gradient"]) {
         const bar = box(".app-titlebar");
         const rail = box(".app-rail");
         const dockRail = box(".dock-rail");
+        const railActive = box(".app-rail [aria-current=page]");
+        const dockActive = box(".dock-rail [aria-pressed=true]");
         const h = window.innerHeight;
         const header = (bar.bottom + tools.top) / 2 + 12;
         return {
@@ -81,6 +88,9 @@ for (const background of ["flat", "gradient"]) {
           tools: [tools.left + 200, tools.top + 4],
           dock: [dock.left + dock.width / 2, h * 0.6],
           dockRail: [dockRail.left + dockRail.width / 2, h * 0.6],
+          // Clear of the icon, inside the rounded corner.
+          railActive: [railActive.left + 10, railActive.top + 6],
+          dockActive: [dockActive.left + 10, dockActive.top + 6],
         };
       });
       const png = (await page.screenshot()).toString("base64");

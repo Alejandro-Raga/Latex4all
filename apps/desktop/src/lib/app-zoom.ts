@@ -74,7 +74,18 @@ async function applyAppZoom(value: number): Promise<number> {
     return zoom;
   }
   await getCurrentWebview().setZoom(zoom);
+  keepMacTitlebar(zoom);
   return zoom;
+}
+
+/** On the Mac the window's buttons don't zoom with the page, and sit 11 pt
+ *  down (tauri.conf.json): the bar they're centred in keeps its 36 pt, and
+ *  the lane they take its 70, at any interface size. */
+function keepMacTitlebar(zoom: number) {
+  if (!navigator.userAgent.includes("Macintosh")) return;
+  const root = document.documentElement.style;
+  root.setProperty("--titlebar-height", `${36 / zoom}px`);
+  root.setProperty("--traffic-light-width", `${70 / zoom}px`);
 }
 
 /** The iPad's interface size: the base text size, 16 px at 100%. */

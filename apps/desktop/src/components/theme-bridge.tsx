@@ -25,7 +25,9 @@ export function ThemeBridge() {
   const background = useSettingsStore((s) => s.background);
   const texture = useSettingsStore((s) => s.texture);
   const appIcon = useSettingsStore((s) => s.appIcon);
-  const wash = useSettingsStore((s) => s.gradientWash);
+  const wash = useSettingsStore((s) =>
+    resolvedTheme ? s.gradientWashByTheme[resolvedTheme] : undefined,
+  );
 
   useEffect(() => {
     if (document.getElementById(STYLE_ID)) return;

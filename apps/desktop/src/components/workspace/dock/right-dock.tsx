@@ -209,8 +209,8 @@ export function DockRail() {
             className={cn(
               "relative flex size-8 items-center justify-center rounded-md transition-colors",
               active
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
             )}
           >
             <Icon className="size-4" />

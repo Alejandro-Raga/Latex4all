@@ -393,7 +393,7 @@ fn create_new_window(app: tauri::AppHandle) -> Result<(), String> {
     {
         builder = builder
             .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .traffic_light_position(tauri::LogicalPosition::new(12.0, 12.0));
+            .traffic_light_position(tauri::LogicalPosition::new(13.0, 11.0));
     }
 
     builder
